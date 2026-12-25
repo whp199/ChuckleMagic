@@ -25,16 +25,14 @@ const kinds = (text) => parseEffectAtoms(text).map(e => e.kind);
 describe('sentences that swallowed a second clause', () => {
   // Every one of these compiled to a single working atom before, with the rest
   // of the sentence sitting unread inside its target string.
-  const SWALLOWED = [
-    // 0.7.19 — Alibou moved OUT of this table: its sentence now compiles to
-    // the sole damageScryX atom (rung-only), read whole. See the pin below.
-    ['Y\'shtola Rhul', 'Exile target creature you control, then return it to the battlefield under its owner\'s control']
-  ];
-
-  SWALLOWED.forEach(([name, text]) => {
-    it(`refuses ${name} rather than running half of it`, () => {
-      expect(kinds(text)).toEqual(['unparsed']);
-    });
+  // 0.7.19 — Alibou moved OUT of this table: its sentence now compiles to
+  // the sole damageScryX atom (rung-only), read whole. See the pin below.
+  // 0.102 — and Y'shtola Rhul: the exile and the return are one atom, read
+  // whole. A third clause behind them still refuses.
+  it("reads both halves of Y'shtola Rhul, and refuses a third nobody reads", () => {
+    const text = "Exile target creature you control, then return it to the battlefield under its owner's control";
+    expect(kinds(text)).toEqual(['blinkTarget']);
+    expect(kinds(`${text} and goad it`)).toEqual(['unparsed']);
   });
 });
 
@@ -100,11 +98,10 @@ describe('a swallowed clause that CAN be read is served, not refused', () => {
     expect(kinds('Put two +1/+1 counters on each creature you control')).toEqual(['counter']);
   });
 
-  it('a genuine LIST after the counter is still one target, not a clause', () => {
-    // "a loyalty counter" opens with no clause verb, so the boundary does not
-    // fire and the capture stays greedy — the pre-0.7.15 behaviour, unchanged.
+  it('two counters on two targets of different kinds are not one target', () => {
+    // Read as one, only the creature's counter would be put (CR 608.2c).
     expect(kinds('Put a +1/+1 counter on target creature and a loyalty counter on target planeswalker'))
-      .toEqual(['counter']);
+      .toEqual(['unparsed']);
   });
 });
 
@@ -155,25 +152,21 @@ describe('the guard sits in ONE place', () => {
     // refuses the damage.)
     expect(kinds('deal 3 damage to any target and you draw cards equal to the number of Wizards in exile')).toEqual(['unparsed']); // damage
     expect(kinds('tap target creature and goad it')).toEqual(['unparsed']);                  // tapTarget
-    expect(kinds('Exile target creature, then return it to the battlefield')).toEqual(['unparsed']); // exileTarget
+    expect(kinds('Exile target creature and draw cards equal to the number of Wizards in exile')).toEqual(['unparsed']); // exileTarget
     // The COUNTER template no longer reaches the guard: 0.7.15 ZJ narrowed its
     // capture to stop at this very boundary, so both halves are read. See the
     // describe below.
     expect(kinds('Put a lore counter on this artifact and scry 2')).toEqual(['counter', 'scry']);
   });
 
-  // A named registry entry is an exact override and outranks the compiler, so
-  // refusing the text costs nothing where one exists — Y'shtola Rhul is the
-  // case in the corpus.
-  it('does not take a card away from the registry', () => {
+  // Y'shtola Rhul used to be refused here and played by a registry entry; the
+  // sentence is read whole now, and no entry stands above it.
+  it("does not take Y'shtola Rhul away", () => {
     const yshtola = {
       instanceId: 'g8_y', owner: 'player', name: "Y'shtola Rhul",
       typeLine: 'Legendary Creature — Cat Druid', counters: 0, tapped: false,
       rulesText: "At the beginning of your end step, exile target creature you control, then return it to the battlefield under its owner's control."
     };
-    // The compiler refuses it; that is this guard working. The registry is what
-    // keeps the card playable, and it is consulted before the compiler.
-    expect(compileAbilities(yshtola).some(a =>
-      (a.effects || []).every(e => e.kind === 'unparsed'))).toBe(true);
+    expect(compileAbilities(yshtola).flatMap(a => (a.effects || []).map(e => e.kind))).toEqual(['blinkTarget']);
   });
 });

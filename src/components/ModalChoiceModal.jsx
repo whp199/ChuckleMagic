@@ -26,11 +26,15 @@ import ChoiceOverlay from './ChoiceOverlay';
  * printed mode for each entry of `modes`, the copies of one printed mode
  * sharing a group. Each printed mode is one row with a count; the answer is
  * still the chosen entries' indices, the first copies of each mode.
+ *
+ * `unavailable`, when given, holds the indices of the modes that have no legal
+ * target: shown, but not to be chosen (CR 700.2a). `taken` holds those already
+ * chosen this turn ("choose one that hasn't been chosen this turn").
  */
 export default function ModalChoiceModal({
   isOpen, sourceCardName = '', modes = [], min = 1, max = 1, onComplete,
   searchable = false, choiceLabel = 'mode', onCancel = null, confirmLabel = 'Resolve', choiceNote = null,
-  modeCards = null, budget = null
+  modeCards = null, budget = null, unavailable = null, taken = null
 }) {
   const [selected, setSelected] = useState([]);
   const [query, setQuery] = useState('');
@@ -38,7 +42,7 @@ export default function ModalChoiceModal({
   useEffect(() => {
     if (!isOpen) return;
     const previous = document.activeElement;
-    dialog.current?.querySelector('input,button')?.focus();
+    dialog.current?.querySelector('input,button:not(:disabled)')?.focus();
     return () => { if (previous?.isConnected) previous.focus(); };
   }, [isOpen]);
   if (!isOpen) return null;
@@ -68,7 +72,7 @@ export default function ModalChoiceModal({
   };
 
   return (
-    <ChoiceOverlay label={sourceCardName} style={{
+    <ChoiceOverlay label={sourceCardName} onCancel={onCancel} style={{
       position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
       backgroundColor: 'rgba(7, 5, 12, 0.92)', backdropFilter: 'blur(12px)',
       display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -119,8 +123,8 @@ export default function ModalChoiceModal({
 
         {budget && <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           {rows.map((copies, row) => {
-            const count = copies.filter(i => selected.includes(i)).length, price = budget.prices[copies[0]] || 0;
-            const more = count < copies.length && spent + price <= budget.total;
+            const count = copies.filter(i => selected.includes(i)).length, price = budget.prices[copies[0]] || 0, barred = !!unavailable?.includes(copies[0]);
+            const more = !barred && count < copies.length && spent + price <= budget.total;
             const stepStyle = enabled => ({ width: '30px', height: '30px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.2)',
               background: enabled ? 'rgba(139, 92, 246, 0.25)' : 'rgba(255,255,255,0.03)', color: enabled ? '#fff' : 'var(--text-muted)',
               fontSize: '1rem', fontWeight: 700, cursor: enabled ? 'pointer' : 'not-allowed' });
@@ -129,7 +133,7 @@ export default function ModalChoiceModal({
                 border: count ? '1px solid rgba(168, 85, 247, 0.75)' : '1px solid rgba(255,255,255,0.09)',
                 background: count ? 'rgba(139, 92, 246, 0.16)' : 'rgba(255,255,255,0.03)', color: 'var(--text-primary)', fontSize: '0.84rem', lineHeight: 1.45 }}>
                 <strong style={{ flexShrink: 0, color: '#c084fc', minWidth: '58px' }}>{'{P}'.repeat(price)}</strong>
-                <span style={{ flex: 1 }}>{modes[copies[0]]}</span>
+                <span style={{ flex: 1, ...(barred ? { color: 'var(--text-muted)' } : null) }}>{modes[copies[0]]}{barred && ' (no legal target)'}</span>
                 <button type="button" aria-label={`Remove one: ${modes[copies[0]]}`} disabled={!count} onClick={() => step(copies, -1)} style={stepStyle(count > 0)}>−</button>
                 <strong aria-label={`Times chosen: ${count}`} style={{ minWidth: '14px', textAlign: 'center' }}>{count}</strong>
                 <button type="button" aria-label={`Add one: ${modes[copies[0]]}`} disabled={!more} onClick={() => step(copies, 1)} style={stepStyle(more)}>+</button>
@@ -140,23 +144,24 @@ export default function ModalChoiceModal({
         {!budget && <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           {modes.map((text, i) => {
             if (searchable && !String(text).toLowerCase().includes(query.trim().toLowerCase())) return null;
-            const on = selected.includes(i);
+            const on = selected.includes(i), had = !!taken?.includes(i), barred = had || !!unavailable?.includes(i);
             return (
               <CardHover
                 as="button"
                 card={modeCards?.[i] || null}
                 key={i}
                 aria-pressed={on}
+                disabled={barred}
                 onClick={() => toggle(i)}
                 // 0.51.0 — a single-choice option confirms on a double-click
                 // (a pay or may gate was two clicks each: pick, then Resolve).
-                onDoubleClick={() => { if (hi === 1) onComplete({ selectedIndices: [i] }); }}
+                onDoubleClick={() => { if (hi === 1 && !barred) onComplete({ selectedIndices: [i] }); }}
                 style={{
                   textAlign: 'left', padding: '12px 14px', borderRadius: '10px',
                   border: on ? '1px solid rgba(168, 85, 247, 0.75)' : '1px solid rgba(255,255,255,0.09)',
                   background: on ? 'rgba(139, 92, 246, 0.16)' : 'rgba(255,255,255,0.03)',
-                  color: 'var(--text-primary)', fontSize: '0.84rem', lineHeight: 1.45,
-                  cursor: 'pointer', transition: 'all 0.15s ease',
+                  color: barred ? 'var(--text-muted)' : 'var(--text-primary)', fontSize: '0.84rem', lineHeight: 1.45,
+                  cursor: barred ? 'not-allowed' : 'pointer', transition: 'all 0.15s ease',
                   display: 'flex', gap: '10px', alignItems: 'flex-start'
                 }}
               >
@@ -168,7 +173,7 @@ export default function ModalChoiceModal({
                 }}>
                   {on && <Check size={12} />}
                 </span>
-                {text}
+                {text}{barred && (had ? ' (already chosen this turn)' : ' (no legal target)')}
               </CardHover>
             );
           })}

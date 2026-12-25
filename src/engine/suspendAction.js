@@ -18,7 +18,9 @@ export const suspendActionError = (state,card,side) => {
  if(state.gameOver||!liveSeats(state).includes(side))return 'This player cannot act.';
  if(state.priorityPlayer!==side||declarationPending(state,side))return 'Wait until you have priority to suspend a card.';
  if(state.mulliganPhase||PENDING_REQUEST_SLOTS.some(slot=>slot.list?(state[slot.key]||[]).length>0:!!state[slot.key]))return 'Finish the current choice before suspending a card.';
- const timing=canCastNow(card,state,side);
+ // CR 702.62c — whether the card could be cast now ignores what it costs, so
+ // a card without a mana cost (Ancestral Vision) can be suspended.
+ const timing=canCastNow({...card,manaCost:card.manaCost||'{0}'},state,side);
  return timing.ok?null:timing.reason;
 };
 export const suspendPaymentContext = (state,side) => ({

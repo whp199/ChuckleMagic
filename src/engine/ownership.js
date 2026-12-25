@@ -159,6 +159,7 @@ export const revertControlWhere = (state, shouldRevert) => {
       const clean = { ...card };
       delete clean.controlUntilEndOfTurn;
       delete clean.controlSourceId;
+      delete clean.controlUntilOrdinal;
 
       const owner = ownerOf(clean, side);
       const home = seats.includes(owner) ? owner : side;

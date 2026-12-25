@@ -156,7 +156,7 @@ describe('Commit // Memory (EDHREC cluster 521)', () => {
     const s = { ...base, stack: [spellItem(commander, 'ai3')], ai3CommandZone: { commander, inZone: false, taxCount: 1 } };
     const done = drain(act(s, 'ai', cast(s, 'ai', [s.stack[0].instanceId])));
     expect([done.stack, done.ai3Library.length, done.ai3CommandZone]).toMatchObject([[], 4, { inZone: true, taxCount: 1 }]);
-    expect(done.logHistory.some(l => /goes to the Command Zone instead of the library \(CR 903\.9b\)/.test(l))).toBe(true);
+    expect(done.logHistory.some(l => /goes to the Command Zone instead of the library\.$/.test(l))).toBe(true);
   });
 
   it('fizzles when its spell has already resolved, or its permanent has left and returned as a new object (CR 608.2b)', () => {

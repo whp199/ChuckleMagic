@@ -204,12 +204,11 @@ describe('E9a — Cultivator Colossus resolution', () => {
     expect(done.stack).toEqual([]);
   });
 
-  it('a targeted pre-atom refuses the whole put-land spell (rule 9)', () => {
-    // Hypothetical phrasing — no corpus card pairs a target with a
-    // put-land today; the chosen target must never be silently ignored.
+  it('a targeted pre-atom is played with its target, beside the put-land', () => {
+    // Hypothetical phrasing; Broken Bond is the printed card (effects-report-refused.test.js).
     const s = card('Uproot', 'Sorcery',
       'Destroy target artifact. You may put a land card from your hand onto the battlefield.');
-    expect(compiledSpellEffects(s)).toEqual([]);
+    expect(compiledSpellEffects(s).flatMap(a => a.effects).map(e => [e.kind, e.target])).toEqual([['destroy', 'artifact'], ['putLandFromHand', undefined]]);
   });
 
   it('an empty library stops the AI loop before a deck-out draw', () => {

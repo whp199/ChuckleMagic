@@ -80,12 +80,12 @@ export const dredgeOptions = (state, seat) => {
 };
 
 /** The parked dredge choice: one option per dredge card, then the draw. */
-export const dredgeDrawRequest = ({ controller, options, remainingDraws }) => ({
+export const dredgeDrawRequest = ({ controller, options, remainingDraws, stolenDraw = false }) => ({
   type: 'resolutionChoice', controller, who: controller, audience: controller, sourceCardName: 'Dredge',
   resumeKey: 'dredgeDraw', remainingSeats: [], answers: [], kind: 'options',
   labels: [...options.map(o => `Dredge ${o.amount}: mill ${o.amount} cards instead and return "${o.source.name}" to your hand`), 'Draw a card'],
   min: 1, max: 1, choiceNote: 'You would draw a card.',
-  payload: { controller, sourceName: 'Dredge', remainingDraws, continuations: [],
+  payload: { controller, sourceName: 'Dredge', remainingDraws, continuations: [], ...(stolenDraw ? { stolenDraw } : {}),
     dredges: options.map(o => ({ cardId: o.source.instanceId, name: o.source.name, amount: o.amount })) }
 });
 

@@ -149,6 +149,8 @@ const advance = (state, item, p, ctx) => {
         type: 'resolutionChoice', kind: 'cards', controller: item.controller, who: q.chooserSeat, audience: q.chooserSeat,
         sourceCardName: sourceOf(item).name, resumeKey: SURVIVOR_WIPE_KEY, remainingSeats: [], answers: [],
         cards: options.cards, min: options.min, max: options.max, prompt: promptFor(state, item, cur, q, options),
+        // The window counts the power of the picks and takes none past the cap.
+        ...(cur.atom.powerCap != null ? { totalPowerMax: cur.atom.powerCap, powers: options.cards.map(c => powerOf(state, c)) } : {}),
         payload: cur } };
     }
     const ids = policyAnswer(state, cur, q, options, statics);

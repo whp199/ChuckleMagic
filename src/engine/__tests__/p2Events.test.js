@@ -230,17 +230,6 @@ describe('intervention taxes (P3)', () => {
     expect(res.state.aiManaPool.G).toBe(1);
   });
 
-  it('Smothering Tithe decline creates a Treasure for the beneficiary', () => {
-    const tithe = card('Smothering Tithe', {
-      typeLine: 'Enchantment',
-      rulesText: 'Whenever an opponent draws a card... Whenever an opponent casts a spell...' // registry matches by name
-    });
-    const state = baseState({ playerBattlefield: [tithe], aiManaPool: {} });
-    const spell = { instanceId: 'sp4', card: card('Divination', { typeLine: 'Sorcery' }), controller: 'ai', countered: false };
-    const res = pushSpellToStack(state, spell, {});
-    expect(res.state.playerBattlefield.some(c => (c.name || '').includes('Treasure'))).toBe(true);
-  });
-
   // Play report 2026-10-27 — the request is a modal, not a stack object, and
   // the log said otherwise: '"Swords to Plowshares" is cast — "Rhystic
   // Study" trigger(s) go on the Stack' over a stack holding Swords alone.

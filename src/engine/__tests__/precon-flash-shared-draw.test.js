@@ -47,7 +47,7 @@ describe('Rout additional flash payment',()=>{
  it('a standing flash permission removes the surcharge and its loss restores it',()=>{
   const s=setup('Rout');s.activePlayer='ai3';s.currentPhase='end';s.ai2ManaPool={W:2,C:3};s.ai2Battlefield=[card('Leyline of Anticipation','ai2')];
   expect(requiredFlashCost(s.ai2Hand[0],s,'ai2')).toBeNull();expect(cast(s,'Rout').stack).toHaveLength(1);
-  s.ai2Battlefield[0].phasedOut=true;expect(cast(s,'Rout').stack).toEqual([]);
+  s.ai2Battlefield[0]={...s.ai2Battlefield[0],phasedOut:true};expect(cast(s,'Rout').stack).toEqual([]);
  });
  it('adds flash before cost reductions, and does not add it to casting during resolution',()=>{
   const s=setup('Rout');s.activePlayer='ai3';s.currentPhase='end';

@@ -35,6 +35,7 @@ const resolveAbility = (s, c, ability, targetCardId) => {
   return result.state;
 };
 const fire = (s, c, type = 'attack', subject = c) => emitEvent(s, { type, controller: c.owner, subject }, { applyMutations }).state;
+const resolved = s => s.stack.length ? resolved(resolveScriptedItem(s, s.stack.at(-1)).state) : s;
 
 describe('shared mechanics in the included Commander decks', () => {
   it('Greyfax taps an opponent creature and creates a usable Clue for her controller', () => {
@@ -104,7 +105,11 @@ describe('shared mechanics in the included Commander decks', () => {
 
   it('Primaris Chaplain grants itself indestructible on its own attack', () => {
     const s = board(); const source = card('Primaris Chaplain'); s.ai2Battlefield = [source];
-    expect(hasKeyword(fire(s, source).ai2Battlefield[0], 'indestructible')).toBe(true);
+    // Its battle cry triggers as well: both are on the stack.
+    const both = fire(s, source);
+    expect(both.stack).toHaveLength(2);
+    const done = [...both.stack].reverse().reduce((next, item) => resolveScriptedItem(next, item).state, both);
+    expect(hasKeyword(done.ai2Battlefield[0], 'indestructible')).toBe(true);
   });
 
   it('Thunderhawk grants flying only to the creatures currently attacking', () => {
@@ -177,16 +182,16 @@ describe('shared mechanics in the included Commander decks', () => {
   it.each([['Colossal Majesty', 'upkeep'], ["Garruk's Uprising", 'etb']])('%s requires a creature with current power four', (name, event) => {
     const s = board(); const source = card(name); s.ai2Battlefield = [source, body('bear')];
     s.ai2Library = [body('draw')];
-    expect(fire(s, source, event).ai2Hand).toHaveLength(0);
+    expect(fire(s, source, event).stack).toHaveLength(0);
     s.ai2Battlefield[1].tempPower = 1;
-    expect(fire(s, source, event).ai2Hand).toHaveLength(1);
+    expect(resolved(fire(s, source, event)).ai2Hand).toHaveLength(1);
   });
 
   it('Loyal Apprentice creates a flying Thopter with temporary haste only while a commander is controlled', () => {
     const s = board(); const source = card('Loyal Apprentice'); s.ai2Battlefield = [source];
     expect(fire(s, source, 'beginCombat').ai2Battlefield.filter(c => c.isToken)).toHaveLength(0);
     s.ai2Battlefield.push(body('commander', { isCommander: true }));
-    const done = fire(s, source, 'beginCombat');
+    const done = resolved(fire(s, source, 'beginCombat')); // it waits on the stack (CR 603.3)
     const token = done.ai2Battlefield.find(c => c.isToken);
     expect(token).toBeTruthy();
     expect(hasKeyword(token, 'flying')).toBe(true);

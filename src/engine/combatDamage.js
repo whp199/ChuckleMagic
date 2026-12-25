@@ -7,7 +7,7 @@ import { turnOrdinal } from './phases';
 // Keeping this outside React lets the same path resume after first strike.
 import { resolveCombatDamage } from '../services/combatResolve';
 import { emitDamageEvents } from './damageEvents';
-import { emitEvent, emitPermanentLeft, orderSimultaneousTriggers } from './events';
+import { emitEvent, emitPermanentLeft, asOneDeparture, orderSimultaneousTriggers } from './events';
 import { runStateBasedActions } from './sba';
 import { allOf, seatsOf, zoneKey,liveSeats,seatIsHuman,findPermanent } from './seats';
 import { beginStepPriority } from './priority';
@@ -16,8 +16,9 @@ import { finishBlockDeclarations } from './combatDeclarations';
 import {computeStatics,effectiveStats} from './statics';
 import {isLifeLocked} from './playerProtection';
 import {getStats,hasKeywordWithStatics} from '../services/rules';
+import {effectiveTypeLine} from './replacements';
 // EDHREC cluster 399 — the keywords a combat batch trigger may ask its attackers for.
-const BATCH_KEYWORDS = ['trample', 'flying', 'deathtouch', 'lifelink', 'menace', 'haste', 'vigilance', 'first strike', 'double strike'];
+const BATCH_KEYWORDS = ['trample', 'flying', 'deathtouch', 'lifelink', 'menace', 'haste', 'vigilance', 'first strike', 'double strike', 'changeling'];
 import {validDamageAssignments,lethalAssignment} from './combatDistribution';
 import {combatHasFirstStrike,strikesInCombatStep} from '../services/combat';
 import {registerResumer} from './resumers';
@@ -26,6 +27,7 @@ import {applyMutations} from './mutations';
 import {toMutations} from './abilities';
 import {propagateBandBlocks} from './banding';
 import {combatHitFacts} from './prowl';
+import {oneShieldCounterEach} from './shieldCounters';
 import {preventionRewardMutations,preventedEventsOf,consumedShieldsOf,isShieldSpend,spendShields} from './preventionRewards';
 
 registerResumer('combatPreventionOrder',(request,ctx)=>({decide:()=>0,settle:(state,answers)=>{
@@ -128,7 +130,7 @@ export const applyCombatDamageBatch = (batch, ctx = {}) => {
     // the one-shot shields they use up, and the prevented-damage events.
     const consumed=consumedShieldsOf(batch.preventionRewards);
     if(consumed.length)observed={...observed,combatPreventionEffects:(observed.combatPreventionEffects||[]).filter(e=>!consumed.includes(e.id))};
-    const payoffs=batch.preventionRewards.filter(reward=>reward.reward).flatMap(reward=>preventionRewardMutations(observed,reward));
+    const payoffs=oneShieldCounterEach(batch.preventionRewards).filter(reward=>reward.reward).flatMap(reward=>preventionRewardMutations(observed,reward));
     for(const ev of preventedEventsOf(batch.preventionRewards))observed=emitEvent(observed,{type:'damagePrevented',controller:ev.seat,payload:{amount:ev.amount}},deferred).state;
     return applyMutations(observed,[...tokens,...payoffs,{type:'FINISH_COMBAT_PREVENTION'}],observed.activePlayer,deferred);
   }
@@ -207,7 +209,8 @@ export const applyCombatDamageBatch = (batch, ctx = {}) => {
     // Quartzwood Crasher), and the damage they dealt that player together.
     const keywordMap = computeStatics(powerState);
     const hits = batch.playerDamageByAttacker.filter(p => p.attackerSeat === attackerSeat && p.defenderSeat === defenderSeat);
-    const attackers = hits.map(p => ({ ...p.attacker, combatPower: effectiveStats(powerState, p.attacker).power,
+    // … and its types as it dealt it, one it was given or a changeling's all of them (CR 702.73a).
+    const attackers = hits.map(p => ({ ...p.attacker, combatPower: effectiveStats(powerState, p.attacker).power, combatTypeLine: effectiveTypeLine(p.attacker, keywordMap),
       combatKeywords: BATCH_KEYWORDS.filter(k => hasKeywordWithStatics(p.attacker, k, keywordMap)), combatDamage: Math.max(0, Number(p.amount) || 0) }));
     const amount = hits.reduce((n, p) => n + Math.max(0, Number(p.amount) || 0), 0);
     const res = emitEvent(next, { type: 'combatDamageBatch', controller: attackerSeat, defender: defenderSeat, payload: { defender: defenderSeat, attackers, amount } },
@@ -259,13 +262,13 @@ export const applyCombatDamageBatch = (batch, ctx = {}) => {
     seatsOf(st).forEach(seat => { out[zoneKey(seat, 'Battlefield')] = patch(st[zoneKey(seat, 'Battlefield')]); });
     return out;
   };
-  batch.casualties.forEach(({ card: dead, seat, toGraveyard=true }) => {
+  next = asOneDeparture(next, { ...ctx, tokensData }, open => { next = open; batch.casualties.forEach(({ card: dead, seat, toGraveyard=true }) => {
     // 0.6.6 L2 — through the one departure funnel: a combat casualty left the
     // battlefield as well as died, and both halves have the same six sites.
     const res = emitPermanentLeft(restoreAttachments(next), dead, seat, { ...ctx,tokensData, beforeBattlefieldState: batch.beforeBattlefieldState || batch.state },{toGraveyard});
     next = res.state;
     res.fired.forEach(n => ctx.onTrigger?.(`Death trigger: "${n}" resolves.`));
-  });
+  }); return next; });
 
   // 0.7.6 V2 — NOW the board settles: state-based actions (which subsume
   // the aura/equipment sweep and loop to a fixed point) run once the

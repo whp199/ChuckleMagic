@@ -7,6 +7,10 @@ import {effectiveTypeLine,extraTriggerTimes} from './replacements';
 import {creatureTypeNames} from './creatureTypeEffects';
 import {effectTimestamp} from './effectTimestamps';
 import {hasHauntedOneGrant} from './grantedTriggers';
+import {matchTriggeredAbilities} from './abilityTriggers';
+import {readTriggerPhrase} from './triggerReading';
+import {says,saying} from './fieldTexts';
+import {rememberReads} from './rememberedReads';
 
 export {hasHauntedOneGrant} from './grantedTriggers';
 
@@ -26,9 +30,20 @@ export const manaByCardIdFromPlan = tapPlan => {
 
 // Record the ability when the tap happens. Costs can remove its source or
 // its Background before the ability is put on the stack (CR 603.3).
-export const tappedTriggerRecords = (state,ids,{forMana=false,manaByCardId=null}={}) => {
+// Nearly no table has a word about a tap: then there is nothing to look for.
+const saysTapped = text => /\bbecomes? tapped\b/i.test(text);
+const hearsTap = rememberReads(card => compileAbilities(card).some(a => a.kind==='triggered'&&/\btap(?:s|ped)?\b/i.test(a.trigger||'')));
+const anyoneHearsTaps = state => !!state.emblems?.length||seatsOf(state).some(seat=>{
+ const field=state[zoneKey(seat,'Battlefield')]||[];
+ return says(field,saysTapped)||field.some(hearsTap);
+});
+export const tappedTriggerRecords = (state,ids,options={}) => ids.length&&anyoneHearsTaps(state)?recordsOf(state,ids,options):[];
+/** The same for creatures declared as attackers in this order. */
+export const attackTapRecords = (state,ids,together) =>
+ ids.length&&anyoneHearsTaps(state)?ids.flatMap(id=>recordsOf(state,[id],{together})):[];
+const recordsOf = (state,ids,{forMana=false,manaByCardId=null,together=new Set()}={}) => {
  const wanted=new Set(ids),statics=computeStatics(state);
- return seatsOf(state).flatMap(controller => (state[zoneKey(controller,'Battlefield')]||[]).flatMap(subject => {
+ return [...tapWatcherRecords(state,statics,wanted,together),...seatsOf(state).flatMap(controller => (state[zoneKey(controller,'Battlefield')]||[]).flatMap(subject => {
   if(!wanted.has(subject.instanceId)||subject.phasedOut||isEliminated(state,controller))return [];
   const copies=1+extraTriggerTimes(state,subject,controller,{type:'tapped',controller,subject});
   const printed=[...(hasLostAllAbilities(statics,subject)?[]:compileAbilities(subject).filter(ability=>selfTapDamage(ability)||selfTapAbility(ability,subject)||forMana&&(selfManaTapToken(ability)||selfManaTapAbility(ability))).flatMap(ability=>
@@ -45,8 +60,32 @@ export const tappedTriggerRecords = (state,ids,{forMana=false,manaByCardId=null}
   return [...printed,...backgrounds.flatMap(background=>Array.from({length:copies},()=>({controller,subject:{...subject},
    grantedTap:{kind:'hauntedOne',sourceId:subject.instanceId,sourceEnteredAt:subject.enteredAt??null,
     sourceName:background.name,creatureTypes:creatureTypeNames(subject,statics)}})))];
- }));
+ }))];
 };
+
+// Every other printed "becomes tapped": each permanent on the table is asked
+// about each permanent tapped (abilityTriggers.js). "One or more … become
+// tapped" is one trigger for all that were tapped together (CR 603.2c):
+// `together` remembers it where they are recorded one by one (an attack).
+const tapWatcherRecords = (state,statics,wanted,together) => {
+ const seats=seatsOf(state).filter(seat=>!isEliminated(state,seat));
+ const tapped=seats.flatMap(seat=>(state[zoneKey(seat,'Battlefield')]||[]).filter(c=>wanted.has(c.instanceId)&&!c.phasedOut).map(subject=>({seat,subject})));
+ if(!tapped.length)return [];
+ return seats.flatMap(controller=>saying(state[zoneKey(controller,'Battlefield')],saysTapped)
+  .filter(source=>!source.phasedOut&&!hasLostAllAbilities(statics,source)).flatMap(source=>{
+   const key=ability=>`${source.instanceId}|${ability.id}`;
+   return tapped.flatMap(({seat,subject})=>matchTriggeredAbilities(source,'becameTapped',{state,controller,subjectController:seat,subject,happening:true})
+    .filter(ability=>!ability.unreadTrigger&&!ofItsOwnShape(ability,source)&&!together.has(key(ability))).flatMap(ability=>{
+     if(readTriggerPhrase(ability.trigger,source).many)together.add(key(ability));
+     const copies=1+extraTriggerTimes(state,source,controller,{type:'tapped',controller:seat,subject});
+     return Array.from({length:copies},()=>({controller,subject:{...subject},source:{...source},ability,tap:{type:'becameTapped',controller:seat,subject:{...subject}}}));
+    }));
+  }));
+};
+// "You may": its player is asked as it resolves, which the readers around this one do not do (Judge of Currents).
+const isMay = ability => /\byou may\b/i.test(ability.effectText||ability.raw||'');
+// The shapes recorded by the readers around this one.
+const ofItsOwnShape = (ability,source) => !!(selfTapDamage(ability)||selfTapAbility(ability,source)||(observedTapType(ability)&&!isMay(ability))||attachedTapType(ability));
 
 // EDHREC cluster 178 — the watchers on the tapped permanent's side (Magda):
 // the subject must be a creature of the named type as it is now.
@@ -55,7 +94,7 @@ const observedTapRecords = (state,statics,controller,subject) => {
  return (state[zoneKey(controller,'Battlefield')]||[]).filter(source=>!source.phasedOut&&!hasLostAllAbilities(statics,source)).flatMap(source=>
   compileAbilities(source).flatMap(ability=>{
    const type=observedTapType(ability);
-   if(!type||(type!=='creature'&&!creatureTypeNames(subject,statics).includes(type)))return [];
+   if(!type||isMay(ability)||(type!=='creature'&&!creatureTypeNames(subject,statics).includes(type)))return [];
    const copies=1+extraTriggerTimes(state,source,controller,{type:'tapped',controller,subject});
    return Array.from({length:copies},()=>({controller,subject:{...subject},source:{...source},ability}));
   }));
@@ -102,8 +141,10 @@ const manaTapWatcherRecords = (state,statics,subjectSeat,subject) => {
 };
 
 export const collectTappedTriggers = (before,after,options={}) => {
+ const now=new Map();
+ for(const c of allOf(after,'Battlefield'))if(c&&!now.has(c.instanceId))now.set(c.instanceId,c);
  const ids=allOf(before,'Battlefield').filter(c=>!c.tapped&&!c.phasedOut).filter(c=>{
-  const next=findPermanent(after,c.instanceId)?.card;
+  const next=now.get(c.instanceId);
   return next?.tapped&&!next.phasedOut&&sameObject(c,next);
  }).map(c=>c.instanceId);
  return ids.length?tappedTriggerRecords(after,ids,options):[];

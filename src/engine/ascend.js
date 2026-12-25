@@ -1,14 +1,15 @@
 import { liveSeats, zoneKey, labelFor } from './seats';
 import { computeStatics, hasLostAllAbilities } from './statics';
+import { saying } from './fieldTexts';
 
-export const hasAscend = card => /(?:^|\n)ascend\b/i.test(card?.rulesText || '');
-const permanents = (state,side) => (state[zoneKey(side,'Battlefield')] || []).filter(c=>!c.phasedOut);
+const saysAscend = text => /(?:^|\n)ascend\b/i.test(text);
+export const hasAscend = card => saysAscend(card?.rulesText || '');
 
 export const canAscend = (state,side,spell=null) => {
-  const field=permanents(state,side);
-  if (field.length < 10) return false;
+  const field=state[zoneKey(side,'Battlefield')] || [];
+  if (field.length < 10 || field.filter(c=>!c.phasedOut).length < 10) return false;
   if (spell && !spell.isAbility && !spell.isTrigger && /\b(?:instant|sorcery)\b/i.test(spell.typeLine || '') && hasAscend(spell)) return true;
-  const sources=field.filter(hasAscend);
+  const sources=saying(field,saysAscend).filter(c=>!c.phasedOut);
   if (!sources.length) return false;
   const statics=computeStatics(state);
   return sources.some(card=>!hasLostAllAbilities(statics,card));

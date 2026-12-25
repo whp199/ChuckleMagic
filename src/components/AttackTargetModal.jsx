@@ -67,7 +67,7 @@ export default function AttackTargetModal({
   );
 
   return (
-    <ChoiceOverlay label={`${attackerName} attacks`} style={{
+    <ChoiceOverlay label={`${attackerName} attacks`} onCancel={onCancel} style={{
       position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
       backgroundColor: 'rgba(7, 5, 12, 0.9)', backdropFilter: 'blur(12px)',
       display: 'flex', alignItems: 'center', justifyContent: 'center',

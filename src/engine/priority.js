@@ -1,4 +1,4 @@
-import {canCastFromTop} from './libraryCasting';
+import {canCastFromTop,withTopPermission} from './libraryCasting';
 import { castableFaces, faceForCast } from './castFaces';
 import {commanderIdentity,commandersInZone} from './commandZone';
 import {suspendActionError,suspendPayment} from './suspendAction';
@@ -30,11 +30,11 @@ import { webSlingingCostOf, webSlingingAvailable } from './webSlinging';
 import { opponentOf, grantPriority, afterStackPush, activeForPriority } from './priorityCore';
 import { runStateBasedActions } from './sba';
 import { parseManaCost, solveManaPayment, getCommanderCost } from '../services/rules';
-import { activatableAbilities, graveyardActivatableAbilities, handActivatableAbilities, manaCostOf, canCastFree, triggerTargetSpec, pitchOf, pitchAvailable, castableFromExile } from './abilities';
+import { activatableAbilities, graveyardActivatableAbilities, handActivatableAbilities, manaCostOf, canCastFree, triggerTargetSpec, pitchOf, pitchAvailable, pitchManaText, castableFromExile, permissionLifeCost } from './abilities';
 import { permissionCastCost } from './castPermissionCost';
 import { activationLifePaymentContext, validateCosts, manaSourcesFor } from './abilityCosts';
 import { effectiveCost, computeStatics } from './statics';
-import { getEffectTargetSpec } from './effects';
+import { spellAimCandidates, spellAimSpec } from './spellAim';
 import { legalTargets } from './targeting';
 import {zoneTargetCandidates} from './zoneTargets';
 import { asSeat, seatsOf, zoneKey, liveSeats, nextSeatAfter, isEliminated, seatIsHuman } from './seats';
@@ -277,7 +277,7 @@ const canPay = (state, side, cost, sources, spell = null, ability = null, source
     // Availability includes an explicit human payment of the last life.
     // Automatic payment paths still decline it by default.
     allowLethalLifePayment: seatIsHuman(state,side),
-    abilitySource: source,
+    abilitySource: source, ability, payer: side,
     commanderIdentity: commanderIdentity(state[z.cmd]),
     staticsMap: computeStatics(state),
     // 0.7.3 review — the same answer the cast path gives: a Counterspell
@@ -305,28 +305,19 @@ export const seatCanPay = (state, side, cost, spell = null, ability = null, sour
 };
 
 /**
- * 0.4.1 X3 — does this card have a KNOWN targeting spec that rules out every
- * legal target right now? Only the shapes `getEffectTargetSpec` can read
- * (chiefly "destroy/exile target <type>") get a spec at all; anything the
- * compiler can't parse returns null and is left alone here exactly as it is
- * everywhere else in this engine — an unknown spec is not evidence of "no
- * target," it's evidence of nothing, and canRespond must never turn silence
- * into a false negative. This only narrows a spell already ruled dead, never
- * widens what counts as a response.
+ * 0.4.1 X3 — does this card have a KNOWN target description that no object
+ * answers right now (CR 601.2c)? A description that can't be read returns null
+ * and is left alone here exactly as it is everywhere else in this engine — an
+ * unknown one is not evidence of "no target," it's evidence of nothing, and
+ * canRespond must never turn silence into a false negative. This only narrows
+ * a spell already ruled dead, never widens what counts as a response. A
+ * kicked cast may have a target the plain one lacks (Tear Asunder). What
+ * waits on the stack is not judged here: a seat holds its mana, and a player
+ * their stops, for a counterspell with nothing to counter yet.
  */
 const ruledOutByTargeting = (card, state, side) => {
-  const spec = getEffectTargetSpec(card);
-  if (!spec) return false;
-  const { legalIds } = legalTargets({
-    spec,
-    source: card,
-    sourceController: side,
-    fields: fieldsOf(state),
-    // 0.6.3 H4 — granted shroud/hexproof narrows what the AI thinks it can
-    // respond to, exactly as a printed one does.
-    staticsMap: computeStatics(state)
-  });
-  return legalIds.size === 0;
+  const dead = form => { const spec = spellAimSpec(form); return !!spec && spec.zone !== 'stack' && spec.min !== 0 && !spec.optional && spellAimCandidates(state, form, side, spec)?.length === 0; };
+  return dead(card) && (!/\bkicker\b/i.test(card.rulesText || '') || dead({ ...card, isKicked: true }));
 };
 
 /**
@@ -402,7 +393,7 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
   // A top-of-library permission is re-read per face: "creature spells" does
   // not reach an instant Adventure or a noncreature back face.
   const castFaces = [...castable.flatMap(card => card === top
-    ? castableFacesOf(card, 'library').filter(face => canCastFromTop(state, face, side))
+    ? castableFacesOf(card, 'library').filter(face => canCastFromTop(state, face, side)).map(face => withTopPermission(state, face, side))
     : castableFacesOf(card, 'hand')),
     // EDHREC cluster 212 — a foretold card its owner may cast now (Saw It Coming);
     // cluster 216 — or an airbended one, for {2}.
@@ -430,12 +421,13 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
     // Emeria, Teferi, Void Winnower; Silence, Kutzil, Drannith too).
     if (printedCastTimingProblem(card, state, side, top && card.instanceId === top.instanceId ? 'library' : 'hand')) continue;
     if (ruledOutByTargeting(card, state, side)) continue;
-    if (canCastFree(card, state, side) && canPay(state,side,effectiveCost(card,parseManaCost(''),state,side),untapped,card)) {
+    if ((canCastFree(card, state, side) || card.castPermission?.zone === 'library' && (Number(state[zoneKey(side,'Life')]) || 0) >= permissionLifeCost(card, state, side)) &&
+        canPay(state,side,effectiveCost(card,parseManaCost(''),state,side),untapped,card)) {
       found.spells.push({ card, free: true });
       if (firstOnly) return found;
       continue;
     }
-    if (canPay(state, side, effectiveCost(card, parseManaCost(permissionCastCost(card) || card.manaCost), state, side), untapped, card)) {
+    if (card.castPermission?.zone !== 'library' && canPay(state, side, effectiveCost(card, parseManaCost(permissionCastCost(card) || card.manaCost), state, side), untapped, card)) {
       found.spells.push({ card, free: false });
       if (firstOnly) return found;
       continue;
@@ -464,6 +456,14 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
     if (canPay(state, side, cost, untapped, commander)) {
       found.spells.push({ card: commander, free: false });
       if (firstOnly) return found;
+      continue;
+    }
+    // Its alternative cost, and the tax on top of it (CR 118.9d, 903.8 — Sephara).
+    const pitch = pitchOf(commander);
+    if (pitch && pitchAvailable(commander, state, side) &&
+        canPay(state, side, effectiveCost(commander, getCommanderCost({ ...commander, manaCost: pitchManaText(pitch) }, taxCount), state, side), untapped, commander)) {
+      found.spells.push({ card: commander, free: false, pitched: true });
+      if (firstOnly) return found;
     }
   }
 
@@ -475,7 +475,7 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
   // permanent that lost all its abilities has nothing to activate.
   const respStatics = computeStatics(state);
   const abilitySources = [...battlefield.map(card => ({ card, zone: 'battlefield', abilities: activatableAbilities(card, respStatics) })),
-    ...(state[zoneKey(side, 'Graveyard')] || []).map(card => ({ card, abilities: graveyardActivatableAbilities(card) })),
+    ...(state[zoneKey(side, 'Graveyard')] || []).map(card => ({ card, abilities: graveyardActivatableAbilities(card).filter(a => a.kind !== 'mana') })),
     // EDHREC cluster 124 — ninjutsu from the hand (commander ninjutsu: the
     // command zone). Only ninjutsu: cycling and channel are not the plays a
     // stop waits for, and counting them would stop the table everywhere.

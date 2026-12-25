@@ -620,7 +620,7 @@ describe('Yenna, Redtooth Regent (EDHREC cluster 533)', () => {
     const s = table('ai', { aiBattlefield: [yenna, anthem, twin, honden, card('Sol Ring', 'ai')], ai2Battlefield: [theirs] });
     const spec = triggerTargetSpec(ab, yenna);
     expect([spec.hint, spec.ownSideOnly, spec.legal(honden, null, s), spec.legal(anthem, null, s), spec.legal(s.aiBattlefield[4], null, s), spec.legal(theirs, null, s)])
-      .toEqual(['enchantment you control with a name no other permanent you control has', true, true, false, false, true]);
+      .toEqual(['enchantment you control with a name no other permanent you control has', true, true, false, false, false]);
     expect([hasNamesake(s, anthem), hasNamesake(s, honden), hasNamesake(s, theirs)]).toEqual([true, false, false]);
   });
 
@@ -682,7 +682,7 @@ describe('Yenna, Redtooth Regent (EDHREC cluster 533)', () => {
     const paid = humanActivate(s, yenna, copyAbility(yenna), { targetCardId: anthem.instanceId, mana: 2 });
     const twinned = drain({ ...paid, playerBattlefield: [...paid.playerBattlefield, card('Glorious Anthem', 'player')] });
     expect([tokensOf(twinned, 'player').length, twinned.stack.length]).toEqual([0, 0]);
-    expect(twinned.logHistory.some(l => /"Glorious Anthem" now has the same name as another permanent its controller controls — it is no longer a legal target/.test(l))).toBe(true);
+    expect(twinned.logHistory.some(l => /\[Fizzle\]/.test(l))).toBe(true);
     const gone = drain({ ...paid, playerBattlefield: paid.playerBattlefield.filter(c => c.instanceId !== anthem.instanceId) });
     expect([tokensOf(gone, 'player').length, gone.stack.length, gone.logHistory.some(l => /\[Fizzle\]/.test(l))]).toEqual([0, 0, true]);
   });

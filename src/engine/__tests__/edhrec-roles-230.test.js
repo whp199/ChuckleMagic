@@ -103,7 +103,8 @@ describe('Role tokens', () => {
     const trigger = resolved.stack.at(-1);
     const aimed = drain({ ...resolved, stack: [...resolved.stack.slice(0, -1), { ...trigger, targetCardId: bears.instanceId }] });
     expect(roles(aimed, 'player')).toMatchObject([{ name: 'Monster Role', attachedTo: bears.instanceId }]);
-    expect(stats(aimed, bears.instanceId)).toBe('3/3');
+    // The Role's +1/+1 and Syr Armont's own for an enchanted creature.
+    expect(stats(aimed, bears.instanceId)).toBe('4/4');
   });
 });
 

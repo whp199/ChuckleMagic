@@ -35,7 +35,8 @@ export const modePickPool = (state, seat, pick) => {
     const statics = computeStatics(state);
     return (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && hasType(effectiveTypeLine(c, statics), pick.types));
   }
-  return (state[zoneKey(seat, pick.from === 'hand' ? 'Hand' : 'Graveyard')] || []).filter(c => hasType(c.typeLine || '', pick.types) &&
+  const zones = pick.zones || [pick.from === 'hand' ? 'hand' : 'graveyard'];
+  return zones.flatMap(zone => state[zoneKey(seat, zone === 'hand' ? 'Hand' : 'Graveyard')] || []).filter(c => hasType(c.typeLine || '', pick.types) &&
     (!Array.isArray(pick.among) || pick.among.includes(c.instanceId)) && (pick.totalMvMax == null || mv(c) <= pick.totalMvMax));
 };
 
@@ -84,13 +85,13 @@ export const modePickPolicy = (state, seat, pool, pick) => {
 /** What the log says when the step has nothing to choose from. */
 export const modePickNone = pick => pick.from === 'battlefield' ? `no ${(pick.types || []).join(' or ')} to choose`
   : pick.among ? `no ${(pick.types || []).join(' or ')} card among the milled cards`
-    : `no ${(pick.types || []).join(' or ')} card${pick.totalMvMax != null ? ` with mana value ${pick.totalMvMax} or less` : ''} in their ${pick.from}`;
+    : `no ${(pick.types || []).join(' or ')} card${pick.totalMvMax != null ? ` with mana value ${pick.totalMvMax} or less` : ''} in their ${(pick.zones || [pick.from]).join(' or ')}`;
 
 /** The question a human is asked. */
 export const modePickPrompt = (name, pick, max) => pick.from === 'battlefield'
   ? `"${name}": choose ${/^[aeiou]/i.test(pick.types[0]) ? 'an' : 'a'} ${pick.types.join(' or ')} you control.`
   : pick.to === 'hand' ? `"${name}": you may put up to ${max} ${pick.types.join(' and/or ')} card${max === 1 ? '' : 's'} from among the milled cards into your hand.`
-    : pick.from === 'hand' ? `"${name}": you may put up to ${max} ${pick.types.join(' or ')} card${max === 1 ? '' : 's'} from your hand onto the battlefield.`
+    : pick.from === 'hand' ? `"${name}": you may put up to ${max} ${pick.types.join(' or ')} card${max === 1 ? '' : 's'} from your ${(pick.zones || ['hand']).join(' or ')} onto the battlefield${pick.tapped ? ' tapped' : ''}.`
       : `"${name}": return up to ${max} ${pick.types.join(' or ')} card${max === 1 ? '' : 's'}${pick.totalMvMax != null ? ` with total mana value ${pick.totalMvMax} or less` : ''} from your graveyard to the battlefield.`;
 
 /**

@@ -1,3 +1,5 @@
+import { rememberRules } from './rememberedReads';
+
 // These clauses prevent a trigger from happening. They do not counter an
 // ability already on the stack or disable entry replacement effects.
 export const triggerSuppressionOf = text => {
@@ -6,4 +8,4 @@ export const triggerSuppressionOf = text => {
   return { types: m[1].toLowerCase() === 'permanents' ? ['permanent'] : m[1].toLowerCase().split(' and ').map(t => t.slice(0, -1)),
     events: m[2] ? ['etb', 'dies'] : ['etb'], opponentsPermanents: !!m[3] };
 };
-export const triggerSuppressions = card => String(card?.rulesText || '').split('\n').map(triggerSuppressionOf).filter(Boolean);
+export const triggerSuppressions = rememberRules(text => text.split('\n').map(triggerSuppressionOf).filter(Boolean));

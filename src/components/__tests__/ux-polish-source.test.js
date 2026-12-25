@@ -89,7 +89,7 @@ describe('the column lane — the board fits, tapped cards get room, manual tool
 
 describe('Tabletop — the stack panel, the guards, the copy', () => {
   it('the stack panel: spaced tiles on a short stack, source art and a kind chip, a calm hint, the escape hatch demoted and guarded', () => {
-    expect(STACK).toContain("marginLeft: index === 0 ? 0 : (gameState.stack.length > 6 ? '-24px' : '8px'),");
+    expect(STACK).toContain("marginLeft: place === 0 ? 0 : (stackTiles.length > 6 ? '-24px' : '8px'),");
     expect(STACK).toContain('const art = card.imageUrl || card.originalCard?.imageUrl;');
     expect(STACK).toContain('data-cm-stack-kind={kindChip.toLowerCase()}');
     expect(STACK).toContain("flex: 1, minHeight: 0, overflow: 'hidden', position: 'relative'");
@@ -146,7 +146,7 @@ describe('the small fixes', () => {
     expect(search).toContain('{selectable && !validOnly && (');
   });
   it('a single-choice option confirms on a double-click', () => {
-    expect(read('ModalChoiceModal.jsx')).toContain('onDoubleClick={() => { if (hi === 1) onComplete({ selectedIndices: [i] }); }}');
+    expect(read('ModalChoiceModal.jsx')).toContain('onDoubleClick={() => { if (hi === 1 && !barred) onComplete({ selectedIndices: [i] }); }}');
   });
   it('the command zone says Tax', () => {
     const zone = read('CommandZoneView.jsx');

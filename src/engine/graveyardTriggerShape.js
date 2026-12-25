@@ -1,5 +1,6 @@
 import {zoneKey,asSeat} from './seats';
 import {hasSeating,turnOrdinal,extraTurnTag} from './phases';
+import {rememberReads} from './rememberedReads';
 const selfReference=(ref,source)=>/^this (?:creature|artifact|enchantment|permanent)$/i.test(ref)||
  [source?.name,source?.name?.split(',')[0]].some(name=>name&&name.toLowerCase()===ref.toLowerCase());
 // EDHREC cluster 370 — the payoffs for cards reaching their owner's own
@@ -34,7 +35,7 @@ export const graveyardTriggerAbility=(raw,source)=>{
  return effect?{kind:'triggered',timing:'triggered',costs:[],raw,trigger:raw.split(',')[0],effects:[effect],
   ...(drain?{interveningIf:{kind:'sourceCounters',counterType:effect.counterType,min:effect.minCounters}}:{}),confidence:'exact'}:null;
 };
-export const graveyardTriggerAbilities=source=>String(source?.rulesText||'').split('\n').map(raw=>graveyardTriggerAbility(raw,source)).filter(Boolean);
+export const graveyardTriggerAbilities=rememberReads(source=>String(source?.rulesText||'').split('\n').map(raw=>graveyardTriggerAbility(raw,source)).filter(Boolean));
 export const graveyardArrivalEffect=ability=>ability?.effects?.length===1&&
  ['graveyardArrivalDraw','graveyardArrivalDrain','graveyardArrivalReturn','graveyardArrivalToken'].includes(ability.effects[0].kind)?ability.effects[0]:null;
 /** The own-graveyard forms (every kind but the opponent's drain). */

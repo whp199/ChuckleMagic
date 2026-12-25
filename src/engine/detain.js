@@ -8,12 +8,13 @@
 // Each detention is stamped on the permanent as `{ controller, expiresAtTurn,
 // sourceId?, sourceName? }`, keyed by the detainer seat and the positional
 // turn ordinal of the detainer's next turn (`windowExpiry(..., 'endOfNextTurn')`).
-// It clears when the detaining player leaves the game (CR 800.4) or at the
-// start of the detainer's next turn (normal or extra). All activated
+// It clears at the start of the detainer's next turn (normal or extra), or
+// when that turn would have begun if they left the game (CR 800.4k; a seat
+// that left keeps its place in the count of turns). All activated
 // abilities — including mana abilities (CR 701.29a) and loyalty abilities —
 // are prohibited while detained, and attacking and blocking are disallowed.
 
-import { isEliminated, liveSeats, opponentsOf, zoneKey } from './seats';
+import { liveSeats, opponentsOf, zoneKey } from './seats';
 import { turnOrdinal, windowExpiry } from './phases';
 import { spellManaValue } from './delayedMana';
 
@@ -25,12 +26,12 @@ export const detainStamp = (state, controller, source = null) => ({
   ...(source?.name ? { sourceName: source.name } : {})
 });
 
-/** Active (unexpired, live-detainer) detain stamps on `card`. */
+/** Active (unexpired) detain stamps on `card`. */
 export const activeDetains = (state, card) => {
   if (!card || card.phasedOut || !Array.isArray(card.detains) || !card.detains.length) return [];
   if (!state) return card.detains;
   const now = turnOrdinal(state);
-  return card.detains.filter(d => d && d.controller && !isEliminated(state, d.controller) && now < Number(d.expiresAtTurn));
+  return card.detains.filter(d => d && d.controller && now < Number(d.expiresAtTurn));
 };
 
 /** True when `card` is currently detained. */

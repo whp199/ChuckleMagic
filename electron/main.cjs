@@ -11,6 +11,15 @@ const { createSafeStore } = require('./safeStore.cjs');
 
 const isDev = Boolean(process.env.VITE_DEV_SERVER_URL);
 
+// Every pass of priority builds a table and lays it out, and a moment later
+// both are garbage. Left alone, the page's memory grows to three times what is
+// in use before that goes: 300 MB and more in a four-seat match. Here it is
+// collected sooner, and the space for new objects starts at 16 MB, so that the
+// many small collections of the short-lived ones do not cost the time instead.
+// The page's process reads this when it starts, so it is set before there is a
+// window. A player's own --js-flags wins.
+if (!app.commandLine.hasSwitch('js-flags')) app.commandLine.appendSwitch('js-flags', '--memory-saver-mode --min-semi-space-size=16');
+
 // Debug capture (0.4.0). The renderer has no filesystem access, so it hands
 // the serialised capture here. Written under userData/debug/, plus a stable
 // `latest.json` so a bug report can be read without naming a timestamp.

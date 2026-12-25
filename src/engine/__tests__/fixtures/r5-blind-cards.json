@@ -1,0 +1,515 @@
+{
+ "Zendikar Resurgent": {
+  "name": "Zendikar Resurgent",
+  "typeLine": "Enchantment",
+  "rulesText": "Whenever you tap a land for mana, add one mana of any type that land produced. (The types of mana are white, blue, black, red, green, and colorless.)\nWhenever you cast a creature spell, draw a card.",
+  "manaCost": "{5}{G}{G}",
+  "cmc": 7,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "G"
+  ],
+  "colorIdentity": [
+   "G"
+  ],
+  "layout": "normal"
+ },
+ "Forest": {
+  "name": "Forest",
+  "typeLine": "Basic Land — Forest",
+  "rulesText": "({T}: Add {G}.)",
+  "manaCost": "",
+  "cmc": 0,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [],
+  "colorIdentity": [
+   "G"
+  ],
+  "layout": "normal"
+ },
+ "Island": {
+  "name": "Island",
+  "typeLine": "Basic Land — Island",
+  "rulesText": "({T}: Add {U}.)",
+  "manaCost": "",
+  "cmc": 0,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [],
+  "colorIdentity": [
+   "U"
+  ],
+  "layout": "normal"
+ },
+ "Azorius Chancery": {
+  "name": "Azorius Chancery",
+  "typeLine": "Land",
+  "rulesText": "This land enters tapped.\nWhen this land enters, return a land you control to its owner's hand.\n{T}: Add {W}{U}.",
+  "manaCost": "",
+  "cmc": 0,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [],
+  "colorIdentity": [
+   "U",
+   "W"
+  ],
+  "layout": "normal"
+ },
+ "Sol Ring": {
+  "name": "Sol Ring",
+  "typeLine": "Artifact",
+  "rulesText": "{T}: Add {C}{C}.",
+  "manaCost": "{1}",
+  "cmc": 1,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [],
+  "colorIdentity": [],
+  "layout": "normal"
+ },
+ "Grizzly Bears": {
+  "name": "Grizzly Bears",
+  "typeLine": "Creature — Bear",
+  "rulesText": "",
+  "manaCost": "{1}{G}",
+  "cmc": 2,
+  "power": "2",
+  "toughness": "2",
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "G"
+  ],
+  "colorIdentity": [
+   "G"
+  ],
+  "layout": "normal"
+ },
+ "Vision, Synthezoid Avenger": {
+  "name": "Vision, Synthezoid Avenger",
+  "typeLine": "Legendary Artifact Creature — Robot Hero",
+  "rulesText": "Flying\nWhenever a player casts a spell, if it isn't that player's turn, choose one —\n• Put a +1/+1 counter on Vision.\n• Vision phases out. (Treat him and anything attached to him as though they don't exist until your next turn.)",
+  "manaCost": "{4}",
+  "cmc": 4,
+  "power": "3",
+  "toughness": "3",
+  "loyalty": null,
+  "keywords": [
+   "Flying"
+  ],
+  "colors": [],
+  "colorIdentity": [],
+  "layout": "normal"
+ },
+ "Tectonic Giant": {
+  "name": "Tectonic Giant",
+  "typeLine": "Creature — Elemental Giant",
+  "rulesText": "Whenever this creature attacks or becomes the target of a spell an opponent controls, choose one —\n• This creature deals 3 damage to each opponent.\n• Exile the top two cards of your library. Choose one of them. Until the end of your next turn, you may play that card.",
+  "manaCost": "{2}{R}{R}",
+  "cmc": 4,
+  "power": "3",
+  "toughness": "4",
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "R"
+  ],
+  "colorIdentity": [
+   "R"
+  ],
+  "layout": "normal"
+ },
+ "Retreat to Coralhelm": {
+  "name": "Retreat to Coralhelm",
+  "typeLine": "Enchantment",
+  "rulesText": "Landfall — Whenever a land you control enters, choose one —\n• You may tap or untap target creature.\n• Scry 1. (Look at the top card of your library. You may put that card on the bottom.)",
+  "manaCost": "{2}{U}",
+  "cmc": 3,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [
+   "Landfall",
+   "Scry"
+  ],
+  "colors": [
+   "U"
+  ],
+  "colorIdentity": [
+   "U"
+  ],
+  "layout": "normal"
+ },
+ "Millikin": {
+  "name": "Millikin",
+  "typeLine": "Artifact Creature — Construct",
+  "rulesText": "{T}, Mill a card: Add {C}. (Activate only as an instant. To mill a card, put the top card of your library into your graveyard.)",
+  "manaCost": "{2}",
+  "cmc": 2,
+  "power": "0",
+  "toughness": "1",
+  "loyalty": null,
+  "keywords": [
+   "Mill"
+  ],
+  "colors": [],
+  "colorIdentity": [],
+  "layout": "normal"
+ },
+ "Elvish Guidance": {
+  "name": "Elvish Guidance",
+  "typeLine": "Enchantment — Aura",
+  "rulesText": "Enchant land\nWhenever enchanted land is tapped for mana, its controller adds an additional {G} for each Elf on the battlefield.",
+  "manaCost": "{2}{G}",
+  "cmc": 3,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [
+   "Enchant"
+  ],
+  "colors": [
+   "G"
+  ],
+  "colorIdentity": [
+   "G"
+  ],
+  "layout": "normal"
+ },
+ "Wild Growth": {
+  "name": "Wild Growth",
+  "typeLine": "Enchantment — Aura",
+  "rulesText": "Enchant land\nWhenever enchanted land is tapped for mana, its controller adds an additional {G}.",
+  "manaCost": "{G}",
+  "cmc": 1,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [
+   "Enchant"
+  ],
+  "colors": [
+   "G"
+  ],
+  "colorIdentity": [
+   "G"
+  ],
+  "layout": "normal"
+ },
+ "Llanowar Elves": {
+  "name": "Llanowar Elves",
+  "typeLine": "Creature — Elf Druid",
+  "rulesText": "{T}: Add {G}.",
+  "manaCost": "{G}",
+  "cmc": 1,
+  "power": "1",
+  "toughness": "1",
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "G"
+  ],
+  "colorIdentity": [
+   "G"
+  ],
+  "layout": "normal"
+ },
+ "Elvish Mystic": {
+  "name": "Elvish Mystic",
+  "typeLine": "Creature — Elf Druid",
+  "rulesText": "{T}: Add {G}.",
+  "manaCost": "{G}",
+  "cmc": 1,
+  "power": "1",
+  "toughness": "1",
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "G"
+  ],
+  "colorIdentity": [
+   "G"
+  ],
+  "layout": "normal"
+ },
+ "Realmwalker": {
+  "name": "Realmwalker",
+  "typeLine": "Creature — Shapeshifter",
+  "rulesText": "Changeling (This card is every creature type.)\nAs this creature enters, choose a creature type.\nYou may look at the top card of your library any time.\nYou may cast creature spells of the chosen type from the top of your library.",
+  "manaCost": "{2}{G}",
+  "cmc": 3,
+  "power": "2",
+  "toughness": "3",
+  "loyalty": null,
+  "keywords": [
+   "Changeling"
+  ],
+  "colors": [
+   "G"
+  ],
+  "colorIdentity": [
+   "G"
+  ],
+  "layout": "normal"
+ },
+ "Overgrowth": {
+  "name": "Overgrowth",
+  "typeLine": "Enchantment — Aura",
+  "rulesText": "Enchant land\nWhenever enchanted land is tapped for mana, its controller adds an additional {G}{G}.",
+  "manaCost": "{2}{G}",
+  "cmc": 3,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [
+   "Enchant"
+  ],
+  "colors": [
+   "G"
+  ],
+  "colorIdentity": [
+   "G"
+  ],
+  "layout": "normal"
+ },
+ "Virtue of Loyalty": {
+  "name": "Virtue of Loyalty",
+  "typeLine": "Enchantment",
+  "rulesText": "At the beginning of your end step, put a +1/+1 counter on each creature you control. Untap those creatures.",
+  "manaCost": "{3}{W}{W}",
+  "cmc": 5,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "W"
+  ],
+  "colorIdentity": [
+   "W"
+  ],
+  "layout": "normal"
+ },
+ "Hill Giant": {
+  "name": "Hill Giant",
+  "typeLine": "Creature — Giant",
+  "rulesText": "",
+  "manaCost": "{3}{R}",
+  "cmc": 4,
+  "power": "3",
+  "toughness": "3",
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "R"
+  ],
+  "colorIdentity": [
+   "R"
+  ],
+  "layout": "normal"
+ },
+ "Jeskai Ascendancy": {
+  "name": "Jeskai Ascendancy",
+  "typeLine": "Enchantment",
+  "rulesText": "Whenever you cast a noncreature spell, creatures you control get +1/+1 until end of turn. Untap those creatures.\nWhenever you cast a noncreature spell, you may draw a card. If you do, discard a card.",
+  "manaCost": "{U}{R}{W}",
+  "cmc": 3,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "R",
+   "U",
+   "W"
+  ],
+  "colorIdentity": [
+   "R",
+   "U",
+   "W"
+  ],
+  "layout": "normal"
+ },
+ "Solemnity": {
+  "name": "Solemnity",
+  "typeLine": "Enchantment",
+  "rulesText": "Players can't get counters.\nCounters can't be put on artifacts, creatures, enchantments, or lands.",
+  "manaCost": "{2}{W}",
+  "cmc": 3,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "W"
+  ],
+  "colorIdentity": [
+   "W"
+  ],
+  "layout": "normal"
+ },
+ "Liliana's Triumph": {
+  "name": "Liliana's Triumph",
+  "typeLine": "Instant",
+  "rulesText": "Each opponent sacrifices a creature of their choice. If you control a Liliana planeswalker, each opponent also discards a card.",
+  "manaCost": "{1}{B}",
+  "cmc": 2,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "B"
+  ],
+  "colorIdentity": [
+   "B"
+  ],
+  "layout": "normal"
+ },
+ "Liliana of the Veil": {
+  "name": "Liliana of the Veil",
+  "typeLine": "Legendary Planeswalker — Liliana",
+  "rulesText": "+1: Each player discards a card.\n−2: Target player sacrifices a creature.\n−6: Separate all permanents target player controls into two piles. That player sacrifices all permanents in the pile of their choice.",
+  "manaCost": "{1}{B}{B}",
+  "cmc": 3,
+  "power": null,
+  "toughness": null,
+  "loyalty": "3",
+  "keywords": [],
+  "colors": [
+   "B"
+  ],
+  "colorIdentity": [
+   "B"
+  ],
+  "layout": "normal"
+ },
+ "Fin Fang Foom": {
+  "name": "Fin Fang Foom",
+  "typeLine": "Legendary Creature — Alien Dragon Villain",
+  "rulesText": "Flying\nWhenever you cast an instant or sorcery spell that targets an artifact or land, copy that spell. You may choose new targets for the copy. Put two +1/+1 counters on Fin Fang Foom.",
+  "manaCost": "{2}{R}{R}",
+  "cmc": 4,
+  "power": "3",
+  "toughness": "5",
+  "loyalty": null,
+  "keywords": [
+   "Flying"
+  ],
+  "colors": [
+   "R"
+  ],
+  "colorIdentity": [
+   "R"
+  ],
+  "layout": "normal"
+ },
+ "Reflections of Littjara": {
+  "name": "Reflections of Littjara",
+  "typeLine": "Enchantment",
+  "rulesText": "As this enchantment enters, choose a creature type.\nWhenever you cast a spell of the chosen type, copy that spell. (A copy of a permanent spell becomes a token.)",
+  "manaCost": "{4}{U}",
+  "cmc": 5,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "U"
+  ],
+  "colorIdentity": [
+   "U"
+  ],
+  "layout": "normal"
+ },
+ "Swarm Intelligence": {
+  "name": "Swarm Intelligence",
+  "typeLine": "Enchantment",
+  "rulesText": "Whenever you cast an instant or sorcery spell, you may copy that spell. You may choose new targets for the copy.",
+  "manaCost": "{6}{U}",
+  "cmc": 7,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "U"
+  ],
+  "colorIdentity": [
+   "U"
+  ],
+  "layout": "normal"
+ },
+ "Nalfeshnee": {
+  "name": "Nalfeshnee",
+  "typeLine": "Creature — Beast Demon",
+  "rulesText": "Flying\nWhenever you cast a spell from exile, copy it. You may choose new targets for the copy. If it's a permanent spell, the copy gains haste and \"At the beginning of the end step, sacrifice this permanent.\" (A copy of a permanent spell becomes a token.)",
+  "manaCost": "{5}{R}",
+  "cmc": 6,
+  "power": "4",
+  "toughness": "6",
+  "loyalty": null,
+  "keywords": [
+   "Flying"
+  ],
+  "colors": [
+   "R"
+  ],
+  "colorIdentity": [
+   "R"
+  ],
+  "layout": "normal"
+ },
+ "Shock": {
+  "name": "Shock",
+  "typeLine": "Instant",
+  "rulesText": "Shock deals 2 damage to any target.",
+  "manaCost": "{R}",
+  "cmc": 1,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "R"
+  ],
+  "colorIdentity": [
+   "R"
+  ],
+  "layout": "normal"
+ },
+ "Kalonian Hydra": {
+  "name": "Kalonian Hydra",
+  "typeLine": "Creature — Hydra",
+  "rulesText": "Trample\nThis creature enters with four +1/+1 counters on it.\nWhenever this creature attacks, double the number of +1/+1 counters on each creature you control.",
+  "manaCost": "{3}{G}{G}",
+  "cmc": 5,
+  "power": "0",
+  "toughness": "0",
+  "loyalty": null,
+  "keywords": [
+   "Trample",
+   "Double"
+  ],
+  "colors": [
+   "G"
+  ],
+  "colorIdentity": [
+   "G"
+  ],
+  "layout": "normal"
+ }
+}

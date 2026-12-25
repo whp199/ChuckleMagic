@@ -13,13 +13,14 @@ import { cardColors } from './colors';
 import { printedHexproofFrom, hexproofFromBlocks } from './hexproofFrom';
 import { staticsFor } from './statics';
 import { spellManaValue } from './delayedMana';
-import {CREATURE_TYPES,creatureTypeNames,typeLineOf} from './creatureTypeEffects';
-import {cardTypeProtectionsIn,protectionWordsIn,CARD_TYPE_QUALITY} from './protectionTypes';
+import {CREATURE_TYPES,cardHasCreatureSubtype,typeLineOf} from './creatureTypeEffects';
+import {cardTypeProtectionsIn,describedProtectionsIn,describedQualityHolds,protectionWordsIn,CARD_TYPE_QUALITY} from './protectionTypes';
 import {grantedAfterControlLock} from './linkedControl';
 import { manaLifeWardCost,lifeWardCost,sacrificeWardCost,discardWardCost,wardLineServed} from './wardShape';
 import { waterbendWardCost } from './waterbend';
+import { liveStationText } from './station';
 
-const text = (card) => (card?.rulesText || '').toLowerCase();
+const text = (card) => (liveStationText(card) || '').toLowerCase();
 
 /**
  * Ward {N}: parse "Ward {2}" → 2 (generic). Returns 0 when no ward.
@@ -126,12 +127,12 @@ export const protectionFrom = (card, staticsMap = null) => {
     // (Greensleeves: "Protection from planeswalkers and from Wizards").
     const words=protectionWordsIn(t);
     for(const type of CREATURE_TYPES){
-      const plural=type.toLowerCase()==='elf'?'elves':type.toLowerCase()==='dwarf'?'dwarves':type.toLowerCase()+'s';
-      if(new RegExp(`\\bprotection from ${plural}\\b`,'i').test(t)||words.includes(plural))out.push(`creature type:${type}`);
+      const plural=type.toLowerCase()==='elf'?'elves':type.toLowerCase()==='dwarf'?'dwarves':type.toLowerCase().endsWith('wolf')?type.toLowerCase().replace(/f$/,'ves'):type.toLowerCase()+'s';
+      if(new RegExp(`\\bprotection from ${plural}\\b`,'i').test(t)||words.includes(plural)||words.includes(type.toLowerCase()))out.push(`creature type:${type}`);
     }
     // EDHREC cluster 271 — a card type ("Protection from planeswalkers and
     // from Wizards", Emrakul's "protection from instants").
-    out.push(...cardTypeProtectionsIn(t));
+    out.push(...cardTypeProtectionsIn(t),...describedProtectionsIn(t));
   }
   // 0.3.4 V5: protection GRANTED until end of turn (Akroma's Will). This reads
   // rules text, so a boolean flag would have granted nothing at all — the
@@ -155,10 +156,12 @@ export const protectionBlocksSource = (qualities, source, { onStack = false,stat
   const value = spellManaValue({ ...original,
     xValue: onStack && !source.isAbility && !source.isTrigger ? original.xValue : 0 });
   return qualities.some(quality => {
-    if(quality.startsWith('creature type:'))return creatureTypeNames(original,staticsMap).includes(quality.slice('creature type:'.length));
+    if(quality.startsWith('creature type:'))return cardHasCreatureSubtype(original,quality.slice('creature type:'.length),staticsMap);
     // EDHREC cluster 271 — a card type: the source's type line (an ability's
     // source is the permanent or card it came from).
     if(quality.startsWith(CARD_TYPE_QUALITY))return new RegExp(`\\b${quality.slice(CARD_TYPE_QUALITY.length)}\\b`,'i').test(typeLineOf(original,staticsMap));
+    const described = describedQualityHolds(quality,{typeLine:typeLineOf(original,staticsMap),colors:colors.size,manaValue:value});
+    if (described !== null) return described;
     const cap = quality.match(/^mana value (\d+) or less$/);
     // EDHREC cluster 266 — protection from colorless (Giver of Runes).
     if (quality === 'colorless') return colors.size === 0;
@@ -176,6 +179,21 @@ export const protectionClauseServed = (card) => {
 };
 
 /**
+ * Can't `source`, a spell or ability of another player, have `target` as its
+ * target because of hexproof, whole or "from" a quality? Not while an effect
+ * lets it be the target "as though it didn't have hexproof" (Nowhere to Run).
+ */
+export const hexproofBlocks = (target, source, staticsMap = null, kind = null) => {
+  const rec = staticsMap?.get?.(target.instanceId);
+  if (rec?.hexproofIgnored) return false;
+  const colored = (rec?.lostKeywords?.includes('hexproof') ? [] : target.tempHexproofColors || []).filter(g => (!rec?.losesAbilities || g.timestamp > rec.abilityLossAt || rec.controlLock && grantedAfterControlLock(target,'hexproof:'+g.color)) &&
+    !(target.tempKeywordLosses || []).some(loss => loss.keyword === 'hexproof' && loss.timestamp >= g.timestamp)).map(g => g.color);
+  // EDHREC cluster 359 — "hexproof from <quality>", printed or granted.
+  const fromQualities = [...(rec?.losesAbilities || rec?.lostKeywords?.includes('hexproof') ? [] : printedHexproofFrom(target)), ...(rec?.keywordParams?.hexproofFrom || [])];
+  return hasHexproof(target, staticsMap) || colorHexproofBlocks(colored, source, staticsMap) || hexproofFromBlocks(fromQualities, source, staticsMap, kind);
+};
+
+/**
  * Can `source` (a spell/ability cast by `sourceController`) legally target
  * `target` (a permanent controlled by `targetController`)?
  * Hexproof blocks opponent-targeting; shroud blocks ALL targeting;
@@ -187,15 +205,9 @@ export const canTarget = (source, sourceController, target, targetController, st
   if (!target) return false;
   const sameSide = sourceController === targetController;
   if (hasShroud(target, staticsMap)) return false;
-  // EDHREC cluster 126 — Nowhere to Run: "Creatures your opponents control can
-  // be the targets of spells and abilities as though they didn't have hexproof."
   const rec = staticsMap?.get?.(target.instanceId);
-  const colored = (rec?.lostKeywords?.includes('hexproof') ? [] : target.tempHexproofColors || []).filter(g => (!rec?.losesAbilities || g.timestamp > rec.abilityLossAt || rec.controlLock && grantedAfterControlLock(target,'hexproof:'+g.color)) &&
-    !(target.tempKeywordLosses || []).some(loss => loss.keyword === 'hexproof' && loss.timestamp >= g.timestamp)).map(g => g.color);
-  // EDHREC cluster 359 — "hexproof from <quality>", printed or granted.
-  const fromQualities = [...(rec?.losesAbilities || rec?.lostKeywords?.includes('hexproof') ? [] : printedHexproofFrom(target)), ...(rec?.keywordParams?.hexproofFrom || [])];
-  if (!sameSide && (hasHexproof(target, staticsMap) || colorHexproofBlocks(colored, source, staticsMap) || hexproofFromBlocks(fromQualities, source, staticsMap, kind)) &&
-      !(staticsMap && typeof staticsMap.get === 'function' && staticsMap.get(target.instanceId)?.hexproofIgnored)) return false;
+  if (rec?.shieldedBy?.some(seat => seat !== sourceController)) return false;
+  if (!sameSide && hexproofBlocks(target, source, staticsMap, kind)) return false;
   if (hasProtectionFromSource(target, source, staticsMap, { onStack: !source?.wasCast })) return false;
   return true;
 };
@@ -210,14 +222,14 @@ export const canTarget = (source, sourceController, target, targetController, st
  * the two-seat form every existing caller and test uses; it builds the same
  * `fields` for the two seats, player first, so the answer is unchanged.
  */
-export const legalTargets = ({ spec, source, sourceController, fields, playerField, aiField, staticsMap = null }) => {
+export const legalTargets = ({ spec, source, sourceController, fields, playerField, aiField, staticsMap = null, state = null }) => {
   const legalIds = new Set();
   const wardBy = new Map();
   const piles = fields && typeof fields === 'object'
     ? fields
     : { player: playerField || [], ai: aiField || [] };
   const consider = (card, controller) => {
-    if (spec && !spec.legal(card, staticsMap)) return;
+    if (spec && !spec.legal(card, staticsMap, state, sourceController, source)) return;
     // 0.7.19 review — a spec that says its target is controller-only
     // ("exile target creature YOU CONTROL") narrows here too, so target
     // highlighting and the AI's response reasoning agree with the click

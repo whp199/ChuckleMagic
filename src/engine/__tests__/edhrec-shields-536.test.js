@@ -70,8 +70,9 @@ describe('"Prevent all (combat) damage that would be dealt to/by …" (EDHREC cl
     expect(compileAbilities(card('Fleeting Flight', 'ai'))[0].effects[2].shield).toEqual({ to: [{ ref: 'it' }] });
     expect(kinds('Kiora, the Crashing Wave')[0]).toEqual(['loyalty', 'parsed', ['combatShield']]);
     expect(compileAbilities(card('Kiora, the Crashing Wave', 'ai'))[0].effects[0]).toMatchObject({ shield: { both: [{ ref: 'target' }] }, allDamage: true, untilNextTurn: true, target: 'permanent an opponent controls' });
-    // Loyal Unicorn's lieutenant trigger: the shield behind "if you control your commander".
-    expect(compileAbilities(card('Loyal Unicorn', 'ai'))[1].effects.map(e => [e.kind, e.condition?.kind, e.then?.map(t => t.kind)])).toEqual([['conditional', 'controlCommander', ['combatShield']], ['massGrant', undefined, undefined]]);
+    // Loyal Unicorn's lieutenant trigger: "if you control your commander" holds for the whole of it (CR 603.4).
+    const lieutenant = compileAbilities(card('Loyal Unicorn', 'ai'))[1];
+    expect([lieutenant.interveningIf?.condition.kind, lieutenant.effects.map(e => e.kind)]).toEqual(['controlCommander', ['combatShield', 'massGrant']]);
     // The static lines are replacement effects, read with the card's own name and its ability word.
     for (const name of ['Diamond Weapon', 'Gideon Blackblade', 'Rescue Retriever', 'Temporal Isolation', 'Wall of Shadows']) expect([name, hasReplacementEffect(card(name, 'ai'))]).toEqual([name, true]);
     expect(preventAllShape('Prevent all damage that would be dealt to other attacking Soldiers you control.'))

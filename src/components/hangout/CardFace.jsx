@@ -45,7 +45,7 @@ export default function CardFace({
   const rarity = rarityOf(card);
   const image = faceImage(card, size);
   const rank = rankLabel(card);
-  const engine = support ? supportMark(support.level) : null;
+  const engine = support ? supportMark(support.level, support.fault) : null;
   const price = priceLabel(card);
   const twoFaced = hasTwoFaces(card);
   const label = [card.name, rarity.word, price, rank.word, engine?.word, stateNote, noteTitle].filter(Boolean).join(', ');

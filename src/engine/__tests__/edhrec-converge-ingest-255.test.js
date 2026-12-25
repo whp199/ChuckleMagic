@@ -55,7 +55,7 @@ describe('converge (EDHREC cluster 255)', () => {
 
     const omens = card('Arcane Omens', 'ai');
     const u = board('ai', { aiHand: [omens], aiManaPool: pool({ B: 1, U: 1, C: 3 }), ai2Hand: Array.from({ length: 4 }, () => card('Island', 'ai2')) });
-    const hit = drain(act(u, 'ai', { type: 'CAST_SPELL', cardId: omens.instanceId, targetPlayer: 'ai2' }));
+    const hit = drain(act(u, 'ai', { type: 'CAST_SPELL', cardId: omens.instanceId, targetCardId: 'ai2' }));
     expect(hit.ai2Hand.length).toBe(2);
   });
 

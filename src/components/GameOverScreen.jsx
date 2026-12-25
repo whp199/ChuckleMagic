@@ -43,6 +43,8 @@ function Standings({ rows, seatLabel, mySeat }) {
   const shared = new Set(
     rows.map(r => r.place).filter((p, i, all) => all.indexOf(p) !== i)
   );
+  // A row counts the turns of every seat; the table and its players count rounds.
+  const roundOf = turn => Math.floor(turn / rows.length);
   return (
     <div style={{ margin: '0 0 22px 0', display: 'flex', flexDirection: 'column', gap: '6px', textAlign: 'left' }}>
       {rows.map(r => (
@@ -64,7 +66,7 @@ function Standings({ rows, seatLabel, mySeat }) {
             {seatLabel(r.seat)}
             <span style={{ color: 'var(--text-muted)', fontWeight: 500, marginLeft: '8px', fontSize: '0.74rem' }}>
               {r.reason
-                ? `${SHORT_REASON[r.reason] || r.reason}${r.turn != null ? ` · turn ${r.turn}` : ''}`
+                ? `${SHORT_REASON[r.reason] || r.reason}${r.turn != null ? ` · turn ${roundOf(r.turn)}` : ''}`
                 : 'still standing'}
               {r.detail?.name ? ` · "${r.detail.name}"` : ''}
             </span>
@@ -153,7 +155,7 @@ export default function GameOverScreen({
                    rather than crowning somebody who has not won yet. */
                 : !gameOver.winner
                   ? `You left the table${humanRow ? ` in ${humanRow.place}${ORDINAL[humanRow.place] || 'th'} place` : ''}.`
-                  : `${seatLabel(gameOver.winner)} takes the table${humanRow && humanRow.place > 1 ? ` — you finished ${humanRow.place}${ORDINAL[humanRow.place] || 'th'}` : ''}.`}
+                  : `${gameOver.winner === mySeat ? 'You take' : `${seatLabel(gameOver.winner)} takes`} the table${humanRow && humanRow.place > 1 ? ` — you finished ${humanRow.place}${ORDINAL[humanRow.place] || 'th'}` : ''}.`}
             </p>
             <Standings rows={standings} seatLabel={seatLabel} mySeat={mySeat} />
           </>

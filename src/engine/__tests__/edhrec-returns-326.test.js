@@ -35,7 +35,7 @@ const HELIOD = 'Heliod, the Radiant Dawn // Heliod, the Warped Eclipse';
 
 describe('the reads (EDHREC cluster 326)', () => {
   it('reads each return and its riders', () => {
-    expect(trigger('Metamorphosis Fanatic').effects).toMatchObject([{ kind: 'graveyardReturn', filter: 'creature', targetMin: 0, entryCounter: 'lifelink' }]);
+    expect(trigger('Metamorphosis Fanatic').effects).toMatchObject([{ kind: 'graveyardReturn', filter: 'creature', targetMin: 0, entryCounters: { lifelink: 1 } }]);
     expect(trigger('Yuna, Hope of Spira').effects).toMatchObject([{ kind: 'graveyardReturn', filter: 'enchantment', targetMin: 0, entryCounter: 'finality' }]);
     expect(trigger('Gixian Puppeteer').effects).toMatchObject([{ kind: 'graveyardReturn', filter: 'creature', another: true, maxManaValue: 3 }]);
     expect(trigger('Salvation Engine').effects).toMatchObject([{ kind: 'graveyardReturn', filter: 'artifact', targetMin: 0 }]);

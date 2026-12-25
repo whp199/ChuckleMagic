@@ -11541,8 +11541,7 @@ Each of these was live in 0.2.2 and none had a failing test:
   and the ward for any AI seat but the player's chair (their handlers solve
   on the real table before their functional update; unreachable until a
   pod — 5A). Target players are chosen at resolution, not at casting (no
-  player hexproof yet); registry "target player" effects (Blood Artist)
-  decide by policy for every controller.
+  player hexproof yet).
 
 - **THE POD'S KNOWN LIMITS, THE WHOLE LIST (0.10.0, the series plan's
   §14.2).** The two blocks above are the limits as each wave declared them;
@@ -11559,8 +11558,8 @@ Each of these was live in 0.2.2 and none had a failing test:
      cast-time `choosePlayer` session, deferred. Demonic Junker's per-player
      targets are the same limit — chosen at resolution, not when the trigger
      goes on the stack (CR 603.3d).
-  2. **Registry "target player" effects** (Blood Artist) decide by policy
-     for every controller, and say so in the log only in a pod.
+  2. **Struck in 0.102.0:** registry "target player" effects (Blood Artist)
+     decided by policy for every controller; its controller now chooses.
   3. **The CR 800.4 sub-rules are implemented as behaviour and cited by
      content, not by letter**: the turn continues without an active
      player; damage to a departed player is not dealt; a departed seat's

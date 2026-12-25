@@ -105,10 +105,12 @@ describe('V4 — the runaway guards', () => {
   });
 });
 
+const AVENGER = 'When this creature enters, create a 0/1 green Plant creature token for each land you control.\nLandfall — Whenever a land you control enters, you may put a +1/+1 counter on each Plant creature you control.';
+
 describe('V5 — an observer entry is one that watches somebody else', () => {
   it('a plain creature entering does NOT re-fire Avenger of Zendikar', () => {
     const forest = card('Forest', { typeLine: 'Basic Land — Forest', power: null, toughness: null });
-    const avenger = card('Avenger of Zendikar', { typeLine: 'Creature — Elemental' });
+    const avenger = card('Avenger of Zendikar', { typeLine: 'Creature — Elemental', rulesText: AVENGER });
     const bear = card('Grizzly Bears', { typeLine: 'Creature — Bear', instanceId: 'v4_bear' });
     const res = emitEvent(baseState({ playerBattlefield: [forest, avenger, bear] }),
       { type: 'etb', controller: 'player', subject: bear }, {});
@@ -117,7 +119,7 @@ describe('V5 — an observer entry is one that watches somebody else', () => {
 
   it("…and Avenger's own entry still makes one Plant per land", () => {
     const forest = card('Forest', { typeLine: 'Basic Land — Forest', power: null, toughness: null });
-    const avenger = card('Avenger of Zendikar', { typeLine: 'Creature — Elemental' });
+    const avenger = card('Avenger of Zendikar', { typeLine: 'Creature — Elemental', rulesText: AVENGER });
     const res = emitEvent(baseState({ playerBattlefield: [forest, avenger] }),
       { type: 'etb', controller: 'player', subject: avenger }, {});
     expect(res.fired).toEqual(['Avenger of Zendikar']);

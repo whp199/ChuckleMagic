@@ -32,10 +32,16 @@ const TYPE_WORDS = new Set([...PERMANENT_TYPES, 'permanent', 'legendary', 'basic
 export const putTypeMatches = (card, types) => {
   const line = String(card?.typeLine || '').toLowerCase();
   const changeling = (card?.keywords || []).some(k => String(k).toLowerCase() === 'changeling') && /\b(?:creature|kindred)\b/.test(line);
+  const colors = new Set(card?.colors || []);
   const word = w => w === 'permanent' ? PERMANENT_TYPES.some(p => line.includes(p))
+    // An artifact, a legendary permanent or a Saga (CR 700.6, Thran Temporal Gateway); "a multicolored creature card" (Dragon Arch).
+    : w === 'historic' ? /\b(?:artifact|legendary|saga)\b/.test(line)
+    : w === 'multicolored' ? colors.size > 1 : w === 'monocolored' ? colors.size === 1 : w === 'colorless' ? colors.size === 0
     : COLOR_LETTERS[w] ? (card?.colors || []).includes(COLOR_LETTERS[w])
     : line.includes(w) || (changeling && !TYPE_WORDS.has(w));
-  return (types || []).map(t => String(t).toLowerCase()).some(t => t.split(' ').filter(Boolean).every(word));
+  // "A blue or red creature card" (Mindwrack Liege): a creature card either way.
+  const list = (types || []).map(t => String(t).toLowerCase()), noun = /^\S+ (creature|permanent)$/.exec(list.at(-1) || '')?.[1];
+  return list.map(t => (noun && COLOR_LETTERS[t] ? `${t} ${noun}` : t)).some(t => t.split(' ').filter(Boolean).every(word));
 };
 
 /**

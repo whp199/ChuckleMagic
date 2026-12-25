@@ -35,15 +35,15 @@ const modeChoices = s => zoneTargetCandidates(s, announcedTriggerSpec(s.stack.fi
 const library = (side, n = 6) => Array.from({ length: n }, () => card('Island', side));
 
 describe('135 step 1: which modal triggers collapse', () => {
-  it('Kogla and Yidaro, Voracious Hydra, Atsushi and Aether Channeler collapse; Hullbreaker, Monument, Charming Prince and Glissa do not', () => {
-    for (const name of ['Kogla and Yidaro', 'Voracious Hydra', 'Atsushi, the Blazing Sky', 'Aether Channeler']) {
+  it('Kogla and Yidaro, Voracious Hydra, Atsushi, Aether Channeler and Charming Prince collapse; Hullbreaker, Monument and Glissa do not', () => {
+    // 0.102 — Charming Prince's third mode, the exile and return, is read too.
+    for (const name of ['Kogla and Yidaro', 'Voracious Hydra', 'Atsushi, the Blazing Sky', 'Aether Channeler', 'Charming Prince']) {
       expect(modal(name)).toMatchObject({ kind: 'triggered', announcedModes: true, collapseModes: true, confidence: 'parsed' });
     }
     const hull = modal('Hullbreaker Horror');
     expect(hull.collapseModes).toBeUndefined();
     expect(modalAbilityClause(hull)).not.toBeNull();
     expect(modal('Monument to Endurance').collapseModes).toBeUndefined();
-    expect(modal('Charming Prince').confidence).toBe('unparsed');
     // EDHREC cluster 289 — Glissa's third mode ("Remove up to three counters
     // from target permanent") is read now: the whole modal is, uncollapsed.
     expect(modal('Glissa Sunslayer')).toMatchObject({ confidence: 'parsed' });

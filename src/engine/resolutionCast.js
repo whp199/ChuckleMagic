@@ -18,6 +18,8 @@ export const cascadeGrantOf = (line) => {
   const text = String(line || '').replace(/\([^)]*\)/g, '').trim().replace(/[“”]/g, '"');
   const plain = text.match(/^spells you cast with mana value (\d+) or greater have cascade\.?$/i);
   if (plain) return { minManaValue: Number(plain[1]), count: 1 };
+  // "Commander spells you cast have cascade." (Flamekin Herald): the spell is a commander, not of a type.
+  if (/^commander spells you cast have cascade\.?$/i.test(text)) return { minManaValue: 0, commander: true, count: 1 };
   // EDHREC cluster 335 — "Sliver spells you cast have cascade." (The First Sliver).
   const typed = text.match(/^([A-Z][a-z]+) spells you cast have cascade\.?$/);
   if (typed) return { minManaValue: 0, subtype: typed[1].toLowerCase(), count: 1 };
@@ -46,7 +48,7 @@ export const cascadeGrantsFor = (state, item) => {
   // The counts before this cast is counted (emitCast counts it after).
   const cast = state.spellsCastThisTurn?.[item.controller] || {};
   return grantors.filter(([c]) => !hasLostAllAbilities(statics, c)).reduce((n, [, grants]) => n + grants.reduce((m, g) =>
-    m + (mv >= g.minManaValue && (!g.colorless || colorless) && (!g.fromHand || item.castFrom === 'hand') &&
+    m + (mv >= g.minManaValue && (!g.colorless || colorless) && (!g.commander || !!item.card?.isCommander) && (!g.fromHand || item.castFrom === 'hand') &&
       (!g.subtype || new RegExp(`\\b${g.subtype}\\b`, 'i').test(item.card?.typeLine || '')) &&
       (!g.cardType || new RegExp(`\\b${g.cardType}\\b`, 'i').test(item.card?.typeLine || '')) &&
       (!g.first || !(Number(cast.all) > 0)) &&
@@ -207,7 +209,9 @@ export const finishResolutionCast = (state, castCardId = null, ctx = {}) => {
 /** The cards have already been exiled by the resolving effect. This window
  * suspends that resolution until its controller finishes choosing spells. */
 export const beginExiledResolutionCast = (state, item, cards, { multiple = false, maxManaValueExclusive, cleanup = 'remainExiled', castsLeft } = {}) => {
-  const cardIds = cards.filter(c => !/\bland\b/i.test(c.typeLine || '')).map(c => c.instanceId);
+  // Of several, only those the limit lets cast at all are offered.
+  const inReach = c => !multiple || !Number.isFinite(maxManaValueExclusive) || spellManaValue({ ...c, xValue: 0 }) < maxManaValueExclusive;
+  const cardIds = cards.filter(c => !/\bland\b/i.test(c.typeLine || '') && inReach(c)).map(c => c.instanceId);
   const request = { controller: item.controller, sourceItemId: item.instanceId,
     sourceCardName: item.card.originalCard?.name || item.card.name, cardIds,
     exiledIds: cards.map(c => c.instanceId), cleanup, multiple,
@@ -258,7 +262,7 @@ export const beginHandResolutionCast = (state, item, maxManaValue, types = null,
   return cardIds.length ? next : finishResolutionCast(next);
 };
 
-export const beginGraveyardResolutionCast = (state,item,cards,{exileCast=false,ownCost=false,anyType=false}={}) => ({...state,pendingResolutionCast:{
+export const beginGraveyardResolutionCast = (state,item,cards,{exileCast=false,ownCost=false,anyType=false,lockAfter=null}={}) => ({...state,pendingResolutionCast:{
   controller:item.controller,sourceItemId:item.instanceId,sourceCardName:item.card.name,
   sourceZone:'Graveyard',cardIds:cards.map(c=>c.instanceId),exiledIds:[],cleanup:'stay',
   // EDHREC cluster 133 — Torrential Gearhulk: the spell cast is exiled in place of the graveyard.
@@ -266,6 +270,8 @@ export const beginGraveyardResolutionCast = (state,item,cards,{exileCast=false,o
   // EDHREC cluster 532 — Tinybones, the Pickpocket: the card's own cost,
   // payable with mana of any type (castCostUnderPermission reads the window).
   ...(ownCost?{ownCost:true}:{}),...(anyType?{anyType:true}:{}),
+  // Conduit of Worlds: who cast it casts no more this turn, by the name it is said under.
+  ...(lockAfter?{lockAfter}:{}),
   ...(!item.card.isCopy?{finishCard:item.card,finishZone:item.exileOnResolve?'Exile':'Graveyard'}:{})
 }});
 

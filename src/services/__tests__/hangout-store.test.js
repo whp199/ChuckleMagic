@@ -488,7 +488,7 @@ const fakeFs = {
 const handlers = new Map();
 const exposed = {};
 const fakeElectron = {
-  app: { getPath: (name) => join(DATA, name), whenReady: () => new Promise(() => {}), on: () => {}, requestSingleInstanceLock: () => true },
+  app: { commandLine: { hasSwitch: () => true }, getPath: (name) => join(DATA, name), whenReady: () => new Promise(() => {}), on: () => {}, requestSingleInstanceLock: () => true },
   ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) },
   ipcRenderer: { invoke: (channel, ...args) => handlers.get(channel)({ sender: 'renderer' }, ...args), on: () => {}, removeListener: () => {} },
   contextBridge: { exposeInMainWorld: (name, api) => { exposed[name] = api; } },

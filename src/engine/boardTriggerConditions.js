@@ -1,6 +1,6 @@
 import {creatureTypeNames} from './creatureTypeEffects';
 import {allOf,findPermanent,opponentsOf,zoneKey,liveSeats} from './seats';
-import {computeStatics,effectiveStats} from './statics';
+import {computeStatics,effectiveStats,currentNames} from './statics';
 import {effectiveTypeLine} from './replacements';
 import {spellManaValue} from './delayedMana';
 import {cardColors} from './colors';
@@ -11,6 +11,7 @@ import {turnOrdinal} from './phases';
 import {commandersInZone} from './commandZone';
 import {playerCountersOf} from './playerCounters';
 import {hasCityBlessing} from './ascend';
+import {readConditionHolds} from './triggerChecks';
 
 const conditions=[
  [/^if you control four or more creatures,\s*(.+)$/i,'fourCreatures'],
@@ -74,7 +75,9 @@ const num=w=>{const n=/^\d+$/.test(w)?Number(w):WORDS[String(w).toLowerCase()];r
 const PERMANENT_WORD='(?:enchantment|artifact|creature|permanent|land)';
 const PERMANENT_CARD=/\b(?:artifact|battle|creature|enchantment|land|planeswalker)\b/i;
 // "Wolves" → "Wolf", "Werewolves" → "Werewolf", "Elves" → "Elf".
-const singularType=w=>/ves$/.test(w)?w.replace(/ves$/,'f'):w.replace(/s$/,'');
+// "Plains" is one Plains as well as seven (CR 205.3i): Emeria counted a subtype
+// "Plain", which no land has, and never offered its creature.
+const singularType=w=>w==='Plains'?w:/ves$/.test(w)?w.replace(/ves$/,'f'):/(?:ll|cenar)ies$/.test(w)?w.replace(/ies$/,'y'):w.replace(/s$/,'');
 const parameterized=[
  [/^if you(?:['’]ve| have)? gained life this turn,\s*(.+)$/i,'lifeGained',()=>({min:1})],
  [/^if you(?:['’]ve| have)? gained (\w+) or more life this turn,\s*(.+)$/i,'lifeGained',m=>({min:num(m[1])})],
@@ -153,7 +156,7 @@ const parameterized=[
  // …and Liliana's Contract's "four or more Demons with different names".
  [/^if you control (\w+) or more ([A-Z][a-z]+)s with different names,\s*(.+)$/,'distinctNamedType',m=>({min:num(m[1]),type:m[2]})],
  // EDHREC cluster 352 — Lord of the Nazgûl's "if you control nine or more Wraiths".
- [/^if you control (\w+) or more ([A-Z][a-z]+)s,\s*(.+)$/,'typeCountAtLeast',m=>({min:num(m[1]),type:m[2]})],
+ [/^if you control (\w+) or more ([A-Z][a-z]+s),\s*(.+)$/,'typeCountAtLeast',m=>({min:num(m[1]),type:singularType(m[2])})],
  // EDHREC cluster 418 — Valakut, the Molten Pinnacle: "if you control at least
  // five other Mountains" — permanents of that type, the one that entered not counted.
  [/^if you control at least (\w+) other ([A-Z][a-z]+)s,\s*(.+)$/,'otherTypeCountAtLeast',m=>({min:num(m[1]),type:m[2]})],
@@ -207,6 +210,8 @@ export const sourceForCondition=ctx=>{
 };
 export const boardTriggerConditionHolds=(kind,ctx,params={})=>{
  const {state,controller}=ctx;if(!state||!controller)return false;
+ // A condition read word by word (triggerReading.js readIfCondition).
+ if(kind==='read')return readConditionHolds(params.condition,{...ctx,sourceCard:sourceForCondition(ctx)||ctx.sourceCard});
  if(kind==='cityBlessing')return hasCityBlessing(state,controller);
  // EDHREC cluster 555 — the seat's completed dungeons, and who has the initiative.
  if(kind==='completedDungeon')return (state.dungeons?.[controller]?.completed||[]).length>0;
@@ -358,7 +363,8 @@ export const boardTriggerConditionHolds=(kind,ctx,params={})=>{
   const before=ctx.subject,found=findPermanent(state,before?.instanceId)?.card;
   const current=found&&!ctx.subjectLastKnown&&!found.phasedOut&&(found.enteredAt??null)===(before?.enteredAt??null)?found:null;
   const subject=current||ctx.subjectLastKnown||before;if(!subject?.name)return false;
-  return !own.some(c=>c!==current&&isType(c,'creature')&&c.name===subject.name)&&
+  const names=currentNames(state);
+  return !own.some(c=>c!==current&&isType(c,'creature')&&names(c)===subject.name)&&
    !(state[zoneKey(controller,'Graveyard')]||[]).some(c=>/\bcreature\b/i.test(c.typeLine||'')&&c.name===subject.name);
  }
  return false;

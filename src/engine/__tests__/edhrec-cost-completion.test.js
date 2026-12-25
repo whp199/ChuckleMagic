@@ -1,6 +1,6 @@
 import {describe,it,expect} from 'vitest';
 import fixture from './fixtures/edhrec-cost-completion.json';
-import {compiledSpellEffects} from '../abilities';
+import {compileAbilities,compiledSpellEffects,isUnreadSideLine} from '../abilities';
 import {selfCostReductionFor,selfCostClauseServed,costAdjustmentFor,effectiveCost} from '../statics';
 import {parseManaCost} from '../../services/rules';
 import {applyAiAction} from '../aiExecutor';
@@ -55,9 +55,11 @@ describe('self discounts and color-based cost reductions',()=>{
   const spell=bear('ai2'),s=fourSeatState({ai2Hand:[spell],ai2Battlefield:[card('Goblin Anarchomancer')],ai2ManaPool:{G:1}});
   const paid=cast(s,spell);expect(paid.stack).toHaveLength(1);expect(resolve(paid).ai2Battlefield).toHaveLength(2);
  });
- it('unrecognized self-discount nouns and qualifiers cannot be dropped from a resolving spell',()=>{
-  for(const text of ['Affinity for Clues','This spell costs {1} less to cast for each creature with flying on the battlefield.']){
-   expect(selfCostClauseServed(text)).toBe(false);expect(compiledSpellEffects({...card('Thoughtcast'),rulesText:text+'\nDraw two cards.'})).toEqual([]);
+ it('unrecognized self-discount nouns and qualifiers take nothing off, and are told as unread beside a spell that resolves',()=>{
+  for(const text of ['Affinity for heroes','This spell costs {1} less to cast for each creature with flying on the battlefield.']){
+   const spell={...card('Thoughtcast'),rulesText:text+'\nDraw two cards.'},s=fourSeatState({ai2Battlefield:[bear('ai2','flier',{keywords:['Flying']})]});
+   expect(selfCostClauseServed(text)).toBe(false);expect(selfCostReductionFor(spell,s,'ai2')).toBe(0);
+   expect(compiledSpellEffects(spell).flatMap(a=>a.effects).map(e=>e.kind)).toEqual(['draw']);expect(compileAbilities(spell).filter(isUnreadSideLine)).toHaveLength(1);
   }
  });
 });

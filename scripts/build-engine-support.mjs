@@ -2,7 +2,7 @@
 // scripts/build-engine-support.mjs — the engine index Brew Night ships (0.96.0).
 //
 //   node scripts/build-engine-support.mjs <report.json> --cards <pool.json> --pool-date 2026-11-11
-//        [--jobs 3] [--out src/data/engine-support.json]
+//        [--jobs 3] [--known scripts/known-faults.json] [--out src/data/engine-support.json]
 //
 // `<report.json>` is a `coverage-report --json` report over EVERY
 // Commander-legal card; `--cards` is the list of cards that report measured,
@@ -43,6 +43,13 @@
 // That runs the resolver some four thousand times, which is why the cards are
 // shared out among `--jobs` processes: about two minutes with three.
 //
+// AND SOME CARDS ARE KNOWN TO PLAY WRONGLY though every row is served: the
+// classifier says that a line is carried out, not that it is carried out as
+// printed. `scripts/known-faults.json` names those cards, found by playing
+// them, each with one sentence on what goes wrong (0.102.0). They are listed
+// as `partial`, and the sentence travels with them, so the deck list can say
+// it before the match. A repaired card is taken off that list by hand.
+//
 // A level is the classifier's result, not proof that every interaction works.
 //
 // The names are written in plain order, one to a line, so the diff between
@@ -71,6 +78,7 @@ const NOT_EXECUTABLE = new Set(['abilityCostOnly', 'staticPartial', 'spellParsed
 export const MIN_POOL_SIZE = 30000;
 
 const DEFAULT_OUT = 'src/data/engine-support.json';
+const DEFAULT_KNOWN = 'scripts/known-faults.json';
 const DEFAULT_JOBS = 3;
 /** The argument that makes a run one of its own helpers. */
 const ASK = '--ask-share';
@@ -133,10 +141,11 @@ export const refusalOf = (card, { isUnreadSpell, isUnreadAbility, compileAbiliti
 /**
  * A coverage report as the index: the cards that are not fully engine-run,
  * and the facts a reader needs to trust an absence. `refused` maps a card's
- * name to its `refusalOf`. Throws, in a plain sentence, on anything it cannot
- * build honestly.
+ * name to its `refusalOf`; `known` a card's name to the sentence that says how
+ * it plays wrongly. Throws, in a plain sentence, on anything it cannot build
+ * honestly.
  */
-export const buildSupportIndex = (report, { version, poolDate, minPoolSize = MIN_POOL_SIZE, refused = new Map() } = {}) => {
+export const buildSupportIndex = (report, { version, poolDate, minPoolSize = MIN_POOL_SIZE, refused = new Map(), known = {} } = {}) => {
   const rows = rowsOf(report);
   if (!isRealDate(poolDate)) throw new Error('--pool-date must be the day the pool was fetched, as YYYY-MM-DD.');
   if (typeof version !== 'string' || !version) throw new Error('The index needs the version of the engine the report measured.');
@@ -160,6 +169,17 @@ export const buildSupportIndex = (report, { version, poolDate, minPoolSize = MIN
     const total = refusal ? Math.max(row.total, 2) : row.total;
     levels.set(key, refusal ? { name, level: refusal === 'all' ? 'none' : 'partial', served: total - 1, total }
       : { name, level: levelOf(row), served: row.served, total: row.total });
+  }
+  for (const [name, fault] of Object.entries(known)) {
+    // A name nobody finds would leave the card passing as engine-run.
+    const entry = levels.get(name.toLowerCase());
+    if (!entry || entry.name !== name) throw new Error(`The list of known faults names ${name}, which the report does not have under that name.`);
+    if (typeof fault !== 'string' || !fault.trim()) throw new Error(`The list of known faults does not say what is wrong with ${name}.`);
+    // The part that goes wrong is not served; a card the engine plays nothing of has no fault to add.
+    if (entry.level === 'none') continue;
+    const total = Math.max(entry.total, 2);
+    if (entry.level === 'full') Object.assign(entry, { level: 'partial', served: total - 1, total });
+    entry.fault = fault.trim();
   }
   if (levels.size < minPoolSize) {
     throw new Error(`The report covers ${levels.size} cards, not the Commander pool (at least ${minPoolSize}). ` +
@@ -186,7 +206,7 @@ export const buildSupportIndex = (report, { version, poolDate, minPoolSize = MIN
     version,
     poolDate,
     poolSize: levels.size,
-    partial: Object.fromEntries(named('partial').map(entry => [entry.name, [entry.served, entry.total]])),
+    partial: Object.fromEntries(named('partial').map(entry => [entry.name, [entry.served, entry.total, ...(entry.fault ? [entry.fault] : [])]])),
     none: named('none').map(entry => entry.name)
   };
 };
@@ -202,7 +222,7 @@ export const serializeSupportIndex = (index) => {
 
 const usage = (msg) => {
   if (msg) console.log(`build-engine-support: ${msg}`);
-  console.log(`usage: node scripts/build-engine-support.mjs <report.json> --cards <pool.json> --pool-date YYYY-MM-DD [--jobs ${DEFAULT_JOBS}] [--out ${DEFAULT_OUT}]`);
+  console.log(`usage: node scripts/build-engine-support.mjs <report.json> --cards <pool.json> --pool-date YYYY-MM-DD [--jobs ${DEFAULT_JOBS}] [--known ${DEFAULT_KNOWN}] [--out ${DEFAULT_OUT}]`);
   process.exit(2);
 };
 
@@ -243,6 +263,7 @@ const main = async () => {
   const poolDate = takeFlag('--pool-date');
   const cardsPath = takeFlag('--cards');
   const jobs = Number(takeFlag('--jobs') ?? DEFAULT_JOBS);
+  const knownPath = takeFlag('--known');
   const out = takeFlag('--out');
   const [reportPath, ...rest] = args;
   if (!reportPath || rest.length) usage();
@@ -256,16 +277,17 @@ const main = async () => {
   };
   const report = await readJson(reportPath, 'report');
   const pool = await readJson(cardsPath, 'card list');
+  const known = await readJson(knownPath ? resolve(knownPath) : new URL(`../${DEFAULT_KNOWN}`, import.meta.url), 'list of known faults');
 
   // The engine the report measured is taken to be this tree's: the report is
   // meant to be made and indexed in one sitting, at the release it ships in.
   const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   // Built once without the spells, so a report it cannot use is refused before the wait.
-  buildSupportIndex(report, { version, poolDate });
+  buildSupportIndex(report, { version, poolDate, known });
   const spells = spellsToAsk(report, Array.isArray(pool) ? pool : pool?.cards);
   process.stderr.write(`asking the engine about ${spells.length} instants and sorceries …\n`);
   const refused = await askRefusals(spells, jobs);
-  const index = buildSupportIndex(report, { version, poolDate, refused });
+  const index = buildSupportIndex(report, { version, poolDate, refused, known });
   const text = serializeSupportIndex(index);
 
   const target = out ? resolve(out) : fileURLToPath(new URL(`../${DEFAULT_OUT}`, import.meta.url));
@@ -279,6 +301,7 @@ const main = async () => {
   console.log(`  partly engine-run   ${count(partial)}`);
   console.log(`  needs the AI judge  ${count(index.none.length)}`);
   console.log(`  (${refused.size} spells moved down: every row served, but the engine refuses the cast)`);
+  console.log(`  (${Object.keys(known).length} cards on the list of known faults)`);
   console.log(`wrote ${out || DEFAULT_OUT} (${Math.round(Buffer.byteLength(text, 'utf8') / 1024)} KB)`);
 };
 

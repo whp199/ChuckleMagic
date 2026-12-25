@@ -30,7 +30,7 @@ describe('S6 — the leaf predicates and the classifier', () => {
     expect(topCardRevealed([{ rulesText: COURSER }])).toBe(true);
     expect(topCardRevealed([{ rulesText: 'Flying' }])).toBe(false);
   });
-  it('claims Oracle and Courser whole, and only the look half of Citadel', () => {
+  it('claims Oracle, Courser and Citadel whole', () => {
     const served = (text) => compileAbilities({ name: 'X', typeLine: 'Creature', rulesText: text })
       .map(a => `${a.kind}:${a.confidence}`);
     expect(served(ORACLE)).toEqual(['static:exact', 'static:exact', 'static:exact']);
@@ -38,11 +38,11 @@ describe('S6 — the leaf predicates and the classifier', () => {
       .slice(0, 2).every(a => a.kind === 'static' && a.confidence === 'exact')).toBe(true);
     expect(topLandPlayServed('You may play lands from the top of your library.')).toBe(true);
     expect(topRevealedServed('You may look at the top card of your library any time.')).toBe(true);
-    // Citadel's look line is the reveal static; its play-and-cast line was
-    // already an alt-cast claim before S6 and is left exactly as it was.
+    // Citadel's look line is the reveal static; its play-and-cast line is a
+    // permission with a price (engine/libraryCastingShape.js), no way to cast it.
     const citadel = compileAbilities({ name: "Bolas's Citadel", typeLine: 'Legendary Artifact', rulesText: CITADEL });
     expect(citadel[0]).toMatchObject({ kind: 'static', confidence: 'exact' });
-    expect(citadel[1].kind).toBe('altCast');
+    expect(citadel[1]).toMatchObject({ kind: 'static', confidence: 'exact' });
   });
 });
 

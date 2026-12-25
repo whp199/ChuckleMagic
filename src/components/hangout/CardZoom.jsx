@@ -69,7 +69,8 @@ export default function CardZoom({ card, sourceKey = '', setHovered = null, supp
 
   const rarity = rarityOf(card);
   const rank = rankLabel(card);
-  const support = supportOf ? supportMark(supportOf(card)?.level) : null;
+  const found = supportOf ? supportOf(card) : null;
+  const support = supportOf ? supportMark(found?.level, found?.fault) : null;
 
   return (
     <div className="cm-brew-zoom" aria-hidden="true" data-cm-brew-zoom={card.name || ''} style={{ left, top }}>

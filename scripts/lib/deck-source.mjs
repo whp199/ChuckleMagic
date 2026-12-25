@@ -406,6 +406,8 @@ export const loadEngine = async () => {
     rebound: await server.ssrLoadModule('/src/engine/rebound.js'),
     // EDHREC cluster 553 — paradigm's exile and copy (engine/paradigm.js).
     paradigm: await server.ssrLoadModule('/src/engine/paradigm.js'),
+    // A spell with several targets, each its own printed "target" (engine/spellSlots.js).
+    spellSlots: await server.ssrLoadModule('/src/engine/spellSlots.js'),
     // EDHREC cluster 561 — haunt (engine/haunt.js), recover (engine/recover.js), epic (engine/epic.js).
     haunt: await server.ssrLoadModule('/src/engine/haunt.js'),
     recover: await server.ssrLoadModule('/src/engine/recover.js'),
@@ -424,6 +426,8 @@ export const loadEngine = async () => {
     // EDHREC cluster 287 — Krark's Thumb, the coin flip's replacement, is
     // executed by engine/coins.js the same way.
     coins: await server.ssrLoadModule('/src/engine/coins.js'),
+    // Whether a cast does anything at all: asked of the resolver itself.
+    unreadEffects: await server.ssrLoadModule('/src/engine/unreadEffects.js'),
     // EDHREC cluster 139 — a gift gate has no emitter of its own; the report
     // asks the promised form (Starfall Invocation's return) as well.
     gift: await server.ssrLoadModule('/src/engine/gift.js'),

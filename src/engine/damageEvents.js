@@ -16,7 +16,9 @@ export const emitDamageEvents = (state, hits, ctx = {}) => {
   // to an opponent, it deals that much …" reads what that source dealt that
   // player (Kediss, Super State), and fires once per pair — a trampler's hit
   // on its blocker must not spend the trigger its hit on the player owns.
-  const pairTotals = new Map(), pairs = new Set();
+  // `firstOfRecipients`: a player dealt damage by several sources at once is
+  // dealt damage once ("whenever an opponent is dealt noncombat damage").
+  const pairTotals = new Map(), pairs = new Set(), met = new Set();
   const recipientKey = hit => hit.targetKind === 'player' || !hit.target?.instanceId ? `p:${hit.targetSide}` : `c:${hit.target.instanceId}`;
   for (const hit of hits || []) if (hit.amount > 0 && hit.source?.instanceId) {
     const key = `${hit.step || ''}:${hit.source.instanceId}`;
@@ -38,13 +40,15 @@ export const emitDamageEvents = (state, hits, ctx = {}) => {
         .flatMap(c=>damageTokenGrants(c).map(g=>({...g,sourceName:c.name}))):[];
       const pair = `${key}:${recipientKey(hit)}`;
       next = emitEvent(next, { type: 'damageDealt', controller: hit.sourceSide, subject: hit.source,
+        ...(hit.target?.instanceId ? { damaged: { card: hit.target, side: hit.targetSide } } : {}),
         payload: { damage: hit.amount, damageBySource: sourceTotals.get(key), isCombat: !!hit.step,
           defender: hit.targetSide, targetKind: hit.targetKind,targetTypeLine:hit.target?effectiveTypeLine(hit.target,statics):null,
           damagedId: hit.targetKind === 'player' || !hit.target?.instanceId ? hit.targetSide : hit.target.instanceId,
           damagedEnteredAt: hit.target?.enteredAt ?? null,
           damageToRecipient: pairTotals.get(pair), firstForRecipient: !pairs.has(pair),
           grantedAbilities,combatTokenGrants,
-          firstForSource: !sources.has(key) } }, ctx).state;
+          firstForSource: !sources.has(key), firstOfRecipients: !met.has(`${hit.step || ''}:${recipientKey(hit)}`) } }, ctx).state;
+      met.add(`${hit.step || ''}:${recipientKey(hit)}`);
       sources.add(key);
       pairs.add(pair);
     }
@@ -57,7 +61,7 @@ export const emitDamageEvents = (state, hits, ctx = {}) => {
   // Multiple blockers dealing simultaneous damage produce one enrage trigger.
   for (const hit of recipients.values()) {
     next = emitEvent(next, { type: 'damageReceived', controller: hit.targetSide, subject: hit.target,
-      payload: { damage: hit.amount, subjectPower: hit.targetPower,
+      payload: { damage: hit.amount, isCombat: !!hit.step, subjectPower: hit.targetPower,
         source: hit.source, sourceSide: hit.sourceSide } }, ctx).state;
   }
   return next;

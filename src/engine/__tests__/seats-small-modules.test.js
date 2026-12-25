@@ -492,31 +492,15 @@ describe('1D — the trigger registry writes lowercase seat ids and seat labels'
     ]);
   });
 
-  it('Blood Artist drains the lowest-life LIVE opponent (ties to turn order); Zulaport drains EVERY live opponent and gains once (3E)', () => {
-    // Wave-3 3E: Blood Artist's "target player" is decided by policy — the
-    // lowest life among the live opponents, ties to the earlier seat in turn
-    // order after the controller (all at 40 here, so the next seat); Zulaport's
-    // "each opponent" is one loss per live opponent and exactly ONE gain
-    // (§0.4 R13). The wave-1 pin read the one next opponent for both and said
-    // 3E would replace it.
-    const s = fourSeatState({ ai2Battlefield: [artist('ai2')], ai3Battlefield: [zulaport('ai3')] });
+  it('Zulaport drains EVERY live opponent and gains once (3E)', () => {
+    // "Each opponent" is one loss per live opponent and exactly ONE gain
+    // (§0.4 R13).
+    const s = fourSeatState({ ai3Battlefield: [zulaport('ai3')] });
     const dead = bear('player', 1);
     const drain = (listener, controller, state) => fireTriggers('dies', {
       state, battlefield: state[`${controller}Battlefield`], controller, card: listener,
       subject: dead, subjectController: controller
     }).filter(m => m.type === 'CHANGE_LIFE');
-    expect(drain(artist('ai2'), 'ai2', s)).toEqual([
-      { type: 'CHANGE_LIFE', target: 'ai3', amount: -1 },
-      { type: 'CHANGE_LIFE', target: 'ai2', amount: 1 }
-    ]);
-    expect(drain(artist('ai2'), 'ai2', withEliminated(s, 'ai3'))).toEqual([
-      { type: 'CHANGE_LIFE', target: 'player', amount: -1 },
-      { type: 'CHANGE_LIFE', target: 'ai2', amount: 1 }
-    ]);
-    expect(drain(artist('ai2'), 'ai2', { ...s, aiLife: 12 })).toEqual([
-      { type: 'CHANGE_LIFE', target: 'ai', amount: -1 },
-      { type: 'CHANGE_LIFE', target: 'ai2', amount: 1 }
-    ]);
     expect(drain(zulaport('ai3'), 'ai3', s)).toEqual([
       { type: 'CHANGE_LIFE', target: 'player', amount: -1 },
       { type: 'CHANGE_LIFE', target: 'ai', amount: -1 },
@@ -526,17 +510,7 @@ describe('1D — the trigger registry writes lowercase seat ids and seat labels'
   });
 
   it('at two seats the targets are the lowercase ids and the applier charges exactly what it charged before', () => {
-    const s = twoSeatState({ playerBattlefield: [artist('player')], aiBattlefield: [zulaport('ai')] });
-    const dead = bear('player', 1);
-    const artistMuts = fireTriggers('dies', { battlefield: s.playerBattlefield, controller: 'player', card: artist('player'), subject: dead, subjectController: 'player' });
-    expect(artistMuts.filter(m => m.type === 'CHANGE_LIFE')).toEqual([
-      { type: 'CHANGE_LIFE', target: 'ai', amount: -1 },
-      { type: 'CHANGE_LIFE', target: 'player', amount: 1 }
-    ]);
-    const drained = applyMutations(s, artistMuts, 'player', {});
-    expect(drained.playerLife).toBe(41);
-    expect(drained.aiLife).toBe(39);
-
+    const s = twoSeatState({ aiBattlefield: [zulaport('ai')] });
     const zulaMuts = fireTriggers('dies', { battlefield: s.aiBattlefield, controller: 'ai', card: zulaport('ai'), subject: bear('ai', 1), subjectController: 'ai' });
     expect(zulaMuts.filter(m => m.type === 'CHANGE_LIFE')).toEqual([
       { type: 'CHANGE_LIFE', target: 'player', amount: -1 },
@@ -545,7 +519,7 @@ describe('1D — the trigger registry writes lowercase seat ids and seat labels'
     const zulaDrained = applyMutations(s, zulaMuts, 'ai', {});
     expect(zulaDrained.playerLife).toBe(39);
     expect(zulaDrained.aiLife).toBe(41);
-    expect(artistMuts.concat(zulaMuts).some(m => m.target === 'AI' || m.target === 'Player')).toBe(false);
+    expect(zulaMuts.some(m => m.target === 'AI' || m.target === 'Player')).toBe(false);
   });
 
   it('end to end at two seats: a death on the bus still drains through the applier as before', () => {

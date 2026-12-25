@@ -145,7 +145,7 @@ describe('Detain (CR 701.29, EDHREC cluster 563)', () => {
     expect(validate(aiState, 'ai', { type: 'ACTIVATE_ABILITY', cardId: ajani.instanceId, abilityIndex: 0 }).ok).toBe(false);
   });
 
-  it('expires at the start of the detaining player’s next turn and clears immediately when detainer is eliminated', () => {
+  it('expires at the start of the detaining player’s next turn, also when the detainer has left the game', () => {
     const bears = card('Grizzly Bears', 'ai');
     const plains = card('Plains', 'ai');
     const dragon = card('Shivan Dragon', 'ai');
@@ -174,12 +174,13 @@ describe('Detain (CR 701.29, EDHREC cluster 563)', () => {
     expect(isDetained(s, s.aiBattlefield.find(c => c.name === 'Grizzly Bears'))).toBe(false);
     expect(isDetained(s, s.aiBattlefield.find(c => c.name === 'Sol Ring'))).toBe(false);
 
-    // Elimination clears detainer's stamps immediately.
+    // CR 800.4k: it lasts until that turn would have begun, and does not end at once.
     let elimState = board('player', { aiBattlefield: [bears] });
     elimState = applyMutations(elimState, [{ type: 'DETAIN', controller: 'ai2', cardId: bears.instanceId, sourceName: 'Martial Law' }], 'ai2', ctx);
     expect(isDetained(elimState, elimState.aiBattlefield[0])).toBe(true);
     elimState = eliminateSeat(elimState, 'ai2');
-    expect(isDetained(elimState, elimState.aiBattlefield[0])).toBe(false);
+    expect(isDetained(elimState, elimState.aiBattlefield[0])).toBe(true);
+    expect(isDetained({ ...elimState, activePlayer: 'ai2' }, elimState.aiBattlefield[0])).toBe(false);
   });
 
   it('survives 4-seat mirror round-trip, save/reload, and marks DETAINED in gemini prompt', async () => {

@@ -1,3 +1,5 @@
+import { rememberRules } from './rememberedReads';
+
 // Apply spending permissions only after nonmana payments (Delve, convoke)
 // have been assigned to the actual cost. They cannot pay extra colored pips
 // merely because mana could be spent as though it were another color.
@@ -30,7 +32,7 @@ export const spendPermittedManaCost = cost => {
 // payer's (`battlefield`) and every other one (`opponentBattlefield(s)`).
 const OWN_ANY_COLOR = /^you may spend mana as though it were mana of any color\.?$/i;
 const ALL_ANY_COLOR = /^players may spend mana as though it were mana of any color\.?$/i;
-const lines = card => String(card?.rulesText || '').split('\n').map(l => l.replace(/\s*\([^)]*\)/g, '').trim());
+const lines = rememberRules(text => text.split('\n').map(l => l.replace(/\s*\([^)]*\)/g, '').trim()));
 const works = (card, statics) => card && !card.phasedOut && !statics?.get?.(card.instanceId)?.losesAbilities;
 /** Is the line one of the two standing permissions (the compiler, the coverage report)? */
 export const anyColorSpendingLine = line => OWN_ANY_COLOR.test(String(line || '').trim()) || ALL_ANY_COLOR.test(String(line || '').trim());

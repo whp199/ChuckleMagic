@@ -47,7 +47,9 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
   // be true — a modal with no legal Confirm (the 0.7.4-review warning).
   const required = need.variable || need.count === 'hand' ? candidates.length : need.count;
   // EDHREC cluster 236 — saddle pays with crew's threshold tap.
-  const verb = need.atom.saddle ? 'Tap to saddle' : VERB[need.atom.kind] || 'Choose';
+  const verb = need.atom.saddle ? 'Tap to saddle'
+    : need.atom.kind === 'removeCounterFrom' ? `Remove a ${need.atom.counterType ? `${need.atom.counterType} ` : ''}counter: choose`
+    : need.atom.kind === 'exile' && need.atom.zone === 'battlefield' ? 'Exile' : VERB[need.atom.kind] || 'Choose';
 
   // 0.7.20 — the caller supplies the power a creature crews FOR, read through
   // the statics layer (`crewPowerOf`): counters, anthems and Equipment count,
@@ -66,9 +68,12 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
   // target creature cards with total mana value 9 or less", Ancient Brass
   // Dragon): any number may be picked while the total fits, and a click that
   // would pass the cap is refused, as one past a count is.
-  const cap = Number.isFinite(need.totalManaValueMax) ? need.totalManaValueMax : null;
-  const manaValueOf = (c) => Number(c?.cmc) || 0;
-  const capTotal = (ids) => candidates.filter(c => ids.includes(c.instanceId)).reduce((n, c) => n + manaValueOf(c), 0);
+  // Slaughter the Strong caps the total power instead; the engine sends the
+  // power each creature counts for, in the order of the candidates.
+  const byPower = Number.isFinite(need.totalPowerMax);
+  const cap = byPower ? need.totalPowerMax : Number.isFinite(need.totalManaValueMax) ? need.totalManaValueMax : null;
+  const capLabel = byPower ? 'power' : 'mana value';
+  const capTotal = (ids) => candidates.reduce((n, c, i) => (ids.includes(c.instanceId) ? n + (Number(byPower ? need.powers?.[i] : c?.cmc) || 0) : n), 0);
 
   const toggle = (instanceId) => {
     if(selectableIds&&!selectableIds.includes(instanceId))return;
@@ -141,7 +146,7 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
           </span>
           <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>
             {['target','mode','choice','cardPick'].includes(need.atom.kind) ? `for ${sourceName}` : `to pay ${sourceName}'s cost`} · {cap !== null
-              ? `${capTotal(picked)}/${cap} mana value chosen`
+              ? `${capTotal(picked)}/${cap} ${capLabel} chosen`
               : threshold !== null
               ? `${total}/${threshold} ${metricLabel} chosen`
               : `${picked.length}/${required} chosen`}

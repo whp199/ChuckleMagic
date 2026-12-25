@@ -98,7 +98,7 @@ describe('awaken (EDHREC cluster 258)', () => {
   it('Encircling Fissure prevents the combat damage of its target opponent\'s creatures this turn', () => {
     const fissure = card('Encircling Fissure', 'ai'), bears = card('Grizzly Bears', 'ai2');
     const s = board('ai', { aiHand: [fissure], aiManaPool: pool({ W: 1, C: 2 }) });
-    const done = drain(act(s, 'ai', { type: 'CAST_SPELL', cardId: fissure.instanceId, targetCardId: 'ai2', targetPlayer: 'ai2' }));
+    const done = drain(act(s, 'ai', { type: 'CAST_SPELL', cardId: fissure.instanceId, targetCardId: 'ai2' }));
     expect(done.combatPreventionEffects).toEqual([expect.objectContaining({ sourceScope: 'fromTargetPlayerCreatures', targetSeat: 'ai2' })]);
     const combat = { ...done, activePlayer: 'ai2', currentPhase: 'declareBlockers', blocksDeclared: true,
       ai2Battlefield: [{ ...bears, attacking: true, tapped: true, attackingPlayer: 'ai', blockedBy: [] }] };

@@ -36,9 +36,8 @@ const baseState = (over = {}) => ({
 
 describe('effects registry matching', () => {
   it('matches the migrated whitelist cards', () => {
-    ['Counterspell', 'Cultivate', 'Brainstorm', 'Whelming Wave', 'Beast Within',
-      'Putrefy', 'Abrupt Decay', 'Heroic Intervention', 'Overwhelming Stampede',
-      'Elvish Promenade'].forEach(name => {
+    ['Counterspell', 'Cultivate', 'Brainstorm', 'Whelming Wave',
+      'Putrefy', 'Abrupt Decay', 'Heroic Intervention'].forEach(name => {
       expect(matchEffect(card(name)), name).toBeTruthy();
     });
     expect(matchEffect(card('Lightning Bolt'))).toBeNull();
@@ -46,7 +45,6 @@ describe('effects registry matching', () => {
   });
 
   it('exposes target specs for removal', () => {
-    expect(getEffectTargetSpec(card('Beast Within'))).toBeTruthy();
     expect(getEffectTargetSpec(card('Putrefy')).legal(card('Bear', { typeLine: 'Creature — Bear' }))).toBe(true);
     expect(getEffectTargetSpec(card('Putrefy')).legal(card('Forest', { typeLine: 'Basic Land — Forest' }))).toBe(false);
     expect(getEffectTargetSpec(card('Abrupt Decay')).legal(card('Big', { typeLine: 'Creature', cmc: 5 }))).toBe(false);
@@ -127,17 +125,6 @@ describe('resolveScriptedItem', () => {
     expect(result.state.playerHand.map(c => c.name)).toEqual(['Bear']); // token dissolved
   });
 
-  it('beast within destroys the stored target and grants a Beast', () => {
-    const land = card('Command Tower', { typeLine: 'Land' });
-    const spell = card('Beast Within');
-    const item = stackItem(spell, 'player', { targetCardId: land.instanceId });
-    const state = baseState({ stack: [item], aiBattlefield: [land] });
-    const result = resolveScriptedItem(state, item);
-    expect(result.state.aiBattlefield.some(c => c.name === 'Command Tower')).toBe(false);
-    expect(result.state.aiBattlefield.some(c => (c.name || '').toLowerCase().includes('beast'))).toBe(true);
-    expect(result.state.aiGraveyard.map(c => c.name)).toContain('Command Tower');
-  });
-
   it('heroic intervention grants hexproof/indestructible flags', () => {
     const bear = card('Bear', { typeLine: 'Creature — Bear' });
     const spell = card('Heroic Intervention');
@@ -149,22 +136,9 @@ describe('resolveScriptedItem', () => {
     expect(buffed.indestructible).toBe(true);
   });
 
-  it('overwhelming stampede buffs by greatest power', () => {
-    const big = card('Big', { typeLine: 'Creature', power: '5', toughness: '5' });
-    const small = card('Small', { typeLine: 'Creature', power: '1', toughness: '1' });
-    const spell = card('Overwhelming Stampede', { typeLine: 'Sorcery' });
-    const item = stackItem(spell, 'player');
-    const state = baseState({ stack: [item], playerBattlefield: [big, small] });
-    const result = resolveScriptedItem(state, item);
-    result.state.playerBattlefield.forEach(c => {
-      expect(c.tempPower).toBe(5);
-      expect(c.hasTrampleStatus).toBe(true);
-    });
-  });
-
-  it('plain permanents enter the battlefield and fire registry ETBs', () => {
+  it('plain permanents enter the battlefield and fire their ETBs', () => {
     const forest1 = card('Forest', { typeLine: 'Basic Land — Forest' });
-    const avenger = card('Avenger of Zendikar', { typeLine: 'Creature — Elemental' });
+    const avenger = card('Avenger of Zendikar', { typeLine: 'Creature — Elemental', rulesText: 'When this creature enters, create a 0/1 green Plant creature token for each land you control.\nLandfall — Whenever a land you control enters, you may put a +1/+1 counter on each Plant creature you control.' });
     const item = stackItem(avenger, 'player');
     const state = baseState({ stack: [item], playerBattlefield: [forest1] });
     const result = resolveScriptedItem(state, item);
@@ -227,12 +201,12 @@ describe('applyMutations extensions', () => {
   });
 
   it('enterBattlefield fires landfall for lands', () => {
-    const aesi = card('Aesi, Tyrant of Gyre Strait', { typeLine: 'Legendary Creature — Serpent' });
+    const tatyova = card('Tatyova, Benthic Druid', { typeLine: 'Legendary Creature — Merfolk Druid' });
     const island = card('Island', { typeLine: 'Basic Land — Island' });
     const library = [card('Top', { typeLine: 'Sorcery' })];
-    const state = baseState({ aiBattlefield: [aesi], aiLibrary: library, aiHand: [] });
+    const state = baseState({ aiBattlefield: [tatyova], aiLibrary: library, aiHand: [] });
     const next = enterBattlefield(state, island, 'ai', {});
-    // Aesi landfall: AI draws a card
+    // Tatyova landfall: AI draws a card
     expect(next.aiHand).toHaveLength(1);
     expect(next.aiBattlefield.some(c => c.name === 'Island')).toBe(true);
   });

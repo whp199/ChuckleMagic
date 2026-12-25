@@ -127,7 +127,7 @@ accept by default, decline own-side damage UNLESS the damaged creature's own
 text pays for it (Vrondiss's enrage is his engine), decline an untargeted
 counter when the item below is its own spell.
 
-**Known bounds, stated:** registry-served mays (Aesi's landfall draw) still
+**Known bounds, stated:** registry-served mays (Rhystic Study's draw) still
 auto-take — the registry predates the flag; all members are beneficial.
 Spell-tier optionals (Ponder's shuffle — which auto-taking actively RUINS)
 still auto-take: the spell rung's mid-sequence optional is its own shape,

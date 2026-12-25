@@ -181,13 +181,29 @@ export const isFetchLand = (card) => {
 // True fetch (pays 1 life, finds a typed dual) vs. slow fetch (Evolving Wilds)
 export const isTrueFetch = (card) => isFetchLand(card) && /pay 1 life/.test(text(card));
 
+// A land that fetches may print other abilities beside it (the Landscapes'
+// cycling, Escape Tunnel's evasion): the text of the ability activated is the
+// one that is read, and only a search of one land with nothing unread behind it.
+const FETCH_ABILITY = /: search your library for an? (?:basic )?(?:land|(?:plains|island|swamp|mountain|forest)(?:(?:, | or |, or )(?:plains|island|swamp|mountain|forest))*) card, put (?:it|that card) onto the battlefield(?: tapped)?, then shuffle\.?$/;
+export const fetchAbilityText = (abilityCard) => {
+  const source = abilityCard?.originalCard || abilityCard;
+  return abilityCard?.ability?.raw ? { ...source, rulesText: abilityCard.ability.raw } : source;
+};
+export const isFetchAbility = (abilityCard) => {
+  const read = fetchAbilityText(abilityCard);
+  return isFetchLand(read) && (!abilityCard?.ability?.raw || FETCH_ABILITY.test(text(read).trim()));
+};
+/** "put it onto the battlefield tapped": the found land's own entry, whatever the ability cost. */
+export const fetchedLandTapped = (card) => /put (?:it|that card) onto the battlefield tapped/.test(text(card));
+
 // Which land subtypes a fetch can find. "forest or plains card" → ['forest','plains'];
-// "basic land card" (Evolving Wilds) → all five basics.
+// "basic land card" (Evolving Wilds) → all five basics; "a basic Swamp, Forest,
+// or Island card" (the Landscapes and Panoramas) → those types, basic lands only.
 export const fetchTargets = (card) => {
   const t = text(card);
   if (t.includes('basic land card')) return { subtypes: [...LAND_SUBTYPES], basicOnly: true };
   const found = LAND_SUBTYPES.filter(s => t.includes(s));
-  return { subtypes: found.length > 0 ? found : [...LAND_SUBTYPES], basicOnly: false };
+  return { subtypes: found.length > 0 ? found : [...LAND_SUBTYPES], basicOnly: /search your library for a basic\b/.test(t) };
 };
 
 // ---------- auto evaluation ----------

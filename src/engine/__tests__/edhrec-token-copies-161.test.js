@@ -145,13 +145,14 @@ describe('Wedding Ring', () => {
     const ability = trig(ring, /enters/);
     const done = run(s, ability, ring, 'player', { targetId: 'ai2' });
     expect(tokens(done, 'ai2').map(c => c.name)).toEqual(['Wedding Ring']);
-    const put = { ...ring, wasCast: false };
-    expect(tokens(run(fourSeatState({ playerBattlefield: [put] }), ability, put, 'player', { targetId: 'ai2' }), 'ai2')).toHaveLength(0);
+    // CR 603.4 — "if you cast it": put onto the battlefield it does not even trigger.
+    const enters = c => matchTriggeredAbilities(c, 'etb', { state: fourSeatState({ playerBattlefield: [c] }), controller: 'player', subjectController: 'player', subject: c });
+    expect([enters(ring).length, enters({ ...ring, wasCast: false }).length]).toEqual([1, 0]);
   });
 });
 
 describe('the tokens that entered this turn', () => {
-  it('Ocelot Pride copies them with the city\'s blessing, and only the Cat without it', () => {
+  it('Ocelot Pride copies them with the city\'s blessing, the new Cat too, and makes only the Cat without it', () => {
     const pride = card('Ocelot Pride', 'player');
     const base = fourSeatState({ lifeGainedThisTurn: { player: 1, ai: 0, ai2: 0, ai3: 0 } });
     const now = turnOrdinal(base);
@@ -160,7 +161,8 @@ describe('the tokens that entered this turn', () => {
     const plain = tokens(run(s, trig(pride, /end step/), pride, 'player'), 'player').map(c => c.name).sort();
     expect(plain).toEqual(['Cat Token', 'Goblin Token', 'Soldier Token']);
     const blessed = tokens(run({ ...s, cityBlessing: { player: true } }, trig(pride, /end step/), pride, 'player'), 'player').map(c => c.name).sort();
-    expect(blessed).toEqual(['Cat Token', 'Goblin Token', 'Soldier Token', 'Soldier Token']);
+    // The Cat has entered this turn as well (CR 608.2c).
+    expect(blessed).toEqual(['Cat Token', 'Cat Token', 'Goblin Token', 'Soldier Token', 'Soldier Token']);
   });
   it('Renewed Solidarity copies only its chosen type\'s tokens that entered this turn', () => {
     const base = fourSeatState();

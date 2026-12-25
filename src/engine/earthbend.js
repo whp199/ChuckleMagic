@@ -51,20 +51,20 @@ const addSubtypes = (typeLine, subtypes) => {
  * and base power and toughness set only where `stats` gives them (a Vehicle
  * keeps its printed ones).
  */
-export const applyEarthbend = (card, timestamp, { returns = 1, subtypes = [], awaken = false, animated = null } = {}) => {
+export const applyEarthbend = (card, timestamp, { returns = 1, subtypes = [], awaken = false, animated = null, size = null, colors = null } = {}) => {
   const had = card.earthbentOf;
   const addsHaste = !animated && !(card.permanentKeywords || []).some(k => String(k).toLowerCase() === 'haste');
   const record = had ? { ...had, haste: !!had.haste || addsHaste } : {
     typeLine: String(card.originalTypeLine ?? card.typeLine ?? ''),
     power: 'originalPower' in card ? card.originalPower : stamp(card.power),
     toughness: 'originalToughness' in card ? card.originalToughness : stamp(card.toughness),
-    haste: addsHaste
+    haste: addsHaste, ...(colors?.length ? { colors: stamp(card.colors) } : {})
   };
-  const stats = animated ? animated.stats || null : [0, 0];
+  const stats = animated ? animated.stats || null : size || [0, 0];
   const next = {
     ...card,
     typeLine: addSubtypes(addTypesToLine(card.typeLine, ['Creature']), subtypes),
-    ...(stats ? { power: stats[0], toughness: stats[1] } : {}),
+    ...(stats ? { power: stats[0], toughness: stats[1] } : {}), ...(colors?.length ? { colors } : {}),
     ...(animated ? {} : { permanentKeywords: [...new Set([...(card.permanentKeywords || []), 'haste'])] }),
     earthbentOf: { ...record, at: timestamp, returns: (had?.returns ?? 0) + returns, ...(awaken || had?.awaken ? { awaken: true } : {}),
       ...(animated || had?.animated ? { animated: animated || had.animated } : {}) }
@@ -80,7 +80,7 @@ export const restoreEarthbent = card => {
   const rec = card?.earthbentOf;
   if (!rec) return card;
   const clean = { ...card, typeLine: rec.typeLine };
-  for (const key of ['power', 'toughness']) {
+  for (const key of ['power', 'toughness', ...('colors' in rec ? ['colors'] : [])]) {
     if (rec[key] === null || rec[key] === undefined) delete clean[key];
     else clean[key] = rec[key];
   }

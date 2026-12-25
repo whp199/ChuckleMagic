@@ -5,14 +5,13 @@ import {departureReturnShape,HOST_DEPARTURE_RETURN,observesDeathReturn} from './
 import {splitSecondSpell} from './splitSecond';
 import {restoreModalZoneFaces} from './modalFaces';
 import {entryAttachmentShape} from './entryAttachmentShape';
-import {selfTapDamage,selfTapAbility,selfManaTapToken,selfManaTapAbility,observedTapType,manaTapWatcher,attachedTapType,attachedManaTapType} from './tappedTriggerShape';
+import {deliveredElsewhere} from './ownTriggers';
 import { rippleTriggersFor } from './ripple';
 import { notePermanentToGraveyard, gravestormTriggersFor } from './gravestorm';
 import {chapterReached} from './sagaShape';
 import {stackGraveyardPile} from './graveyardPile';
 import {activeAttackGrants, attackGrantAbility, activeDeathReturnGrants, deathReturnGrantAbility} from './grantedTriggers';
 import {consumeSharedExilePlay,stackSharedExilePlay} from './sharedExile';
-import {sharedExileAbility} from './sharedExileShape';
 import {rememberGraveyardTarget,announceZoneTargets,announcedItemSpec} from './zoneTargets';
 import {replicateTapCost,replicateManaCost} from './replicate';
 import { payManaPool } from './manaPool';
@@ -53,23 +52,21 @@ import { monarchTriggerFor, insertMonarchTrigger, combatMonarchTriggerFor } from
 import { initiativeTriggerFor } from './initiative';
 import { reboundTriggersFor } from './rebound';
 import { paradigmTriggersFor } from './paradigm';
-import { hauntCreatureDeathTriggers, hauntLinkedTriggersForDeparture, hasHaunt } from './haunt';
+import { hauntCreatureDeathTriggers, hauntLinkedTriggersForDeparture, hasHaunt, isHauntDiesTriggerCondition } from './haunt';
 import { recoverTriggersForDeath } from './recover';
 import { epicTriggersFor } from './epic';
-import {suspendTriggersFor,suspendGraveyardObserver} from './suspend';
+import {suspendTriggersFor} from './suspend';
 import {madnessTriggersFor} from './madness';
 import {earthbendTriggersFor} from './earthbendReturn';
 import {cipherTriggersFor} from './cipher';
 import {blitzDeathTriggersFor} from './blitz';
 import {findPermanent} from './seats';
 import { isBattle } from './battles';
-import {graveyardCollectorAbility} from './graveyardCollectorShape';
 import {deathDestination,deathExileCard} from './deathDestination';
 import {observeGraveyardArrivals} from './graveyardArrivals';
-import {graveyardArrivalEffect} from './graveyardTriggerShape';
+import { setGraveyardCardAnnouncer } from './graveyardCardTriggers';
 import {grantedDamageTokenAbility, damageTokenGrant} from './damageTokenShape';
 import {observeSacrifice} from './sacrificeArchive';
-import {sacrificeArchiveAbility} from './sacrificeArchiveShape';
 import {orderSimultaneousTriggers} from './simultaneousTriggers';
 export {orderSimultaneousTriggers} from './simultaneousTriggers';
 import { upkeepDrawTriggersFor } from './delayedDraw';
@@ -84,27 +81,30 @@ import { consumeNextCast } from './nextCast';
 import { applyCastRiders } from './castRiders';
 import { recordTopCast } from './libraryCasting';
 import { restoreGainedText } from './gainedText';
-import {equippedAbilityCopyOf,activationCopyOf,hasDemonstrate,hasOpposingEntryCopy,triggerStage,stormInstances,isMagecraftTrigger,hasSpellTriggerDoubler,isInstantSorcerySpell} from './stackCopies';
+import {equippedAbilityCopyOf,activationCopyOf,hasDemonstrate,triggerStage,stormInstances,isMagecraftTrigger,hasSpellTriggerDoubler,isInstantSorcerySpell} from './stackCopies';
 import { turnOrdinal } from './phases';
 import { rememberAttachmentDeparture } from './attachmentMemory';
 import { endBestow } from './bestow';
 import { settleMergedPiles, mergedCardIds } from './mutate';
 import { isSaga } from './sagas';
-import { fireTriggers, hasRegisteredTrigger, hasRegisteredObserverTrigger, getInterventionEntry, compileIntervention } from '../services/triggers';
-import { compiledTriggerMutations, inlineRefused, subjectTypeOf, triggerEventsOf, triggerScopeOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn, attackingSubtypeOf, oncePerTurnSpent, castStatQualifierOf, discardQualifierOk, interveningConditionHolds , combatBatchQualifierHolds, LEGENDARY_CAST_RE, diedOfExcludedType } from './abilityTriggers';
+import { fireTriggers, hasRegisteredTrigger, registeredEvents, hasRegisteredObserverTrigger, getInterventionEntry, compileIntervention } from '../services/triggers';
+import { compiledTriggerMutations, onlyFromGraveyard, heardByReader, inlineRefused, subjectTypeOf, triggerEventsOf, triggerScopeOf, triggerMatches, leadingIfHolds, triggerPhraseRefuses, matchTriggeredAbilities as matchAbilities, tokenSilencesTriggers, stampOncePerTurn, attackingSubtypeOf, oncePerTurnSpent, castStatQualifierOf, discardQualifierOk, interveningConditionHolds , combatBatchQualifierHolds, LEGENDARY_CAST_RE, diedOfExcludedType } from './abilityTriggers';
+import { isQuietTrigger } from './quietTriggers';
+import { namesItself } from './triggerReading';
 import { CREATURE_TYPES } from './creatureTypeEffects';
 import { cardColors } from './colors';
 import { extortTriggersFor } from './extort';
 import { myriadTriggersFor } from './myriad';
 import { COMMAND_ZONE_CONDITIONS } from './boardTriggerConditions';
 import { commandersInZone } from './commandZone';
+import { hasMaxSpeed } from './speed';
 import { stripReminder, compileAbilities, compiledSpellTargetSpec, modalTargetSpecs, isGraveyardReturnAbility, stackedEffectRequired, abilityIsLive, impendingOf, soleSacrificeAttachedCreature, drawThenPutOneShape, QUOTE_AFTER_KEYWORDS, hostQuoteDeliverable, solePayGateShape } from './abilities';
 import { extraTriggerTimes, effectiveTypeLine,hasTypeTriggerDoubler,triggerIsSuppressed } from './replacements';
 import {hasScopedTriggerDoubler} from './triggerDoublerShape';
 import {spendOnceFreeCast} from './onceFreeCast';
 import {selfNamesOf} from './cardNames';
 import {grantedAnnihilatorTriggersFor} from './annihilatorGrants';
-import {grantedProwessTriggersFor, grantedExaltedTriggersFor,grantedMobilizeTriggersFor,grantedAfflictTriggersFor} from './grantedKeywordTriggers';
+import {grantedProwessTriggersFor, grantedExaltedTriggersFor,grantedMobilizeTriggersFor,grantedAfflictTriggersFor,grantedRenownTriggersFor} from './grantedKeywordTriggers';
 import {grantedProvokeTriggersFor} from './provoke';
 import {grantedRampageTriggersFor} from './rampage';
 import {grantedPoisonousTriggersFor} from './poisonous';
@@ -120,11 +120,15 @@ import { restoreDepartedCopy, stripUntilEndOfTurn } from './temporary';
 // 0.8.5 S19 — the vanilla-creature stamp (Oko's +1) ends the same way.
 import { restoreDepartedVanilla } from './vanilla';
 import { zoneKey, asSeat, seatsOf, labelFor, apnapOrder, isEliminated, seatIsHuman, allOf } from './seats';
-import { departureItem, entryBatchShapeOf, leaveBatchShapeOf } from './battlefieldBatch';
+import { departureItem, entryBatchShapeOf, leaveBatchShapeOf, leaveBatchListened } from './battlefieldBatch';
 import { cascadeTriggersFor, finishResolutionCast, cascadeGrantsFor, stormGrantsFor } from './resolutionCast';
 // Step 2B — whose objects leave when a seat leaves the game (CR 800.4a).
 import { ownerOf } from './ownership';
+import { ownCommanderCreatures } from './commanderGrants';
+import { spellManaValue } from './delayedMana';
 import { UNATTACH_TRIGGER, unattachRecord } from './equipment';
+import { rememberReads, rememberRules, rememberText } from './rememberedReads';
+import { saying } from './fieldTexts';
 
 // The four-seat series, step 2B — every walk over "the other side" in this
 // file is a walk over `apnapOrder(state)`: the LIVE seats from the active seat
@@ -164,7 +168,10 @@ const hasSelfTrigger = (card, verb) => {
   // design: Fabricate, Hideaway and Exploit reminders stay readable, because
   // for those cards the reminder is the ONLY printed home of the ETB.
   const text = String(card.rulesText || '').replace(/\(as an additional cost to cast this spell[^)]*\)/gi, '')
-    .replace(/\bundying\s*\([^)]*\)/gi,'Undying')
+    // Offspring's "(You may pay an additional {2} as you cast this spell. If you
+    // do, when this creature enters, …)" is minted by the same branch.
+    .replace(/\boffspring\s+((?:\{[^}]+\})+)\s*\([^)]*\)/gi,'Offspring $1')
+    .replace(/\b(undying|persist)\s*\([^)]*\)/gi,'$1')
     .replace(/\bannihilator\s+(\d+)\s*\([^)]*\)/gi,'Annihilator $1')
     // EDHREC cluster 471 — myriad's "(Whenever this creature attacks, …)" is myriadTriggersFor's.
     .replace(/\bmyriad\s*\([^)]*\)/gi,'Myriad')
@@ -187,12 +194,56 @@ const hasSelfTrigger = (card, verb) => {
   return self.test(text);
 };
 const hasSelfEtbTrigger = (card) => hasSelfTrigger(card, 'enters');
-const selfConditionsAllow = (state,card,event) => {
-  const relevant=compileAbilities(card).filter(a=>a.kind==='triggered' && triggerEventsOf(a.trigger).includes(event.type));
-  return !relevant.length || relevant.some(a=>!a.interveningIf) || matchTriggeredAbilities(card,event.type,{
-    state,controller:event.controller,subjectController:event.controller,subject:event.subject,...event.payload
-  }).length>0;
+const hearsOf = (a, eventType) => triggerEventsOf(a.trigger).includes(eventType);
+// An unread phrase may not even say which event it waits for ("Whenever another
+// Frog, Rabbit, Raccoon, or Squirrel you control enters" ends at its first comma).
+const mayHear = (a, eventType) => hearsOf(a, eventType) || !!a.unreadTrigger && !triggerEventsOf(a.trigger).length;
+// An ability the permanent does not have now: "Max speed —" below speed 4,
+// or one an Equipment or Aura gives while it is attached to nothing.
+const notHeld = (a, card, ctx) => !!a.maxSpeed && !(ctx.state && hasMaxSpeed(ctx.state, ctx.controller)) ||
+  a.scope === 'host' && !card.attachedTo && /\b(?:Equipment|Aura)\b/.test(card.typeLine || '');
+// Is every compiled trigger of this card for the event a definite no? Nothing
+// triggers then, and the loose text patterns below are not asked.
+const saysNo = (card, eventType, ctx, hears = hearsOf) => {
+  const relevant = compileAbilities(card).filter(a => a.kind === 'triggered' && hears(a, eventType));
+  return relevant.length > 0 && relevant.every(a => a.stage != null || !!a.keyword || notHeld(a, card, ctx) || a.interveningIf || !leadingIfHolds(a, card, ctx.state, ctx.controller) || isQuietTrigger(ctx.state, ctx.controller, card, a) || oncePerTurnSpent(card, a, ctx.state) || triggerPhraseRefuses(a, card, eventType, { ...ctx, happening: true, before: lookedBack }));
 };
+const selfConditionsAllow = (state,card,event) => {
+  const ctx={state,controller:event.controller,subjectController:event.controller,subject:event.subject,...event.payload};
+  return !saysNo(card,event.type,ctx)||matchTriggeredAbilities(card,event.type,ctx).length>0||
+    // A class grant ("Knights you control have …") that includes its own source:
+    // the quoted words are asked of this object itself.
+    !card.attachedTo&&compileAbilities(card).some(a=>a.scope==='host'&&triggerMatches({...a,scope:undefined},card,event.type,{...ctx,happening:true,before:lookedBack}));
+};
+
+// Every question this bus asks is asked AS THE EVENT HAPPENS, so a trigger's
+// whole condition is checked here (abilityTriggers.js `happening`), against the
+// table as it was for a departure (CR 603.10a). A resolution matching its item
+// again asks the plain function instead: a trigger condition is not re-asked.
+let lookedBack = null;
+const matchTriggeredAbilities = (card, eventType, ctx = {}) => matchAbilities(card, eventType, { ...ctx, happening: true, before: lookedBack })
+  .filter(a => !isQuietTrigger(ctx.state, ctx.controller, card, a) && (!heardByReader(a.trigger) || !deliveredElsewhere(card, a)))
+  // An event the read half of an "X or Y" trigger answers is not the other half's.
+  .filter((a, _, all) => !a.otherHalfOf || !all.some(b => b.id === a.otherHalfOf));
+
+// A trigger whose wording only the reader knows (abilityTriggers.js) answers for
+// itself: no text pattern of the catalog below would find it. So does every
+// printed trigger on a coming or going that is read in full: the matcher has
+// asked each word of it, and a pattern that misses it knows less.
+const ASKED_IN_FULL = ['etb', 'dies', 'cast', 'attack', 'combatDamageToPlayer', 'sacrificed', 'discard', 'attackUnblocked', 'exploited', 'landfall', 'lookedTop', 'proliferated'];
+const heardBy = (card, side, event, state) => matchTriggeredAbilities(card, event.type, {
+  ...event.payload, ...(event.defender ? { defender: event.defender } : {}), state, controller: side, subjectController: event.controller, subject: event.subject
+}).some(a => !a.unreadTrigger && (heardByReader(a.trigger) || ASKED_IN_FULL.includes(event.type) && !a.keyword && !a.scope && a.stage == null && !deliveredElsewhere(card, a)));
+
+// The card's own event, in a phrase whose subject is the card: alone under a
+// name the text patterns miss ("When Aang and Katara enter"), or beside others
+// ("Whenever Spot or another nontoken legendary permanent you control enters").
+// What it does with the cards it exiled as it leaves is only asked when that is
+// read: the modules of linked exile settle the rest.
+const speaksOfItself = (card, side, event, state) => !(event.type === 'attack' && gatedAttackTriggerOff(card, event, state)) &&
+  matchTriggeredAbilities(card, event.type, { ...event.payload, ...(event.defender ? { defender: event.defender } : {}), state, controller: side, subjectController: event.controller, subject: card })
+    .some(a => !a.unreadTrigger && !a.keyword && !a.scope && namesItself(a.trigger, card, event.type) && !deliveredElsewhere(card, a) &&
+      (event.type !== 'leavesBattlefield' || !/\bexiled\b/i.test(a.raw || '') || (a.effects || []).every(e => e.kind !== 'unparsed')));
 
 // ---- Observer detection for 'observed' events (dies / cast / attack) ----
 // Loose by design: tier 2 hands the oracle text to the LLM enactor, which
@@ -456,6 +507,7 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
       delete clean.blitzHaste; delete clean.blitzDraw; delete clean.blitzId;
       delete clean.controlEffects;
       delete clean.permanentAddedTypes;
+      delete clean.permanentAddedColors;
       // EDHREC cluster 523 — the unattachings this object owed (raised below).
       delete clean.unattachedFrom;
       // EDHREC cluster 552 — and the cast that put it there (sneak,
@@ -540,7 +592,7 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
   // open while a "leave the battlefield without dying" listener watches
   // (applyMutations announces it once, as one leftBatch per controller).
   if (Array.isArray(updated.departureLedger) && !leftGame) updated = { ...updated, departureLedger: [...updated.departureLedger,
-    departureItem(card, card.lastKnownTypeLine || card.typeLine || '', asSeat(controller, 'ai'), toGraveyard)] };
+    departureItem(card, card.lastKnownTypeLine || card.typeLine || '', asSeat(controller, 'ai'), toGraveyard, sacrificed)] };
   // EDHREC cluster 523 — an Equipment that leaves the battlefield attached
   // becomes unattached, and its own trigger looks back (CR 603.10a).
   if (!leftGame && UNATTACH_TRIGGER.test(card.rulesText || '') && (card.attachedTo || card.unattachedFrom?.length)) {
@@ -569,6 +621,7 @@ const EXILED_FROM_BATTLEFIELD = /^whenever a creature is exiled from the battlef
 // EDHREC cluster 350 — the God-Eternals' "dies or is put into exile from the
 // battlefield": the exile half is the card itself leaving to exile.
 const DIES_OR_EXILED_SELF = /\bdies or is put into exile from the battlefield\b/i;
+const HOST_LEAVES = /^when (?:enchanted|equipped) creature leaves the battlefield\b/im;
 const observesLeavesBattlefield = (listener, listenerController, event, state) => {
   if(event.subject?.phasedOut)return false;
   // EDHREC cluster 179 — Soulherder watches exile, not every departure.
@@ -577,6 +630,8 @@ const observesLeavesBattlefield = (listener, listenerController, event, state) =
   if(matchTriggeredAbilities(listener,'leavesBattlefield',{state,controller:listenerController,subjectController:event.controller,subject:event.subject,...event.payload}).some(departureReturnShape))return true;
   if(compileAbilities(listener).some(a=>counterStorageShape(a)?.kind==='storeDepartedCounters'))return matchTriggeredAbilities(listener,'leavesBattlefield',{state,controller:listenerController,subjectController:event.controller,subject:event.subject,...event.payload}).some(a=>counterStorageShape(a)?.kind==='storeDepartedCounters');
   const text = withoutEmblemQuotes(listener.rulesText);
+  // "When enchanted creature leaves the battlefield" (Valor of the Worthy): the one it was on.
+  if (HOST_LEAVES.test(text)) return matchTriggeredAbilities(listener,'leavesBattlefield',{state,controller:listenerController,subjectController:event.controller,subject:event.subject,...event.payload}).length>0;
   // EDHREC cluster 548 — and "When another creature you control leaves the
   // battlefield" (Aang, at the Crossroads): another permanent's departure,
   // said with "When".
@@ -626,7 +681,7 @@ const observesDies = (listener, listenerController, event, state) => {
   // the Hatebound, Scrapyard Recombiner and Haunted One — the last two through
   // "When IT dies" and a QUOTED grant — observers of every death on the table,
   // each pushing an unstamped phantom at the enactor. Measured: stripping
-  // reminders here silences three cards and wakes none. Undying's own death
+  // reminders here silences three cards and wakes none. Undying's and persist's own death
   // trigger is now delivered separately by undyingTriggersFor.
   // EDHREC cluster 142 — nor is a created TOKEN's quote the listener's:
   // "create a … Pest token with "When this token dies, you gain 1 life.""
@@ -640,7 +695,9 @@ const observesDies = (listener, listenerController, event, state) => {
     // creature dies, its owner loses the game." (The Deck of Many Things) is
     // what its roll makes, a delayed trigger of that resolution, and reading
     // it here made the Deck an observer of every creature's death.
-    .split('\n').map(stripReminder).filter(line=>line&&!HOST_DEPARTURE_RETURN.test(line.split(',')[0])&&!/^\d+(?:\s*[—–-]\s*\d+|\+)?\s*\|/.test(line)).join('\n')
+    // Nor "the creature it haunts dies": that card listens from exile, and only
+    // to its one creature (CR 702.55c; engine/haunt.js).
+    .split('\n').map(stripReminder).filter(line=>line&&!HOST_DEPARTURE_RETURN.test(line.split(',')[0])&&!isHauntDiesTriggerCondition(line.split(',')[0])&&!/^\d+(?:\s*[—–-]\s*\d+|\+)?\s*\|/.test(line)).join('\n')
     // EDHREC cluster 310 — "a permanent you control is put into a graveyard"
     // (Aetherworks Marvel): a permanent gets there only from the battlefield.
     .replace(/\b(permanents? you control (?:is|are) put into a graveyard)(?! from)/gi, '$1 from the battlefield')
@@ -746,7 +803,8 @@ const observesDies = (listener, listenerController, event, state) => {
   // from the battlefield": that "or" is a second fate of the same object,
   // not a second subject, so the God-Eternals watch only their own deaths.
   const selfOnly = (re) => {
-    const mm = new RegExp(`^when(?:ever)?\\s+${re}\\s+${SELF_COMPOUND}${DIES_VERB}\\s*(.*)$`, 'i').exec(condition);
+    // "When this creature is put into your graveyard from the battlefield" reads "you own" by now (see above), and is its own death still.
+    const mm = new RegExp(`^when(?:ever)?\\s+${re}(?:\\s+you own)?\\s+${SELF_COMPOUND}${DIES_VERB}\\s*(.*)$`, 'i').exec(condition);
     const rest = String(mm?.[1] || '').trim();
     return !!mm && (!/^or\b/i.test(rest) || /^or is put into exile from the battlefield$/i.test(rest));
   };
@@ -986,8 +1044,7 @@ const combatDamageWatches = (listener, subject, sameSide) => {
   const fullText = withoutEmblemQuotes(listener?.rulesText);
   // EDHREC cluster 324 — and "When RMS Titanic deals combat damage to a player".
   // EDHREC cluster 544 — and so is "… to a player or battle" (Rooftop Saboteurs).
-  const clauseMatches = [...fullText.matchAll(/when(?:ever)? [^.\n]*?deals combat damage to a player(?! or planeswalker| or battle)[^.\n]*/gi)];
-  const clauses = clauseMatches.map(m => m[0]);
+  const clauseMatches = [...fullText.matchAll(/when(?:ever)? [^.\n"“]*?deals combat damage to a player(?! or planeswalker| or battle)[^.\n]*/gi)];
   // EDHREC cluster 142 — a self clause INSIDE a quotation an Aura or
   // Equipment grants its creature ("Enchanted creature has "Whenever this
   // creature deals combat damage to a player, draw a card."", Combat
@@ -1003,6 +1060,13 @@ const combatDamageWatches = (listener, subject, sameSide) => {
     (fullText.slice(0, m.index).match(/["“”]/g) || []).length % 2 === 1 &&
     /^(?:enchanted|equipped) (?:creature|permanent)\b[^"“]*\bhas\b/i.test(lineOf(m.index)) &&
     !damageTokenGrant(lineOf(m.index)) && hostQuoteDeliverable(m[0])).map(m => m[0]));
+  // Any other quotation is an ability something else will have, or the card
+  // itself later on ("{B}{B}{B}: … it becomes a Halfling Rogue with "Whenever
+  // this creature …"", Frodo, Sauron's Bane): only what the permanent has now.
+  const quoted = m => (fullText.slice(0, m.index).match(/["“”]/g) || []).length % 2 === 1;
+  // Reminder text about others is no trigger of this card: "(Whenever a Sliver deals combat damage to a player, …)" (Virulent Sliver).
+  const reminded = m => /^whenever an? (?!.*\bthis\b)/i.test(m[0]) && fullText.lastIndexOf('(', m.index) > fullText.lastIndexOf(')', m.index);
+  const clauses = clauseMatches.filter(m => reminded(m) ? false : !quoted(m) || grantedToHost.has(m[0]) || /^[^"“:]*\b(?:control|creatures|slivers) have\b[^"“:]*["“]/i.test(lineOf(m.index))).map(m => m[0]);
   const selfNames = [escapeRe(listener?.name || ''), escapeRe(String(listener?.name || '').split(' // ')[0].split(',')[0])]
     .filter(Boolean);
   const subjectTypes = String(subject?.typeLine || '').toLowerCase();
@@ -1335,7 +1399,8 @@ const END_STEP_RE = /at the beginning of (?!(?:the|your) next\b)(your|each|the|e
 // sacrifice this token."), never a trigger of the permanent printing it.
 const unquotedText = text => String(text || '').replace(/["“][^"”]*["”]/g, '""');
 const hasEndStepTrigger = (card) => {
-  const text = unquotedText(card.rulesText);
+  // (An ∞ ability only while its permanent is harnessed: The Mind Stone.)
+  const text = unquotedText(infinityGatedText(card.rulesText, card));
   if (!END_STEP_RE.test(text)) return false;
   if (END_STEP_RE.test(stripReminder(text))) return true;
   // Deck D — impending's countdown is the end step's preScan (tier-1, like
@@ -1368,6 +1433,30 @@ const gatedAttackTriggerOff = (card, event, state) => {
     subject: card, state, ...(event.payload || {}) }).length === 0;
 };
 
+// Abilities that move their own card out of a graveyard function there
+// (CR 113.6m). Only those clauses observe events from that zone.
+const graveyardListeners = (state, side) => (state[zoneKey(side, 'Graveyard')] || []).flatMap(card => {
+  const abilities = compileAbilities(card).filter(a => a.kind === 'triggered' && isGraveyardReturnAbility(a));
+  return abilities.length ? [{ ...card, rulesText: abilities.map(a => a.raw).join('\n') }] : [];
+});
+
+// …and never from the battlefield (Bloodghast, Nether Traitor, Squee): there the
+// card is heard without them. What the thing it is attached to does is the
+// exception — that is what puts it into the graveyard. Remembered by text.
+const HEARD_ON_BOARD = new Map();
+const fromYourGraveyard = rememberText(text => /\bfrom your graveyard\b/i.test(text));
+const onBoard = card => {
+  const text = card.rulesText || '';
+  if (!fromYourGraveyard(text)) return card;
+  const key = `${card.name}\n${card.typeLine}\n${text}`;
+  if (!HEARD_ON_BOARD.has(key)) {
+    const away = compileAbilities(card).filter(a => a.kind === 'triggered' && a.raw && isGraveyardReturnAbility(a) && !/\b(?:enchanted|equipped)\b/i.test(a.trigger || '')).map(a => a.raw);
+    HEARD_ON_BOARD.set(key, away.length ? text.split('\n').filter(line => !away.some(raw => line.includes(raw))).join('\n') : null);
+  }
+  const heard = HEARD_ON_BOARD.get(key);
+  return heard === null ? card : { ...card, rulesText: heard };
+};
+
 // EDHREC cluster 131 — a Ring listener's matching abilities, less the ones
 // that return the card from a graveyard when it is on the battlefield
 // (Ringwraiths' return functions only in the graveyard, CR 113.6m).
@@ -1390,26 +1479,26 @@ export const flipStateTrigger = text => {
   return /^[Ww]hen this creature has flying$/.test(t) ? { kind: 'keyword', keyword: 'flying', label: 'controls it with flying' } : null;
 };
 /** What a flip card's "When …, flip …" line watches, or null. */
-export const flipStateOf = card => {
-  for (const line of String(card?.rulesText || '').split('\n')) {
+export const flipStateOf = rememberRules(text => {
+  for (const line of text.split('\n')) {
     const head = /^(When [^,]+), flip [^.]+\.$/.exec(line.trim());
     const read = head && flipStateTrigger(head[1]);
     if (read) return read;
   }
   return null;
-};
+});
 
 export const NON_OWNER_CONTROL_SUFFIX = '_non_owner_control';
 // EDHREC cluster 179 — Dark Depths' state trigger (engine/sba.js).
 export const NO_COUNTERS_SUFFIX = '_no_counters';
 /** The counter kind a permanent's "When … has no <kind> counters on it" names, or null. */
-export const noCountersTriggerType = card => {
-  for (const line of String(card?.rulesText || '').split('\n')) {
+export const noCountersTriggerType = rememberRules(text => {
+  for (const line of text.split('\n')) {
     const m = /^when (?:this (?:creature|permanent|artifact|land|enchantment)|.+?) has no ([\w+/-]+) counters on it,/i.exec(line.trim());
     if (m) return m[1].toLowerCase();
   }
   return null;
-};
+});
 
 // EDHREC cluster 445 — Darksteel Reactor's state trigger: "When this
 // artifact has twenty or more charge counters on it" (engine/sba.js).
@@ -1417,8 +1506,8 @@ export const COUNTER_THRESHOLD_SUFFIX = '_counter_threshold';
 const THRESHOLD_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
   thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, hundred: 100 };
 /** The printed threshold: how many counters of which kind. */
-export const counterThresholdOf = card => {
-  for (const line of String(card?.rulesText || '').split('\n')) {
+export const counterThresholdOf = rememberRules(text => {
+  for (const line of text.split('\n')) {
     // EDHREC cluster 542 — and "When there are 1,000 or more time counters
     // on The Millennium Calendar" (the number read through its separator).
     const m = /^when (?:this (?:creature|permanent|artifact|land|enchantment)|.+?) has (\d+|[a-z]+) or more ([\w+/-]+) counters on it,/i.exec(line.trim()) ||
@@ -1427,20 +1516,20 @@ export const counterThresholdOf = card => {
     if (n) return { n, type: m[2].toLowerCase() };
   }
   return null;
-};
+});
 
 // EDHREC cluster 501 — Endrek Sahr, Master Breeder's state trigger: "When
 // you control seven or more Thrulls" (engine/sba.js raises it).
 export const TYPE_THRESHOLD_SUFFIX = '_type_threshold';
 /** The printed threshold: how many permanents of which subtype its controller controls. */
-export const typeThresholdOf = card => {
-  for (const line of String(card?.rulesText || '').split('\n')) {
+export const typeThresholdOf = rememberRules(text => {
+  for (const line of text.split('\n')) {
     const m = /^[Ww]hen you control (\d+|[a-z]+) or more ([A-Z][a-z]+?)s,/.exec(line.trim());
     const n = m && (/^\d+$/.test(m[1]) ? Number(m[1]) : THRESHOLD_WORDS[m[1].toLowerCase()]);
     if (n) return { n, subtype: m[2] };
   }
   return null;
-};
+});
 
 // EDHREC cluster 535 — "When you control no Islands, sacrifice this
 // creature." (Dandân, Pirate Ship, Seasinger): a state trigger (CR 603.8)
@@ -1456,14 +1545,17 @@ export const controlNoneTrigger = text => { const m = CONTROL_NONE_RE.exec(Strin
     : { words: ['land', what === 'plains' ? 'plains' : what.slice(0, -1)], label: m[1] };
 };
 /** What a permanent's "When you control no …," line counts, or null. */
-export const controlNoneOf = card => {
-  for (const line of String(card?.rulesText || '').split('\n')) {
+export const controlNoneOf = rememberRules(text => {
+  for (const line of text.split('\n')) {
     const head = /^(When you control no [^,]+),/.exec(line.trim());
     const read = head && controlNoneTrigger(head[1]);
     if (read) return read;
   }
   return null;
-};
+});
+/** Is one of these state triggers printed in this text? Asked first, of every permanent. */
+export const printsStateTrigger = text => STATE_TRIGGERS.some(of => of({ rulesText: text }));
+const STATE_TRIGGERS = [noCountersTriggerType, counterThresholdOf, typeThresholdOf, controlNoneOf, flipStateOf];
 
 export const EVENT_CATALOG = {
   // EDHREC cluster 131 — "Whenever the Ring tempts you" (Nazgûl, Ringwraiths)
@@ -1541,11 +1633,22 @@ export const EVENT_CATALOG = {
     }).length>0,
     // EDHREC cluster 252 — the attacker it blocks observes it: flanking, and
     // "whenever this creature becomes blocked by a creature".
-    observes:(card,side,event,state)=>!!event?.payload?.attackerId&&card.instanceId===event.payload.attackerId&&
+    observes:(card,side,event,state)=>!!event?.payload?.attackerId&&
+      (card.instanceId===event.payload.attackerId||compileAbilities(card).some(a=>/\bblocks\b|\bbecomes blocked by\b/i.test(a.trigger||'')&&triggerScopeOf(a.trigger,card)!=='self'))&&
       matchTriggeredAbilities(card,'block',{controller:side,subjectController:event.controller,subject:event.subject,state,...(event.payload||{})}).length>0,
     idSuffix:'_block_trigger',stackName:card=>`${card.name} Block Trigger`,
     fallbackRules:card=>card.rulesText,
     stackLog:(names,event)=>`[Trigger] "${event.subject?.name}" blocks — ${names.join(', ')} trigger(s) go on the Stack.`
+  },
+  // The same block from the blocker's side, for "blocks or becomes blocked by
+  // a creature …, that creature …": the subject is the attacker it met.
+  blocksThat: {
+    mode:'observed',checkSubject:false,forceStack:true,
+    observes:(card,side,event,state)=>!!event?.payload?.blockerId&&
+      matchTriggeredAbilities(card,'blocksThat',{controller:side,subjectController:event.controller,subject:event.subject,state,...(event.payload||{})}).length>0,
+    idSuffix:'_block_trigger',stackName:card=>`${card.name} Block Trigger`,
+    fallbackRules:card=>card.rulesText,
+    stackLog:(names,event)=>`[Trigger] "${event.subject?.name}" is blocked — ${names.join(', ')} trigger(s) go on the Stack.`
   },
   becomesBlocked: {
     mode:'observed',checkSubject:true,forceStack:true,
@@ -1615,7 +1718,7 @@ export const EVENT_CATALOG = {
       state, controller: side, subjectController: event.controller, ...event.payload
     }).length > 0,
     idSuffix: '_left_batch_trigger',
-    stackName: card => `${card.name} Departure Trigger`,
+    stackName: card => `${card.name} ${compileAbilities(card).some(a => triggerEventsOf(a.trigger || '').includes('leftBatch') && /\bdies?\b/i.test(a.trigger)) ? 'Death' : 'Departure'} Trigger`,
     fallbackRules: card => card.rulesText,
     stackLog: (names, event) => `[Trigger] ${(event.payload?.left || []).length} permanent(s) leave ${labelFor(event.controller)}'s battlefield — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
   },
@@ -1628,6 +1731,26 @@ export const EVENT_CATALOG = {
     stackName: card => `${card.name} Graveyard Trigger`,
     fallbackRules: card => card.rulesText,
     stackLog: (names, event) => `[Trigger] cards leave ${labelFor(event.controller)}'s graveyard — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
+  },
+  graveyardCardArrived: {
+    mode: 'observed', forceStack: true,
+    observes: (card, side, event, state) => matchTriggeredAbilities(card, 'graveyardCardArrived', {
+      state, controller: side, subjectController: event.controller, subject: event.subject, ...event.payload
+    }).length > 0,
+    idSuffix: '_graveyard_card_trigger',
+    stackName: card => `${card.name} Graveyard Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: (names, event) => `[Trigger] "${event.subject?.name}" is put into ${labelFor(event.controller)}'s graveyard — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
+  },
+  graveyardCardLeft: {
+    mode: 'observed', forceStack: true,
+    observes: (card, side, event, state) => matchTriggeredAbilities(card, 'graveyardCardLeft', {
+      state, controller: side, subjectController: event.controller, subject: event.subject, ...event.payload
+    }).length > 0,
+    idSuffix: '_graveyard_card_trigger',
+    stackName: card => `${card.name} Graveyard Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: (names, event) => `[Trigger] "${event.subject?.name}" leaves ${labelFor(event.controller)}'s graveyard — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
   },
   lifeLost: {
     mode: 'observed', forceStack: true,
@@ -1760,7 +1883,7 @@ export const EVENT_CATALOG = {
   },
   landPlayed: {
     mode:'observed',forceStack:true,checkSubject:false,
-    observes:(card,controller,event,state)=>matchTriggeredAbilities(card,'landPlayed',{controller,subjectController:event.controller,subject:event.subject,state}).length>0,
+    observes:(card,controller,event,state)=>matchTriggeredAbilities(card,'landPlayed',{controller,subjectController:event.controller,subject:event.subject,state,...event.payload}).length>0,
     patterns:[/whenever (?:an opponent|a player|you) plays? a land/i,/when(?:ever)? you play another land/i],
     idSuffix:'_land_played_trigger',
     stackName:card=>`${card.name} Land Played Trigger`,
@@ -1769,7 +1892,7 @@ export const EVENT_CATALOG = {
   },
   landfall: {
     mode: 'scan',
-    patterns: [/landfall/i,/whenever (?:a land|this land or another land) you control enters/i],
+    patterns: [/landfall/i,/whenever (?:a land|this land or another land) you control enters/i,/\bor a land you control enters\b/i],
     idSuffix: '_landfall_trigger',
     stackName: (card) => `${card.name} Landfall Trigger`,
     fallbackRules: (card) => `Landfall ability of ${card.name}.`,
@@ -1833,6 +1956,9 @@ export const EVENT_CATALOG = {
   // "a creature card" a real restriction rather than a decoration.
   discard: {
     mode: 'observed',
+    // "When you discard this card" (Titanbones, Bartered Cow) is heard by the card itself, from wherever it went (CR 113.6k).
+    checkSubject: true,
+    selfMatches: card => compileAbilities(card).some(a => a.kind === 'triggered' && !a.unreadTrigger && /\bwhen you discard this card$/i.test(a.trigger || '')),
     patterns: [/whenever (?:you|an opponent|each opponent) (?:cycles? or )?discards?/i],
     observes: observesDiscard,
     idSuffix: '_discard',
@@ -2294,10 +2420,21 @@ export const EVENT_CATALOG = {
     mode:'observed',forceStack:true,checkSubject:true,
     selfMatches:(card,event,state)=>!!event&&matchTriggeredAbilities(card,'untapped',{controller:event.controller,subjectController:event.controller,subject:event.subject,state}).length>0,
     observes:(card,controller,event,state)=>matchTriggeredAbilities(card,'untapped',{controller,subjectController:event.controller,subject:event.subject,state}).length>0,
-    patterns:[/\bbecomes untapped\b/i],
+    patterns:[/\bbecomes? untapped\b/i],
     idSuffix:'_untap_trigger',stackName:card=>`${card.name} Untap Trigger`,
     fallbackRules:card=>card.rulesText,
     stackLog:names=>`[Trigger] ${names.join(', ')} became untapped.`
+  },
+  // "Whenever this creature becomes tapped" (Emmara, Soul of the Accord): the
+  // tap is recorded as it happens (tappedTriggers.js), for a cost too.
+  becameTapped: {
+    mode:'observed',forceStack:true,checkSubject:true,
+    selfMatches:(card,event,state)=>!!event&&matchTriggeredAbilities(card,'becameTapped',{controller:event.controller,subjectController:event.controller,subject:event.subject,state}).length>0,
+    observes:(card,controller,event,state)=>matchTriggeredAbilities(card,'becameTapped',{controller,subjectController:event.controller,subject:event.subject,state}).length>0,
+    patterns:[/\bbecomes? tapped\b/i],
+    idSuffix:'_tap_trigger',stackName:card=>`${card.name} Tap Trigger`,
+    fallbackRules:card=>card.rulesText,
+    stackLog:names=>`[Trigger] ${names.join(', ')} became tapped.`
   },
   // EDHREC cluster 281 — a Room's door unlocked (engine/roomAction.js): its
   // "When you unlock this door", for that door only (abilityTriggers.js).
@@ -2307,6 +2444,15 @@ export const EVENT_CATALOG = {
     idSuffix:'_unlock_trigger',stackName:card=>`${card.name} Unlock Trigger`,
     fallbackRules:card=>card.rulesText,
     stackLog:names=>`[Trigger] ${names.join(', ')}: a door is unlocked.`
+  },
+  // "Whenever you fully unlock a Room" (CR 709.5i): the last of its doors.
+  roomUnlocked: {
+    mode:'observed',checkSubject:true,forceStack:true,
+    selfMatches:(card,event,state)=>!!event&&matchTriggeredAbilities(card,'roomUnlocked',{controller:event.controller,subjectController:event.controller,subject:event.subject,state}).length>0,
+    observes:(card,side,event,state)=>!!event&&matchTriggeredAbilities(card,'roomUnlocked',{controller:side,subjectController:event.controller,subject:event.subject,state}).length>0,
+    idSuffix:'_room_trigger',stackName:card=>`${card.name} Room Trigger`,
+    fallbackRules:card=>card.rulesText,
+    stackLog:(names,event)=>`[Trigger] "${event.subject?.name}" is fully unlocked — ${names.join(', ')}.`
   },
   classLevel: {
     mode:'subject',forceStack:true,patterns:[/\bbecomes level \d+\b/i],
@@ -2381,7 +2527,7 @@ export const EVENT_CATALOG = {
         (/^when this (?:creature|permanent|enchantment|artifact|token) leaves the battlefield$/i.test(String(a.trigger || '')) &&
           (a.effects || []).length > 0 && a.effects.every(e => e.kind !== 'unparsed'))),
     observes: observesLeavesBattlefield,
-    patterns: [/whenever [^\n.]{0,80}?leaves the battlefield/i, /when another [^\n.]{0,80}?leaves the battlefield/i],
+    patterns: [/whenever [^\n.]{0,80}?leaves the battlefield/i, /when another [^\n.]{0,80}?leaves the battlefield/i, HOST_LEAVES],
     idSuffix: '_leaves_trigger',
     stackName: (card) => `${card.name} Leaves Trigger`,
     fallbackRules: (card, event) =>
@@ -2477,10 +2623,9 @@ export const EVENT_CATALOG = {
   // whether a creature is blocked is not known until blocks are. Routing this
   // wording to `attack` fired it unconditionally, one step early.
   //
-  // `observes: () => false` on purpose. No card in the corpus watches ANOTHER
-  // creature's unblocked attack, and a permissive observer here would wake
-  // every card whose text merely mentions blocking. The subject's own trigger
-  // is the whole population.
+  // `observes: () => false` on purpose: a permissive observer here would wake
+  // every card whose text merely mentions blocking. The few that watch another
+  // creature (Stinkdrinker Bandit) are read in full (`heardBy`).
   attackUnblocked: {
     mode: 'observed',
     forceStack: true,
@@ -2655,21 +2800,7 @@ export const triggerReachable = (card, ability) => {
   // creature. When you do", Caesar) fires the payoff on the event alone: the
   // instruction is never asked. Unreachable until something reads it.
   if (/\.\s*when you do$/i.test(String(ability?.trigger || '').trim())) return false;
-  // Tap records capture this compiled ability through every payment and tap path.
-  if(selfTapDamage(ability)||selfTapAbility(ability,card)||selfManaTapToken(ability)||selfManaTapAbility(ability)||observedTapType(ability)||manaTapWatcher(ability)||attachedTapType(ability)||attachedManaTapType(ability))return true;
-  if(ability.sacrificeReturn)return true;
-  if(ability.graveyardPile)return true;
-  if(ability.firstDrawReveal)return true;
-  if(ability.sharedExileTop&&sharedExileAbility(card))return true;
-  if(ability.suspendGraveyard&&suspendGraveyardObserver(card))return true;
-  if(ability.graveyardCollector&&graveyardCollectorAbility(card))return true;
-  if(graveyardArrivalEffect(ability))return true;
-  // EDHREC cluster 127 — a card's own "put into a graveyard from anywhere" trigger (observeGraveyardArrivals).
-  if(ability.selfGraveyardArrival)return true;
-  if(ability.sacrificeArchive&&sacrificeArchiveAbility(card))return true;
-  if(hasOpposingEntryCopy(ability?.raw))return true;
-  if(equippedAbilityCopyOf(ability?.raw))return true;
-  if(activationCopyOf(ability?.raw))return true;
+  if(deliveredElsewhere(card,ability))return true;
   // The observer path resolves through compiledTriggerMutations, which matches
   // on triggerEventsOf — so an event this bus HAS is the first and best answer.
   //
@@ -2718,6 +2849,22 @@ export const triggerReachable = (card, ability) => {
 // compiled stacked rung, which falls through to the targeted rungs.
 const hasMultipleEventAbilities = (card, type) => compileAbilities(card)
   .filter(a => a.kind === 'triggered' && triggerEventsOf(a.trigger).includes(type)).length > 1;
+// Whose permanent a target may be, when the phrase names a player by the event
+// (CR 603.3d, 115.1): "defending player controls" is the player the creature
+// attacked (CR 506.2), "that player controls" the one dealt damage, the one
+// whose spell or ability aimed at the permanent, or the one whose step began.
+const EVENT_PLAYER = /\b(?:defending|that) player controls\b/i;
+const namesEventPlayer = effects => (effects || []).some(e => e.targetSeatFromEvent || EVENT_PLAYER.test(String(e.target || '')) ||
+  namesEventPlayer(e.then) || namesEventPlayer(e.otherwise));
+const STEP_EVENTS = ['upkeep', 'drawStep', 'firstMain', 'beginCombat', 'endCombat', 'secondMain', 'endStep'];
+const namedSeatOf = event => event.type === 'becameTarget' ? event.payload?.sourceSide
+  : attackDefenderOf(event) ?? (STEP_EVENTS.includes(event.type) ? event.controller : undefined);
+// CR 704.3, 603.3 — a creature that enters with no toughness is gone before
+// any of its triggers resolves (Lumra with no land in play).
+const entersWithoutToughness = (state, subject) => {
+  const live = subject?.instanceId && findPermanent(state, subject.instanceId)?.card;
+  return !!live && !live.phasedOut && live.toughness != null && /\bcreature\b/i.test(effectiveTypeLine(live, computeStatics(state))) && !(effectiveStats(state, live).toughness > 0);
+};
 const buildStackItem = (entry, card, controller, event, ability = null) => ({
   instanceId: generateInstanceId('trigger'),
   card: {
@@ -2744,9 +2891,18 @@ const buildStackItem = (entry, card, controller, event, ability = null) => ({
     // (Questing Beast): the seat the damage hit.
     // EDHREC cluster 532 — and a modal trigger's mode that says it (Grenzo,
     // Havoc Raiser's goad): the collapsed mode keeps the stamp.
-    ...(ability ? { ability: ability.playerAttack === 'own' || ability.effects?.some(e => e.targetSeatFromEvent) ||
-      ability.modes?.some(m => m.effects?.some(e => e.targetSeatFromEvent))
-      ? { ...ability, targetSeat: event.payload?.defender } : ability } : {})
+    ...(ability ? { ability: ability.playerAttack === 'own' || namesEventPlayer(ability.effects) ||
+      ability.modes?.some(m => namesEventPlayer(m.effects))
+      ? { ...ability, targetSeat: ability.targetSeat ?? namedSeatOf(event) }
+      // "… with mana value less than or equal to that spell's mana value" (Hammerhead Tyrant).
+      : event.type === 'cast' && event.subject && /\bthat spell['’]s mana value\b/i.test(ability.effects?.map(e => e.target).join(' ') || '')
+        ? { ...ability, eventManaValue: spellManaValue(event.subject) }
+      // "… target creature you control other than that creature" (Pawpatch Recruit).
+      : event.subject && /\bother than that (?:creature|permanent)\b/i.test(ability.effects?.map(e => e.target).join(' ') || '')
+        ? { ...ability, notTargetId: event.subject.instanceId }
+      // "… target creature you control with lesser mana value": than the one that entered (Clement, the Worrywort).
+      : event.subject && ability.effects?.some(e => /^(?!attacking).+ with lesser mana value$/i.test(e.target || ''))
+        ? { ...ability, belowManaValue: spellManaValue(event.subject) } : ability } : {})
   },
   controller,
   targetCardId: null,
@@ -2794,9 +2950,9 @@ const buildStackItem = (entry, card, controller, event, ability = null) => ({
 const observesCommanderGrant = (listener, side, event, state) => /\bcommander creatures you own have\b/i.test(String(listener?.rulesText || '')) &&
   matchTriggeredAbilities(listener, event.type, { state, controller: side, subjectController: event.controller, subject: event.subject, ...event.payload })
     .some(a => a.scope === 'ownCommander');
-export const reflexiveStackItem = (source, controller, ability, extra = {}, payload = null) => ({
+export const reflexiveStackItem = (source, controller, ability, extra = {}, payload = null, subject = source) => ({
   ...buildStackItem({stackName:card=>`${card.name} Reflexive Trigger`,idSuffix:'_reflexive'},
-    source,controller,{type:'reflexive',controller,subject:source,...(payload?{payload}:{})},ability),
+    source,controller,{type:'reflexive',controller,subject,...(payload?{payload}:{})},ability),
   ...extra
 });
 export const stackReflexiveAbility = (state, source, controller, ability, extra = {}) => {
@@ -2831,7 +2987,17 @@ export const stackPendingUntapTriggers = state => {
 
 export const stackPendingTappedTriggers = (state,ctx={},previousStack=state.stack) => {
   if(!state.pendingTappedTriggers?.length||ctx.deferTappedTriggers)return state;
-  const items=state.pendingTappedTriggers.filter(r=>!isEliminated(state,r.controller)).map(r=>({
+  // "This ability triggers only once each turn": the second tap of the turn is none.
+  let spent=state;
+  const records=state.pendingTappedTriggers.filter(r=>{
+    if(isEliminated(state,r.controller))return false;
+    if(!r.tap||!r.ability.oncePerTurn)return true;
+    if(oncePerTurnSpent(r.source,r.ability,spent))return false;
+    spent=stampOncePerTurn(spent,r.source,r.controller,[r.ability]);
+    return true;
+  });
+  state=spent;
+  const items=records.map(r=>r.tap?{...buildStackItem(EVENT_CATALOG.becameTapped,r.source,r.controller,r.tap,r.ability),tappedName:r.subject.name}:({
     instanceId:generateInstanceId('trigger'),controller:r.controller,isTrigger:true,...(r.source?{tappedName:r.subject.name,tappedSubjectId:r.subject.instanceId,tappedSubjectEnteredAt:r.subject.enteredAt??null}:{}),...(r.subjectController?{tappedSubjectController:r.subjectController}:{}),
     ...(r.manaColors?.length?{manaProducedColors:r.manaColors}:{}),
     card:r.ability?{instanceId:generateInstanceId('trigger_card'),name:`${(r.source||r.subject).name} — tapped`,
@@ -2872,7 +3038,9 @@ export const stackPendingTappedTriggers = (state,ctx={},previousStack=state.stac
 // rung is the one deliberate exception — a pay/decline choice is not a
 // re-applicable mutation list — and says so at its site.
 const applyTriggerTimes = (state, listener, side, mutations, ctx, event = null) => {
-  const times = 1 + extraTriggerTimes(state, listener, side, event);
+  // Counted on the table the event was heard on: Teysa Karlov dying with the
+  // others still doubles what their deaths trigger (CR 603.2d, 603.10a).
+  const times = 1 + extraTriggerTimes(event ? lookbackStateOf(state, event, ctx) : state, listener, side, event);
   let out = state;
   for (let i = 0; i < times; i++) {
     // resolvingCard must be absent: the listener already sits where it belongs
@@ -2890,11 +3058,10 @@ const applyTriggerTimes = (state, listener, side, mutations, ctx, event = null) 
 // listener whose every trigger for this event carries an intervening "if"
 // that is false does not trigger (CR 603.4) — no inline effect and no
 // wrapper for the enactor (Runaway Steam-Kin at three counters, Kederekt
-// Parasite without a red permanent).
+// Parasite without a red permanent) or by the words of their trigger phrases.
 const conditionedOut = (listener, side, event, state) => {
-  const relevant = compileAbilities(listener).filter(a => a.kind === 'triggered' && triggerEventsOf(a.trigger).includes(event.type));
-  return relevant.length > 0 && relevant.every(a => a.stage != null || a.interveningIf) && !matchTriggeredAbilities(listener, event.type, {
-    controller: side, subjectController: event.controller, subject: event.subject, ...(event.payload || {}), state }).length;
+  const ctx = { controller: side, subjectController: event.controller, subject: event.subject, ...(event.payload || {}), state };
+  return saysNo(listener, event.type, ctx, mayHear) && !matchTriggeredAbilities(listener, event.type, ctx).length;
 };
 
 // EDHREC cluster 369 — "whenever a -1/-1 counter is put on a creature"
@@ -2925,9 +3092,13 @@ const stackTriggerCopies = (state, entry, listener, side, event, triggerState=st
     ...event.payload,
     state
   });
-  const abilities = matched.length ? matched : [null];
+  // One whose words nobody reads is stamped all the same: resolving it must
+  // not fall back to the whole card's text, which would carry it out.
+  const unread = matched.length ? null : compileAbilities(listener).find(a => a.unreadTrigger && mayHear(a, event.type));
+  const abilities = matched.length ? matched : [unread || null];
   return {
-    items: abilities.flatMap(ability => Array.from({ length: copies * perCounterTimes(ability, event) }, () => buildStackItem(entry, listener, side, event, ability))),
+    items: abilities.flatMap(ability => Array.from({ length: copies * perCounterTimes(ability, event) }, () => buildStackItem(entry, listener, side, event, ability)))
+      .map(item => event.type === 'etb' && entersWithoutToughness(state, event.subject) ? { ...item, card: { ...item.card, deferredByResolution: true } } : item),
     extraLog: copies > 1 ? [`[Replacement] "${listener.name}" triggers an additional time.`] : [],
     // 0.7.20 ZE — for the once-per-turn stamp at the call sites.
     matched
@@ -2941,6 +3112,7 @@ const applyCompiledTriggers = (state, listener, side, event, ctx) => {
   // than applying one clause inline while another waits on the stack.
   if (event.type==='dies'&&hasMultipleDeathAbilities(listener)) return null;
   if (event.type === 'etb' && grantsArtifactTypeWithCounters(listener)) return null;
+  if (event.type === 'etb' && entersWithoutToughness(state, event.subject)) return null;
   if (matchTriggeredAbilities(listener, event.type, { controller: side, subjectController: event.controller,
     subject: event.subject, state }).some(a => a.interveningIf?.kind === 'isMonarch' || a.effects?.some(e => e.kind === 'becomeMonarch'))) return null;
   if (matchTriggeredAbilities(listener, event.type, { controller: side, subjectController: event.controller,
@@ -2969,8 +3141,11 @@ const applyCompiledTriggers = (state, listener, side, event, ctx) => {
   // destroy): every one stacks. Resolving the inline one here would drop the
   // other — this funnel answers for the whole listener.
   const matchedHere = matchTriggeredAbilities(listener, event.type, matchCtx);
-  if (matchedHere.length > 1 && matchedHere.some(inlineRefused)) return null;
-  const mutations = compiledTriggerMutations(listener, event.type, matchCtx);
+  // So does every one when one has nothing this funnel could apply (exalted
+  // beside "it gains double strike", Rafiq of the Many): it would be lost.
+  if (matchedHere.length > 1 && matchedHere.some(a => inlineRefused(a) ||
+    !compiledTriggerMutations(listener, event.type, { ...matchCtx, stackedAbility: a, happening: true, before: lookedBack }).length)) return null;
+  const mutations = compiledTriggerMutations(listener, event.type, { ...matchCtx, happening: true, before: lookedBack });
   if (mutations.length === 0) return null;
   // 0.7.20 ZE — stamp BEFORE applying, so an event the mutations themselves
   // raise (a token entering, a creature dying) cannot re-fire a once-per-turn
@@ -2982,9 +3157,24 @@ const applyCompiledTriggers = (state, listener, side, event, ctx) => {
 // EDHREC cluster 295 — one discard instruction, seen whole: after its cards'
 // own events, one cardsDiscarded event for the player with how many cards
 // they discarded ("that much", "that many"). Called by every discard path.
+// Everything `run` takes off the battlefield, told as one departure for each
+// controller (mutations.js opens it for a batch; combat damage and the
+// state-based actions do so for theirs, CR 510.2, 704.3). "Whenever one or more
+// creatures die", whoever controls them, is one trigger for all of them: the
+// first event of the batch carries `all`.
+export const asOneDeparture = (state, ctx, run) => {
+  if (!state || state.departureLedger || !leaveBatchListened(state)) return run(state);
+  const open = { ...state, departureLedger: [] }, out = run(open);
+  if (out === open) return state;
+  if (!out || !Array.isArray(out.departureLedger)) return out;
+  const { departureLedger: left, ...rest } = out;
+  // Heard by what was on the battlefield before they left, one of them included (CR 603.10a).
+  return [...new Set(left.map(item => item.controller))].reduce((next, seat, i) => emitEvent(next, { type: 'leftBatch', controller: seat,
+    payload: { left: left.filter(item => item.controller === seat), all: i ? [] : left } }, { ...ctx, beforeBattlefieldState: state, forceStackTriggers: true }).state, rest);
+};
 export const emitDiscardBatch = (state, seat, cards, ctx = {}) => cards?.length
   ? emitEvent(state, { type: 'cardsDiscarded', controller: seat, subject: null,
-    payload: { count: cards.length, nonland: cards.filter(c => !/\bland\b/i.test(c?.typeLine || '')).length } }, ctx).state
+    payload: { count: cards.length, cards: cards.map(c => ({ instanceId: c?.instanceId, name: c?.name, typeLine: c?.typeLine || '', cmc: c?.cmc ?? null, manaCost: c?.manaCost || '' })), nonland: cards.filter(c => !/\bland\b/i.test(c?.typeLine || '')).length } }, ctx).state
   : state;
 
 // EDHREC cluster 353 — a commander's clauses that function from the command
@@ -3056,13 +3246,28 @@ export const emitEvent = (state, event, ctx = {}) => {
   }
   return result;
 };
+// The table an event is heard on: departures are heard by what was there right
+// before them (CR 603.10a), everything else by what is there now.
+const DEPARTURES = new Set(['dies', 'leavesBattlefield', 'sacrificed', 'leftBatch']);
+const lookbackStateOf = (state, event, ctx) => ctx.eventBattlefieldState || (DEPARTURES.has(event.type) && ctx.beforeBattlefieldState) || state;
+// What a card already did this turn for the first of them is marked on the permanent as it is now, not on the one that was
+// there before: "this ability triggers only once each turn" (Spiteful Banditry, when several creatures die together).
+const withOnceMarks = (before, now, fieldKey) => {
+  const field = before[fieldKey] || [], marked = (now[fieldKey] || []).filter(c => c.oncePerTurnFired);
+  return !marked.length ? field : field.map(c => {
+    const live = marked.find(m => m.instanceId === c.instanceId && (m.enteredAt ?? null) === (c.enteredAt ?? null));
+    return live && live.oncePerTurnFired !== c.oncePerTurnFired ? { ...c, oncePerTurnFired: live.oncePerTurnFired } : c;
+  });
+};
+const doublesTriggers=rememberText(text=>{const c={rulesText:text};
+  return hasTypeTriggerDoubler(c)||hasSpellTriggerDoubler(c)||hasScopedTriggerDoubler(c)||text.split('\n').some(line=>powerTriggerDoublerOf(line.trim()));});
 const emitEventCore = (state, event, ctx = {}) => {
   const observerState=ctx.eventBattlefieldState||state;
   // Separate trigger instances need their own response windows and choices.
   // Use the look-back battlefield for simultaneous deaths, just as the
   // doubling evaluator does when it counts those instances.
-  const powerState=ctx.eventBattlefieldState||(['dies','leavesBattlefield','sacrificed'].includes(event.type)&&ctx.beforeBattlefieldState)||state;
-  const powerDoublers=allOf(powerState,'Battlefield').filter(c=>!c.phasedOut&&(hasTypeTriggerDoubler(c)||hasSpellTriggerDoubler(c)||hasScopedTriggerDoubler(c)||String(c.rulesText||'').split('\n').some(line=>powerTriggerDoublerOf(line.trim()))));
+  const powerState=lookbackStateOf(state,event,ctx);
+  const powerDoublers=seatsOf(powerState).flatMap(seat=>saying(powerState[zoneKey(seat,'Battlefield')],doublesTriggers)).filter(c=>!c.phasedOut);
   if(powerDoublers.length&&powerDoublers.some(c=>!hasLostAllAbilities(computeStatics(powerState),c)))ctx={...ctx,forceStackTriggers:true};
   if(splitSecondSpell(state))ctx={...ctx,forceStackTriggers:true};
   if(event.type==='cast'&&allOf(observerState,'Battlefield').some(c=>compileAbilities(c).some(a=>isMagecraftTrigger(a.trigger))))ctx={...ctx,forceStackTriggers:true};
@@ -3080,8 +3285,10 @@ const emitEventCore = (state, event, ctx = {}) => {
   // (Éowyn's "another Human entered", Gyome's nontoken creatures), per seat.
   if(event.type==='discard'&&event.controller)
     state={...state,discardsThisTurn:{...(state.discardsThisTurn||{}),[event.controller]:(Number(state.discardsThisTurn?.[event.controller])||0)+1}};
+  if(event.type==='librarySearched'&&event.controller&&!state.librariesSearchedThisTurn?.[event.controller])
+    state={...state,librariesSearchedThisTurn:{...(state.librariesSearchedThisTurn||{}),[event.controller]:true}};
   if(event.type==='etb'&&event.subject&&event.controller){
-    const s=event.subject,entry={instanceId:s.instanceId,name:s.name,typeLine:s.typeLine||'',...(s.isToken?{isToken:true}:{})};
+    const s=event.subject,colors=[...cardColors(s)],entry={instanceId:s.instanceId,name:s.name,typeLine:s.typeLine||'',...(colors.length?{colors}:{}),...(s.isToken?{isToken:true}:{})};
     state={...state,entriesThisTurn:{...(state.entriesThisTurn||{}),[event.controller]:[...(state.entriesThisTurn?.[event.controller]||[]),entry]}};
   }
   const inherent = monarchTriggerFor(state, event);
@@ -3173,7 +3380,9 @@ const emitEventCore = (state, event, ctx = {}) => {
     buildStackItem({ ...EVENT_CATALOG.becomesBlocked, stackName: c => `${c.name} ${ability.raw}` }, card, side, ev, ability));
   const grantedPoisonous = grantedPoisonousTriggersFor(observerState, event, (card, side, ev, ability) =>
     buildStackItem({ ...EVENT_CATALOG.combatDamageToPlayer, stackName: c => `${c.name} ${ability.raw}` }, card, side, ev, ability));
-  const extra = [...annihilator,...grantedProwess,...grantedMobilize,...grantedExalted,...grantedAfflict,...grantedProvoke,...grantedRampage,...grantedPoisonous,...myriad,...deathReturnGrants,...deathLosses,...combatHitPrepares,...combatTokenGrants,...entryCopies,...attackingGrants,...granted,...rebound.items,...paradigm.items,...epic.items,...suspend.items,...madness.items,...earthbend.items,...blitz.items,...cipher.items,...payments.items, ...draws.items, ...departures.items,...upkeepDepartures.items,...extraTurnLoss.items,...emblems.items,...ring.items,...quotedEmblems,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
+  const grantedRenown = grantedRenownTriggersFor(observerState, event, (card, side, ev, ability) =>
+    buildStackItem({ ...EVENT_CATALOG.combatDamageToPlayer, stackName: c => `${c.name} ${ability.raw}` }, card, side, ev, ability));
+  const extra = [...annihilator,...grantedProwess,...grantedMobilize,...grantedExalted,...grantedAfflict,...grantedRenown,...grantedProvoke,...grantedRampage,...grantedPoisonous,...myriad,...deathReturnGrants,...deathLosses,...combatHitPrepares,...combatTokenGrants,...entryCopies,...attackingGrants,...granted,...rebound.items,...paradigm.items,...epic.items,...suspend.items,...madness.items,...earthbend.items,...blitz.items,...cipher.items,...payments.items, ...draws.items, ...departures.items,...upkeepDepartures.items,...extraTurnLoss.items,...emblems.items,...ring.items,...quotedEmblems,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
     buildStackItem({...EVENT_CATALOG.cast, stackName: c=>`${c.name} Extort`},card,side,ev,ability))];
   if (!extra.length) return ctx.deferTriggerAnnouncement ? result : {...result,state:orderCopyEntryTriggers(orderLifeLossTriggers(result.state,event,state.stack),event,state.stack)};
   const existing = new Set((state.stack || []).map(i => i.instanceId));
@@ -3203,15 +3412,59 @@ const emitCardEvent = (state, event, ctx = {}) => {
   // the state the event arrived with; every listener walk below asks it.
   // Reported live: Dr. Eggman under Imprisoned in the Moon fired its end-step
   // trigger every turn while the card said it was a land with no abilities.
-  const lookback = ctx.eventBattlefieldState || (['dies', 'leavesBattlefield','sacrificed'].includes(event.type) && ctx.beforeBattlefieldState
-    ? ctx.beforeBattlefieldState : state);
-  const silencedMap = computeStatics(lookback);
+  const lookback = lookbackStateOf(state, event, ctx);
+  const held = lookedBack;
+  lookedBack = lookback;
+  try { return deliverCardEvent(state, event, ctx, entry, lookback); } finally { lookedBack = held; }
+};
+const TRIGGERS = /\b(?:when(?:ever)?|at the beginning)\b/i;
+/**
+ * The card's text without its reminders and without what a token it makes will
+ * say (Chocobo Camp's Bird). The reminder of a keyword the card simply has and
+ * nobody reads ("soulshift X (When this creature dies, …)") is its trigger.
+ */
+const ownWords = c => String(c.rulesText || '').replace(/([^\n()]*)\(([^()]*)\)/g, (all, before, reminder) =>
+  /^(?:when(?:ever)?|at the beginning)\b/i.test(reminder) && !/\b(?:as long as|until|gains?|tokens?)\b/i.test(before) &&
+    !compileAbilities(c).some(a => a.keyword && (a.kind === 'triggered' || a.keyword === 'haunt') && before.toLowerCase().includes(a.keyword)) ? all : before)
+  .replace(/\b(?:tokens?|except (?:it|he|she))\b[^".]*"[^"]*"(?:,? and "[^"]*")*/gi, '');
+/** Is every trigger the card prints one that is read, and none of them about this event? "Attacks a player and isn't blocked" (Master of Cruelties) is not told by the attack. */
+const nothingLeftToHear = rememberReads(c => TRIGGERS.test(c.rulesText || '') && !TRIGGERS.test(compileAbilities(c)
+  .filter(a => a.kind === 'triggered' && a.trigger && !a.unreadTrigger && triggerEventsOf(a.trigger).length)
+  .reduce((text, a) => text.replace(a.trigger, ''), ownWords(c))));
+// The triggers a card has, each with the events it hears.
+const triggersHeard = rememberReads(c => compileAbilities(c).filter(a => a.kind === 'triggered').map(ability => ({ ability, events: triggerEventsOf(ability.trigger) })));
+/**
+ * The only events this card can have anything to say about, whatever the table
+ * looks like, or null where its words leave it open. Each permanent is asked
+ * about each event: on a large board nearly all of them have no part in it.
+ */
+const partIn = rememberReads(c => {
+  const heard = triggersHeard(c);
+  if (nothingLeftToHear(c)) return new Set(heard.flatMap(t => t.events));
+  return heard.length || TRIGGERS.test(c.rulesText || '') || compileIntervention(c) ? null : new Set(registeredEvents(c));
+});
+const partOf = new WeakMap();
+const hasNoPart = (c, type) => {
+  let known = partOf.get(c);
+  if (!known || known.text !== c.rulesText || known.name !== c.name || known.line !== c.typeLine || known.merged !== c.mergedCards || known.added !== c.copyAddedAbilities)
+    partOf.set(c, known = { text: c.rulesText, name: c.name, line: c.typeLine, merged: c.mergedCards, added: c.copyAddedAbilities, events: c.copyAddedAbilities?.length ? null : partIn(c) });
+  return !!known.events && !known.events.has(type);
+};
+const deliverCardEvent = (state, event, ctx, entry, lookback) => {
+  let silencedMap = null; // worked out for the first card that could hear it
   const silenced = (c, side = event.controller) => {
+    silencedMap ||= computeStatics(lookback);
     if(c.phasedOut||hasLostAllAbilities(silencedMap,c)||triggerIsSuppressed(lookback,c,side,event,silencedMap))return true;
-    const relevant=compileAbilities(c).filter(a=>a.kind==='triggered'&&triggerEventsOf(a.trigger).includes(event.type));
+    const relevant=triggersHeard(c).filter(t=>t.events.includes(event.type)).map(t=>t.ability);
     // A readable inactive mode/chapter is a definite no. Letting the broad
     // text fallback see it creates phantom triggers from unchosen modes.
-    return relevant.length>0&&relevant.every(a=>a.stage&&!(a.stage.kind==='chapter'&&event.type==='sagaChapter'?chapterReached(c,a,state,event.payload):abilityIsLive(c,a)));
+    // Nor is the reminder of a keyword the card may yet have ("has persist as
+    // long as …") a trigger of its own, or one read to be about something else.
+    if(!relevant.length&&!c.copyAddedAbilities?.length&&nothingLeftToHear(c))return true;
+    return relevant.length>0&&relevant.every(a=>a.stage&&!(a.stage.kind==='chapter'&&event.type==='sagaChapter'?chapterReached(c,a,state,event.payload):abilityIsLive(c,a))||
+      onlyFromGraveyard(c,a,lookback)||
+      // "Commander creatures you own have "…"" (Agent of the Iron Throne) with no such commander there: nobody has it.
+      a.scope==='ownCommander'&&!ownCommanderCreatures(lookback,side).length);
   };
 
   const controller = event.controller;
@@ -3250,7 +3503,7 @@ const emitCardEvent = (state, event, ctx = {}) => {
       });
       updated = applyTriggerTimes(updated, card, controller, mutations, ctx, event);
       fired.push(card.name);
-    } else if (matchesPatterns(entry, card)) {
+    } else if (matchesPatterns(entry, card) && selfConditionsAllow(updated, card, event)) {
       const compiled = applyCompiledTriggers(updated, card, controller, event, ctx);
       if (compiled) {
         updated = compiled;
@@ -3277,7 +3530,7 @@ const emitCardEvent = (state, event, ctx = {}) => {
     //    has already left the battlefield, so it must be checked explicitly.
     //    Step 2B — never for a seat that has left the game: no trigger it
     //    would control goes on the stack (the CR 800.4 sub-rule on triggers).
-    if (entry.checkSubject && subject && !silenced(subject) && !departed(controller)) {
+    if (entry.checkSubject && subject && !hasNoPart(subject, event.type) && !silenced(subject) && !departed(controller)) {
       if (!ctx.forceStackTriggers && !subject.copyAddedAbilities?.length && !entry.subjectSkipsRegistry && hasRegisteredTrigger(event.type, subject)) {
         const mutations = fireTriggers(event.type, {
           // 0.7.1 Q7 — `damage` alongside `payload`. Subject mode passed
@@ -3296,7 +3549,9 @@ const emitCardEvent = (state, event, ctx = {}) => {
           updated = applyTriggerTimes(updated, subject, controller, mutations, ctx, event);
           fired.push(subject.name);
         }
-      } else if (entry.selfMatches && entry.selfMatches(subject, event, updated) && selfConditionsAllow(updated,subject,event) &&
+      // A spell being cast hears only "when you cast this spell": what it
+      // would hear as a permanent waits for it to be one (CR 113.6).
+      } else if ((entry.selfMatches?.(subject, event, updated) || !['cast', 'discard'].includes(event.type) && heardBy(subject, controller, event, updated) || speaksOfItself(subject, controller, event, updated)) && selfConditionsAllow(updated,subject,event) &&
         // 0.7.6 V4 — …unless being a TOKEN silences every ability it would
         // have had for this event. An empty mutation list means "stack it for
         // the enactor", and a Gruff Triplets token must not hand an LLM its
@@ -3310,7 +3565,7 @@ const emitCardEvent = (state, event, ctx = {}) => {
           fired.push(subject.name);
         } else {
           const { items, extraLog, matched } = stackTriggerCopies(updated, entry, subject, controller, event,
-            event.type==='exploited'||ctx.forceStackTriggers?lookback:updated);
+            lookback);
           updated = {
             ...stampOncePerTurn(updated, subject, controller, matched),
             stack: [...(updated.stack || []), ...items],
@@ -3338,16 +3593,13 @@ const emitCardEvent = (state, event, ctx = {}) => {
     // two apart.
     const taxAsks = [];
     sides.forEach(side => {
-      const sideField = (lookback === state ? updated : lookback)[zoneKey(side, 'Battlefield')] || [];
-      // Abilities that move their own card out of a graveyard function there
-      // (CR 113.6m). Only those clauses observe events from that zone.
-      const graveyardListeners = (updated[zoneKey(side, 'Graveyard')] || []).flatMap(card => {
-        const abilities = compileAbilities(card).filter(a => a.kind === 'triggered' && isGraveyardReturnAbility(a));
-        return abilities.length ? [{ ...card, rulesText: abilities.map(a => a.raw).join('\n') }] : [];
-      });
-      [...sideField, ...graveyardListeners, ...commandZoneListeners(updated, side)].forEach(listener => {
+      const sideField = lookback === state ? updated[zoneKey(side, 'Battlefield')] || [] : withOnceMarks(lookback, updated, zoneKey(side, 'Battlefield'));
+      // "Whenever a source deals damage to this creature" (Nested Ghoul) has
+      // triggered as the damage was dealt, though the creature died of it.
+      const gone = event.damaged?.side === side && !findPermanent(updated, event.damaged.card.instanceId) && !sideField.some(c => c.instanceId === event.damaged.card.instanceId) ? [event.damaged.card] : [];
+      [...sideField.map(onBoard), ...gone, ...graveyardListeners(updated, side), ...commandZoneListeners(updated, side)].forEach(listener => {
         if (subject && listener.instanceId === subject.instanceId) return;
-        if (silenced(listener, side)) return;
+        if (hasNoPart(listener, event.type) || silenced(listener, side)) return;
 
         // Intervention ("unless … pays"): the event's ACTOR chooses. The player
         // gets a modal via state.pendingTaxRequests; the AI pays only when its
@@ -3392,10 +3644,11 @@ const emitCardEvent = (state, event, ctx = {}) => {
                 listenerController: side,
                 cost: iv.cost,
                 prompt: promptText,
-                subjectName: subject?.name || null,
+                // A drawn card is not named to anyone (`hidden`).
+                subjectName: iv.hidden ? null : subject?.name || null,
                 // EDHREC cluster 272 — the spell itself, for an answer that
                 // acts on it (Wandering Archaic's copy).
-                subjectId: subject?.instanceId || null
+                subjectId: iv.hidden ? null : subject?.instanceId || null
               }]
             };
             stacked.push(listener.name);
@@ -3457,13 +3710,13 @@ const emitCardEvent = (state, event, ctx = {}) => {
             updated = applyTriggerTimes(updated, listener, side, mutations, ctx, event);
             fired.push(listener.name);
           }
-        } else if ((entry.observes(listener, side, event, updated) || observesCommanderGrant(listener, side, event, updated)) && !conditionedOut(listener, side, event, updated)) {
+        } else if ((entry.observes(listener, side, event, updated) || heardBy(listener, side, event, updated) || observesCommanderGrant(listener, side, event, updated)) && !conditionedOut(listener, side, event, updated)) {
           const compiled = applyCompiledTriggers(updated, listener, side, event, ctx);
           if (compiled) {
             updated = compiled;
             fired.push(listener.name);
           } else {
-            const { items, extraLog, matched } = stackTriggerCopies(updated, entry, listener, side, event,ctx.eventBattlefieldState||(ctx.forceStackTriggers?lookback:updated));
+            const { items, extraLog, matched } = stackTriggerCopies(updated, entry, listener, side, event, lookback);
             newItems.push(...items);
             updated = stampOncePerTurn(updated, listener, side, matched);
             if (extraLog.length > 0) {
@@ -3498,8 +3751,8 @@ const emitCardEvent = (state, event, ctx = {}) => {
   // EDHREC cluster 353 — and the step owner's commander clauses that work
   // from the command zone (Arahbo's combat, Oloro's upkeep).
   const scanField = departed(controller) ? []
-    : [...((ctx.eventBattlefieldState || updated)[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || []).filter(c => !silenced(c)),
-      ...commandZoneListeners(updated, asSeat(controller, 'ai'))];
+    : [...((ctx.eventBattlefieldState || updated)[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || []).filter(c => !silenced(c)).map(onBoard),
+      ...graveyardListeners(updated, asSeat(controller, 'ai')), ...commandZoneListeners(updated, asSeat(controller, 'ai'))];
   // The scan registry batches identical permanents into one effect call with
   // `copies` = n, so the trigger-count replacement multiplies THERE: a
   // replaced listener contributes 1 + extra to its entry's copies.
@@ -3539,12 +3792,12 @@ const emitCardEvent = (state, event, ctx = {}) => {
     .filter(c => individualCopy(c) || ctx.forceStackTriggers && hasRegisteredTrigger(event.type,c) || !hasRegisteredTrigger(event.type,c) && matchesPatterns(entry,c))
     .forEach(c => {
       const relevant = compileAbilities(c).filter(a => a.kind === 'triggered' && triggerEventsOf(a.trigger).includes(event.type));
+      if (!relevant.length && !individualCopy(c) && !hasRegisteredTrigger(event.type, c) && !matchesPatterns(entry, { ...c, rulesText: ownWords(c) })) return;
       // EDHREC cluster 210 — a qualified batch whose connected attackers do
       // not qualify is nothing, not an enactor trigger (Yarus).
       if ((event.type === 'combatDamageBatch' || event.type === 'combatDamageBatchAll') && relevant.length && relevant.every(a => !combatBatchQualifierHolds(a.trigger, event.payload?.attackers))) return;
-      if (relevant.length && relevant.every(a => a.stage != null || a.interveningIf) && !matchTriggeredAbilities(c, event.type, {
-        state: updated, controller, subjectController: controller, subject: c
-      }).length) return;
+      const asked = { ...event.payload, state: updated, controller, subjectController: controller, subject: event.subject || c, subjectUntold: !event.subject };
+      if (saysNo(c, event.type, asked) && !matchTriggeredAbilities(c, event.type, asked).length) return;
       // EDHREC cluster 542 — an Aura on another player whose step triggers
       // all name "enchanted player's" step (Shadow of the Second Sun cast on
       // an opponent) has nothing to say on its controller's own.
@@ -3596,23 +3849,23 @@ const emitCardEvent = (state, event, ctx = {}) => {
   // controller), which is what the keep-sacrifice rung reads as the single
   // audience of a step-owner trigger (§9.4, §0.4 R1).
   // EDHREC cluster 542 — and the enchanted player's postcombat main phase
-  // (Shadow of the Second Sun). A curse whose trigger is an additional phase
-  // or step is stamped with its compiled ability and resolves by the compiled
-  // rung, as the scan above resolves its own; when its condition is not met
-  // ("first upkeep each turn", Paradox Haze) it does not trigger at all. Any
-  // other curse keeps the unstamped item it always had.
+  // (Shadow of the Second Sun). A curse whose trigger is read whole (Curse of
+  // the Bloody Tome, Paradox Haze) is stamped with its compiled ability and
+  // resolves by the compiled rung, as the scan above resolves its own; when
+  // its condition is not met ("first upkeep each turn", Paradox Haze) it does
+  // not trigger at all. Any other curse keeps the unstamped item.
   if (event.type === 'upkeep' || event.type === 'endStep' || event.type === 'secondMain') {
     const curses = [];
-    const phaseGrant = (c, other) => {
+    const readTriggers = (c, other) => {
       const relevant = compileAbilities(c).filter(a => a.kind === 'triggered' && triggerEventsOf(a.trigger).includes(event.type));
-      if (!relevant.length || !relevant.every(a => (a.effects || []).length > 0 && a.effects.every(e => e.kind === 'extraPhase'))) return null;
+      if (!relevant.length || !relevant.every(a => (a.effects || []).length > 0 && a.effects.every(e => e.kind !== 'unparsed'))) return null;
       return matchTriggeredAbilities(c, event.type, { state: updated, controller: other, subjectController: controller, subject: c });
     };
     apnapOrder(state).filter(s => s !== controller).forEach(other => {
       (updated[zoneKey(other, 'Battlefield')] || [])
         .filter(c => c.attachedToPlayer === controller && matchesPatterns(entry, c))
         .forEach(c => {
-          const granted = phaseGrant(c, other);
+          const granted = readTriggers(c, other);
           if (granted && (c.phasedOut || !granted.length)) return;
           if (!granted && event.type === 'secondMain') return;
           curses.push({ card: c, side: other, abilities: granted });
@@ -3669,10 +3922,8 @@ const emitCardEvent = (state, event, ctx = {}) => {
           !hasRegisteredTrigger(event.type, c) &&
           eachRe.test(unquotedText(c.rulesText)))
         .forEach(c => {
-          const relevant=compileAbilities(c).filter(a=>a.kind==='triggered'&&triggerEventsOf(a.trigger).includes(event.type));
-          if(relevant.length&&relevant.every(a=>a.stage!=null||a.interveningIf)&&!matchTriggeredAbilities(c,event.type,{
-            state:updated,controller:other,subjectController:controller,subject:event.subject
-          }).length)return;
+          const asked={...event.payload,state:updated,controller:other,subjectController:controller,subject:event.subject};
+          if(saysNo(c,event.type,asked)&&!matchTriggeredAbilities(c,event.type,asked).length)return;
           const compiled = applyCompiledTriggers(updated, c, other, event, ctx);
           if (compiled) {
             updated = compiled;
@@ -3748,7 +3999,7 @@ export const emitActivatedAbility = (state,stackItem) => {
   // watchers (Runic Armasaur, Harsh Mentor, Satoru Umezawa): the source as it
   // was activated (a sacrificed source too) and the zone it was activated from.
   if (stackItem.card?.originalCard) state = emitEvent(state, { type: 'abilityActivated', controller: stackItem.controller, subject: stackItem.card.originalCard,
-    payload: { keyword: stackItem.card.ability?.keyword || null, sourceZone: stackItem.card.ability?.activationZone || 'battlefield' } },
+    payload: { keyword: stackItem.card.ability?.keyword || null, loyalty: stackItem.card.ability?.kind === 'loyalty', sourceZone: stackItem.card.ability?.activationZone || 'battlefield' } },
     { forceStackTriggers: true, deferTriggerAnnouncement: true }).state;
   const statics=computeStatics(state),sourceId=stackItem.card.originalCard?.instanceId;
   const source=allOf(state,'Battlefield').find(c=>c.instanceId===sourceId&&!c.phasedOut);
@@ -3776,6 +4027,12 @@ export const emitSpellCopy = (state,copy,ctx={}) => isInstantSorcerySpell(copy)
   ?emitEvent(state,{type:'spellCopied',controller:copy.controller,subject:copy.card,
     payload:{stackItemId:copy.instanceId}},{...ctx,forceStackTriggers:true,deferTriggerAnnouncement:true}).state:state;
 
+// A cast spell as this turn's record keeps it: what was public as it was cast
+// (a face-down one is a creature spell and nothing more).
+const castRecordOf = card => card?.castFaceDown ? { typeLine: 'Creature', castFaceDown: true } : { name: card?.name || '', typeLine: card?.typeLine || '',
+  manaCost: card?.manaCost || '', cmc: card?.cmc ?? 0, power: card?.power ?? null, toughness: card?.toughness ?? null,
+  ...(card?.color ? { color: card.color } : {}), ...(card?.colors ? { colors: card.colors } : {}), ...(card?.isKicked ? { isKicked: true } : {}) };
+
 export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   const isCast=!(stackItem.isTrigger||stackItem.card?.isTrigger||stackItem.card?.isAbility||stackItem.card?.isCopy&&!stackItem.castFrom);
   if(isCast)stackItem={...stackItem,castBy:stackItem.controller};
@@ -3788,6 +4045,8 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   // a graveyard cast window are spent (the stack item carries exileOnResolve).
   if(isCast&&(stackItem.card.flashbackGrant||stackItem.card.castPermission?.zone==='graveyard')){const card={...stackItem.card};delete card.flashbackGrant;if(card.castPermission?.zone==='graveyard')delete card.castPermission;stackItem={...stackItem,card};}
   // EDHREC cluster 133 — Torrential Gearhulk's cast: exiled only instead of the graveyard.
+  if(isCast&&state.pendingResolutionCast?.lockAfter&&state.pendingResolutionCast.cardIds.includes(stackItem.card.instanceId))
+    stackItem={...stackItem,castLockAfter:state.pendingResolutionCast.lockAfter};
   if(isCast&&state.pendingResolutionCast?.exileCast&&state.pendingResolutionCast.cardIds.includes(stackItem.card.instanceId))
     stackItem={...stackItem,exileOnResolve:true,exileScope:'graveyard'};
   // EDHREC cluster 133 — the exile rides the CARD while it is on the stack
@@ -3943,6 +4202,8 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
         ...(spentMana || counts[side]?.mana ? { mana: (counts[side]?.mana || 0) + spentMana } : {}),
         ...((fromExile || counts[side]?.fromExile) ? { fromExile: (counts[side]?.fromExile || 0) + (fromExile ? 1 : 0) } : {}),
         // EDHREC cluster 132 — Ethersworn Canonist counts the nonartifact spells.
+        // What each of them was, for "the first instant spell each turn" and its like.
+        cards: [...(counts[side]?.cards || []), castRecordOf(stackItem.card)],
         ...((isArtifact || counts[side]?.artifact) ? { artifact: (counts[side]?.artifact || 0) + (isArtifact ? 1 : 0) } : {}),
         // EDHREC cluster 487 — Phyrexian Censor counts the non-Phyrexian spells.
         ...((isPhyrexianSpell(stackItem.card) || counts[side]?.phyrexian) ? { phyrexian: (counts[side]?.phyrexian || 0) + (isPhyrexianSpell(stackItem.card) ? 1 : 0) } : {}),
@@ -3999,10 +4260,11 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   // EDHREC cluster 168 — a spell cast from a graveyard left it (Teval).
   if (stackItem.castFrom !== 'graveyard') return castResult;
   const owner = ownerOf(stackItem.card, side);
-  const left = emitEvent(castResult.state, { type: 'graveyardLeft', controller: owner,
+  const gone = emitEvent(castResult.state, { type: 'graveyardCardLeft', controller: owner, subject: stackItem.card, payload: {} }, { ...ctx, forceStackTriggers: true });
+  const left = emitEvent(gone.state, { type: 'graveyardLeft', controller: owner,
     payload: { count: 1, creatureCount: /\bcreature\b/i.test(stackItem.card?.typeLine || '') ? 1 : 0,
       artifactCount: /\bartifact\b/i.test(stackItem.card?.typeLine || '') ? 1 : 0 } }, { ...ctx, forceStackTriggers: true });
-  return { ...castResult, state: left.state, fired: [...(castResult.fired || []), ...(left.fired || [])], stacked: [...(castResult.stacked || []), ...(left.stacked || [])] };
+  return { ...castResult, state: left.state, fired: [...(castResult.fired || []), ...(gone.fired || []), ...(left.fired || [])], stacked: [...(castResult.stacked || []), ...(gone.stacked || []), ...(left.stacked || [])] };
 };
 
 // Every actual draw, including turn-based draws, reaches the same observer bus.
@@ -4012,3 +4274,5 @@ export const consumeDrawEvents = (state, ctx = {}) => {
   for (const event of events) next = emitEvent(next, event, ctx).state;
   return next;
 };
+
+setGraveyardCardAnnouncer((state, event, ctx = {}) => emitEvent(state, event, { ...ctx, forceStackTriggers: true }).state);

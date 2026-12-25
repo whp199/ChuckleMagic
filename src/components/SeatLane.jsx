@@ -556,6 +556,7 @@ function SeatLane({
           onActivateAbility={mine ? handlers.activateAbility : undefined}
           onTurnFaceUp={mine ? handlers.turnFaceUp : undefined}
           onUnlockDoor={mine ? handlers.unlockDoor : undefined}
+          onTriggerByHand={mine ? handlers.triggerByHand : undefined}
           zone="battlefield"
           seat={seatId}
           menuContext={handlers.menuContext}

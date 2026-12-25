@@ -10,11 +10,12 @@
 import { describe, it, expect } from 'vitest';
 import fixture from './fixtures/edhrec-oneliners-384.json';
 import { fourSeatState, SEATS } from './deckd.fixture';
-import { compileAbilities, activatableAbilities, toMutations } from '../abilities';
+import { activatableAbilities } from '../abilities';
 import { resolveScriptedItem } from '../resolution';
 import { applyMutations } from '../mutations';
 import { computeStatics, effectiveStats } from '../statics';
 import { emitEvent } from '../events';
+import { announceZoneTargets } from '../zoneTargets';
 import { applyAiAction } from '../aiExecutor';
 import { viewFor, fromView, swapAction } from '../mirror';
 
@@ -63,8 +64,8 @@ describe('one-line spells and abilities (EDHREC cluster 384)', () => {
     const [foe] = foesOf(who);
     const cottage = card('Restless Cottage', who), dead = card('Grizzly Bears', foe);
     const s = board(who, { [who + 'Battlefield']: [cottage], [foe + 'Graveyard']: [dead] });
-    const trigger = compileAbilities(cottage).find(a => /attacks/i.test(a.trigger || ''));
-    const done = applyMutations(s, toMutations(trigger, { state: s, controller: who, sourceCard: cottage, targetId: dead.instanceId }), who);
+    // The card is chosen as the trigger goes on the stack (CR 603.3d).
+    const done = drain(announceZoneTargets(emitEvent(s, { type: 'attack', controller: who, subject: cottage, defender: foe, payload: { defender: foe } }).state));
     expect(done[who + 'Battlefield'].filter(c => c.isToken && /Food/.test(c.typeLine))).toHaveLength(1);
     expect(done[foe + 'Exile'].some(c => c.instanceId === dead.instanceId)).toBe(true);
   });

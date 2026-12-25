@@ -107,6 +107,23 @@ export const grantedExaltedTriggersFor = (state, event, makeItem) => {
   });
 };
 
+// A granted renown ("Attacking creatures you control have … renown 1", Aragorn,
+// Hornburg Hero; CR 702.112a): the creature's own trigger as it connects.
+export const grantedRenownAbility = (card, amount, index = 0) => ({
+  id: `${card.instanceId}#renownGrant.${index}`, kind: 'triggered', timing: 'triggered', keyword: 'renown', grantedKeyword: true,
+  trigger: 'Whenever this creature deals combat damage to a player', raw: `Renown ${amount}`, costs: [], interveningIf: { kind: 'sourceNotRenowned' },
+  effectText: `Put ${amount === 1 ? 'a +1/+1 counter' : `${amount} +1/+1 counters`} on this creature and it becomes renowned.`,
+  effects: [{ kind: 'counter', amount, counterType: '+1/+1', target: 'this creature', raw: 'put +1/+1 counters on this creature' }, { kind: 'becomeRenowned' }], confidence: 'exact'
+});
+export const grantedRenownTriggersFor = (state, event, makeItem) => {
+  if (event.type !== 'combatDamageToPlayer' || !event.subject || isEliminated(state, event.controller)) return [];
+  const statics = computeStatics(state), card = event.subject, rec = statics.get(card.instanceId);
+  if (!rec?.renownValues?.length || !isCreature(card, statics)) return [];
+  return rec.renownValues.map((amount, index) => grantedRenownAbility(card, amount, index))
+    .filter(ability => interveningConditionHolds(ability, { state, controller: event.controller, sourceCard: card }))
+    .flatMap(ability => Array.from({ length: Math.max(0, copies(state, card, event.controller, event, statics)) }, () => makeItem(card, event.controller, event, ability)));
+};
+
 // EDHREC cluster 357 — a granted afflict, as the creature becomes blocked.
 export const grantedAfflictTriggersFor = (state, event, makeItem) => {
   if (event.type !== 'becomesBlocked' || !event.subject || isEliminated(state, event.controller)) return [];

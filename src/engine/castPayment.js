@@ -6,13 +6,15 @@ import { orderNewControllerTriggers } from './triggerOrder';
 import { additionalCostSpellTargetSpec, fixedSpellTargetSpec, sequencedSpellTargetSpecs } from './abilities';
 import { findPermanent, zoneKey } from './seats';
 import { perOpponentRefs } from './fixedTargets';
+import { stampGroupedTargets } from './groupedTargets';
+import { spellSlots } from './spellSlots';
 import { lastKnownRecord } from './lastKnown';
 import { emergeSacrificedRecord } from './emerge';
 import { sneakDefenderOf } from './sneak';
 import { webSlingReturnedRecord } from './webSlinging';
 import { selfFlashClause } from './castingTiming';
 import { isMainPhase } from './phases';
-import { spendGraveyardPermission } from './graveyardPermissions';
+import { permissionEntryCounters, spendGraveyardPermission } from './graveyardPermissions';
 
 export const pushPaidSpellToStack = (state, stackItem, {
   costMutations = [], manaTapPlan = [], lifePaid = 0, ...ctx
@@ -23,7 +25,11 @@ export const pushPaidSpellToStack = (state, stackItem, {
     stackItem={...stackItem,card,graveyardMode};
     // EDHREC cluster 261 — a permission cast spends that permission for the
     // turn: every other mode is a printed or granted keyword route.
-    if(!/^(?:printed|granted)-/.test(String(graveyardMode)))state=spendGraveyardPermission(state,String(graveyardMode));
+    if(!/^(?:printed|granted)-/.test(String(graveyardMode))){
+      const counters=permissionEntryCounters(state,stackItem.controller,String(graveyardMode));
+      if(counters)stackItem={...stackItem,card:{...card,nextCastCounters:{...(card.nextCastCounters||{}),...counters}}};
+      state=spendGraveyardPermission(state,String(graveyardMode));
+    }
   }
   // EDHREC — Necromancy: a cast at a time a sorcery couldn't have been cast
   // (another player's turn, outside a main phase, or with the stack non-empty)
@@ -77,6 +83,8 @@ export const pushPaidSpellToStack = (state, stackItem, {
   const target=findPermanent(state,stackItem.targetCardId)?.card;
   if (target&&!stackItem.targetCardIds?.length || additionalCostSpellTargetSpec(stackItem.card)) stackItem = { ...stackItem,
     spellTargetEnteredAt: target?.enteredAt ?? null };
+  // And so do the targets of a spell that prints several (groupedTargets.js).
+  if (Array.isArray(stackItem.targetGroups) && spellSlots(stackItem.card)) stackItem = { ...stackItem, targetGroups: stampGroupedTargets(state, stackItem.targetGroups) };
   // EDHREC — a fight spell's two announced targets each follow the object they
   // named; engine/fight.js re-checks identity per spec at resolution.
   if (sequencedSpellTargetSpecs(stackItem.card) && stackItem.targetCardIds?.length) stackItem = { ...stackItem,

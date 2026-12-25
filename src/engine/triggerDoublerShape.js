@@ -1,3 +1,5 @@
+import { rememberRules } from './rememberedReads';
+
 // Complete clauses only: these effects add trigger instances, not copies of
 // abilities already on the stack. Their controller and source scopes differ.
 export const scopedTriggerDoublerOf = text => {
@@ -24,5 +26,5 @@ export const scopedTriggerDoublerOf = text => {
   return null;
 };
 
-export const scopedTriggerDoublers = card => String(card?.rulesText || '').split('\n').map(scopedTriggerDoublerOf).filter(Boolean);
+export const scopedTriggerDoublers = rememberRules(text => text.split('\n').map(scopedTriggerDoublerOf).filter(Boolean));
 export const hasScopedTriggerDoubler = card => scopedTriggerDoublers(card).length > 0;

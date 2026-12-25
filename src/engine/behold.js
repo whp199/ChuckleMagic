@@ -107,7 +107,7 @@ export const matchesBeholdQuality = (card, quality, { statics = null, onBattlefi
   if (quality.requireCreature && !isCreature) return false;
   if (new RegExp(`\\b${escapeRe(subtype)}\\b`, 'i').test(typeLine)) return true;
   if (!rec?.typeLineOverride && card.chosenType &&
-      /is the chosen type in addition to its other types/i.test(String(card.rulesText || '')) &&
+      /(?<!\byou control )\bis the chosen type in addition to its other types/i.test(String(card.rulesText || '')) &&
       new RegExp(`^${escapeRe(subtype)}$`, 'i').test(String(card.chosenType))) return true;
   if (!rec?.typeLineOverride) {
     const added = [
@@ -128,7 +128,8 @@ export const matchesBeholdQuality = (card, quality, { statics = null, onBattlefi
  */
 export const beholdCandidates = (state, controller, quality, { excludeCardId = null, statics = null, exile = false } = {}) => {
   const seat = asSeat(controller, 'ai');
-  const battlefield = (state?.[zoneKey(seat, 'Battlefield')] || [])
+  // "Reveal a Dinosaur card from your hand" (Thunderherd Migration) is the half of it that looks at the hand only.
+  const battlefield = quality?.fromHand ? [] : (state?.[zoneKey(seat, 'Battlefield')] || [])
     .filter(c => !c.phasedOut && c.instanceId !== excludeCardId && matchesBeholdQuality(c, quality, { statics, onBattlefield: true }));
   const hand = (state?.[zoneKey(seat, 'Hand')] || [])
     .filter(c => c.instanceId !== excludeCardId && matchesBeholdQuality(c, quality, { statics, onBattlefield: false }));

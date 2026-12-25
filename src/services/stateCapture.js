@@ -31,10 +31,6 @@ const limitsOf = overrides => {
 
 // Match JSON's undefined handling without invoking getters or toJSON methods.
 // Shared objects are copied at every occurrence; only ancestor cycles are invalid.
-// effects.js memoizes one reconstructible callback on cards: __removalSpec.legal.
-// Its targeting and resolution readers both call matchEffect first, rebuilding
-// that predicate from rulesText. Keep the cache's JSON metadata, but omit only
-// this callback, exactly as JSON does. Other functions remain capture errors.
 const cloneJson = (value,limits) => {
   const ancestors = new Set();
   let nodes=0, bytes=0;
@@ -42,7 +38,7 @@ const cloneJson = (value,limits) => {
     bytes+=amount;
     assert(bytes<=limits.maxBytes,'SIZE_LIMIT',path,`capture exceeds ${limits.maxBytes} UTF-8 bytes`);
   };
-  const walk = (v,path,depth,arraySlot=false,cacheKind=null) => {
+  const walk = (v,path,depth,arraySlot=false) => {
     assert(++nodes<=limits.maxNodes,'NODE_LIMIT',path,`capture exceeds ${limits.maxNodes} data nodes`);
     assert(depth<=limits.maxDepth,'DEPTH_LIMIT',path,`capture exceeds nesting depth ${limits.maxDepth}`);
     if(v===undefined){if(arraySlot)account(4,path);return arraySlot?null:undefined;}
@@ -58,9 +54,6 @@ const cloneJson = (value,limits) => {
     const isArray=Array.isArray(v), prototype=Object.getPrototypeOf(v);
     assert(isArray||prototype===Object.prototype||prototype===null,'NON_JSON_OBJECT',path,'only plain objects and arrays can be captured');
     const descriptors=Object.getOwnPropertyDescriptors(v);
-    const cardData=['instanceId','name','rulesText'].every(key=>typeof descriptors[key]?.value==='string');
-    const removalCache=cacheKind==='removalSpec'&&['destroy','exile'].includes(descriptors.verb?.value)&&
-      typeof descriptors.hint?.value==='string'&&descriptors.hint.value.startsWith(`${descriptors.verb.value} target `);
     assert(Object.getOwnPropertySymbols(v).length===0,'SYMBOL_KEY',path,'symbol properties cannot be captured');
     ancestors.add(v);account(2,path);
     let out;
@@ -81,11 +74,9 @@ const cloneJson = (value,limits) => {
         assert(!FORBIDDEN_KEYS.has(key),'UNSAFE_KEY',`${path}.${key}`,'reserved object key is not accepted');
         assert(own(descriptor,'value'),'ACCESSOR',`${path}.${key}`,'accessors cannot be captured');
         if(descriptor.value===undefined)continue;
-        if(removalCache&&key==='legal'&&typeof descriptor.value==='function')continue;
         if(!first)account(1,path);first=false;
         account(utf8Bytes(JSON.stringify(key))+1,path);
-        out[key]=walk(descriptor.value,`${path}.${key}`,depth+1,false,
-          cardData&&key==='__removalSpec'?'removalSpec':null);
+        out[key]=walk(descriptor.value,`${path}.${key}`,depth+1);
       }
     }
     ancestors.delete(v);return out;

@@ -70,7 +70,7 @@ import {blockChooserFor} from '../engine/blockingControl';
 import {blockWindowOf} from './tableSeats';
 import {suspendedCard} from '../engine/suspend';
 import {madnessCard} from '../engine/madness';
-import {compileAbilities,compiledSpellEffects,toMutations,soleTemptingOfferEffects,soleTapXPump,soleGraveyardGate,soleEachImpulse,soleImprintFromHand,soleImprintCopyCast,isTransformRider,LIVE_COUNT_KINDS} from '../engine/abilities';
+import {compileAbilities,compiledSpellEffects,toMutations,soleTemptingOfferEffects,soleTapXPump,soleGraveyardGate,soleEachImpulse,soleImprintFromHand,soleImprintCopyCast,isEdictRider,LIVE_COUNT_KINDS} from '../engine/abilities';
 import {imprintCandidates} from '../engine/imprintHand';
 import {matchTriggeredAbilities} from '../engine/abilityTriggers';
 import {tapAttackCandidates} from '../engine/tapAttackResolution';
@@ -78,9 +78,11 @@ import {targetRedirectionShape} from '../engine/targetRedirectionSpec';
 import {copyTargetSlots} from '../engine/copyTargets';
 import { openRequestsOf, PENDING_REQUEST_SLOTS } from '../engine/requests';
 import { liveSeats, seatIsHuman, isSeatId } from '../engine/seats';
+import { commanderEntry } from '../engine/commandZone';
 import {graveyardCollectorAbility} from '../engine/graveyardCollectorShape';
 import {archiveKey} from '../engine/sacrificeArchiveShape';
 import {archivedCards} from '../engine/sacrificeArchive';
+import { departureReturnShape } from '../engine/departureReturnShape';
 import { announcedItemSpec, fixedAbilityTargets } from '../engine/zoneTargets';
 import { perOpponentGraveyardTargets } from '../engine/perOpponentGraveyard';
 import { chosenSourceCandidates } from '../engine/chosenSourceShield';
@@ -151,9 +153,9 @@ const knownRequest = (state, key, request) => {
       request.options.every(o=>text(o.label)&&(o.disabled===undefined||typeof o.disabled==='boolean'));
   }
   if(key==='pendingKeepSacrifice'){
-    // EDHREC cluster 136 — Kefka's transform after the sacrifice: TRANSFORM
-    // riders only, at most four, on the two-seat payload and on a walk's shape.
-    const validAfter=after=>after===undefined||(Array.isArray(after)&&after.length<=4&&after.every(isTransformRider));
+    // EDHREC cluster 136 — what follows the sacrifice (Kefka's transform, a draw,
+    // a token, mana): at most four such riders, on the two-seat payload and on a walk's shape.
+    const validAfter=after=>after===undefined||(Array.isArray(after)&&after.length<=4&&after.every(isEdictRider));
     const validShape=shape=>record(shape)&&['creature','permanent','artifact','enchantment','land'].includes(shape.filter||'creature')&&
       (count(shape.sacrifice)!==count(shape.keep))&&(shape.nontoken===undefined||typeof shape.nontoken==='boolean')&&validAfter(shape.after);
     if(!human('player')||!text(request.sourceCardName)||!validShape(request)||!validAfter(request.payload?.after)||
@@ -415,12 +417,12 @@ const knownRequest = (state, key, request) => {
         (deferred.context===undefined||record(deferred.context))&&!request.deferredEntry&&!request.deferredBatch&&
         (request.continuations===undefined||Array.isArray(request.continuations)&&request.continuations.every(mutationStep));
     }
-    if(request.deferredMutation?.mutation?.keywordReturn==='undying'){
+    if(['undying','persist'].includes(request.deferredMutation?.mutation?.keywordReturn)){
       const deferred=request.deferredMutation,mutation=deferred.mutation,origin=deferred.origin;
       return request.kind==='cardName'&&nameFlagOk(request)&&human(request.controller)&&text(request.cardId)&&
         text(request.cardName)&&strings(request.options)&&request.options.length>0&&request.chosen===null&&
         atTable(deferred.controller)&&mutation.type==='MOVE_CARD'&&mutation.to==='battlefield'&&mutation.controller===request.controller&&
-        mutation.entryCounters?.['+1/+1']===1&&Object.keys(mutation.entryCounters).length===1&&
+        mutation.entryCounters?.[mutation.keywordReturn==='persist'?'-1/-1':'+1/+1']===1&&Object.keys(mutation.entryCounters).length===1&&
         text(deferred.answerKey)&&mutation.cardId===deferred.answerKey&&record(origin)&&origin.cardId===mutation.cardId&&
         origin.zoneKey===request.controller+'Graveyard'&&text(origin.graveyardObjectId)&&
         (deferred.context===undefined||record(deferred.context))&&!request.deferredEntry&&!request.deferredBatch&&
@@ -568,6 +570,19 @@ const knownRequest = (state, key, request) => {
   }
 
   if (key === 'pendingResolutionChoice') {
+    // CR 903.9b — a person's commander on its way to a hand or a library (engine/commanderHome.js):
+    // what is waiting for the answer is on the stack, or is an answer to another question.
+    if (request.resumeKey === 'commanderHome') {
+      const data = request.payload, chances = v => v === undefined || Array.isArray(v) && v.every(n => typeof n === 'number' && n >= 0 && n < 1);
+      const going = v => record(v) && text(v.cardId) && ['hand', 'library'].includes(v.to) && chances(v.drawn);
+      if (request.type !== 'resolutionChoice' || request.kind !== 'options' || !human(request.who) || request.audience !== request.who || !atTable(request.controller) ||
+        !strings(request.labels) || request.labels.length !== 2 || !going(data) || !commanderEntry(state[zoneKey(request.who, 'CommandZone')], data.cardId) ||
+        !Array.isArray(data.known) || !data.known.every(k => going(k) && ['commandZone', k.to].includes(k.goes))) return false;
+      if (data.asked === undefined) return stackItem(data.itemId)?.controller === request.controller;
+      const { slotKey, request: waiting } = record(data.asked) ? data.asked : {};
+      return record(waiting) && waiting.resumeKey !== 'commanderHome' && PENDING_REQUEST_SLOTS.some(s => s.key === slotKey && !s.list) &&
+        knownRequest({ ...state, [slotKey]: waiting }, slotKey, waiting);
+    }
     if (request.resumeKey === 'sharedSacrifice') return validSharedSacrificeRequest(state, request);
     if (request.resumeKey === 'drawAndReturn') return validDrawReturnRequest(state, request);
     if (request.resumeKey === 'drawThenPut') return validDrawPutRequest(state, request);
@@ -827,7 +842,7 @@ const knownRequest = (state, key, request) => {
         data.controller === request.controller && distinct(data.candidateIds) && choiceCards(request) &&
         Array.isArray(data.types) && data.types.length >= 1 &&
         data.types.every(t => ['permanent', 'creature', 'artifact', 'enchantment', 'land', 'planeswalker', 'battle'].includes(t)) &&
-        (data.mode === undefined || data.mode === 'another') &&
+        (data.mode === undefined || ['another', 'any'].includes(data.mode)) &&
         request.cards.length === data.candidateIds.length &&
         request.cards.every(c => data.candidateIds.includes(c.instanceId) && yard.some(live => live.instanceId === c.instanceId && live.name === c.name)) &&
         Array.isArray(data.previousStack) && Array.isArray(data.continuations) && data.continuations.every(mutationStep);
@@ -1085,6 +1100,13 @@ const knownRequest = (state, key, request) => {
         (item.card.isTrigger===true||item.card.isAbility===true)&&!!graveyardReturnShape(item.card.ability)?.optional&&
         text(item.targetCardId)&&text(item.targetGraveyardObjectId)&&item.targetCardId===current.targetCardId&&
         item.targetGraveyardObjectId===current.targetGraveyardObjectId;
+    }
+    if(request.resumeKey==='departureReturn'){
+      const item=stackItem(data?.itemId);
+      return request.kind==='options'&&human(request.who)&&request.who===request.controller&&request.audience===request.controller&&
+        item?.controller===request.controller&&item.card?.isTrigger===true&&!!departureReturnShape(item.card.ability)?.optional&&
+        distinct(request.labels)&&request.labels.length===2&&request.min===1&&request.max===1&&
+        request.remainingSeats?.length===0&&request.answers?.length===0;
     }
     if(request.resumeKey==='millDamageChoice'){
       const item=stackItem(data?.itemId);

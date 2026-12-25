@@ -58,9 +58,9 @@ import { normalizeCounters } from './rules';
  * The identity a card stacks under, or null if it must stand alone.
  *
  * `battlefield` is the whole side, needed only to see attachments pointing AT
- * this card.
+ * this card; `hosts`, when given, is what they point at.
  */
-export const stackKey = (card, battlefield = []) => {
+export const stackKey = (card, battlefield = [], hosts = null) => {
   if (!card) return null;
 
   // ANY permanent, not just tokens — and the denylist below is what makes that
@@ -75,7 +75,7 @@ export const stackKey = (card, battlefield = []) => {
 
   // A host is never collapsed: the attachment is a visible difference that
   // lives on the OTHER card, so no field on this one would reveal it.
-  if ((battlefield || []).some(c => c.attachedTo === card.instanceId)) return null;
+  if (hosts ? hosts.has(card.instanceId) : (battlefield || []).some(c => c.attachedTo === card.instanceId)) return null;
   // EDHREC cluster 209 — a face-down permanent stands alone: whether two of
   // them would stack is itself a fact about their hidden fronts.
   if (card.faceDown && card.faceDownFront) return null;
@@ -103,9 +103,9 @@ export const stackKey = (card, battlefield = []) => {
  */
 export const stackPermanents = (cards, battlefield = []) => {
   const out = [];
-  const byKey = new Map();
+  const byKey = new Map(), hosts = new Set((battlefield || []).map(c => c.attachedTo));
   for (const card of cards || []) {
-    const key = stackKey(card, battlefield);
+    const key = stackKey(card, battlefield, hosts);
     if (key === null) {
       out.push({ rep: card, members: [card], count: 1, key: null });
       continue;

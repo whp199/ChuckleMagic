@@ -14,6 +14,7 @@ import { protectiveChangeTarget } from '../engine/changeTarget';
 import { spellCantBeCountered } from '../engine/uncounterable';
 import { opponentImpulseChoice, playableExiledLands, ghostHandEntries } from '../engine/abilities';
 import { zoneTargetCandidates, graveyardTargetSpec, graveyardExileRiderShape } from '../engine/zoneTargets';
+import { spellAimCandidates, spellAimProblem } from '../engine/spellAim';
 import { solePutFromHandShape, resolveXAmount, LIVE_COUNT_KINDS, toMutations, CASUALTY_X_KINDS, xBoundToGraveyardTarget, soleBecomeCopyFromGraveyard } from '../engine/abilities';
 import { wipeTakes, isPermanentCard } from '../engine/mutations';
 import { casualtyMatches } from '../engine/lastKnown';
@@ -29,7 +30,7 @@ import { resolutionCastCandidates, resolutionCastCost } from '../engine/resoluti
 // Zero network, deterministic enough for E2E tests, legal by construction
 // (its output passes the same validator as LLM output).
 
-import { parseManaCost, solveManaPayment, addCosts, getManaProduction, getCommanderCost, canDeclareAttacker, getStats, totalManaCost, normalizeCounters, manaRestrictionAllows, getKickerCost } from './rules';
+import { parseManaCost, solveManaPayment, addCosts, getManaProduction, getCommanderCost, canDeclareAttacker, getStats, totalManaCost, normalizeCounters, manaRestrictionAllows, getKickerCost, formatManaCost } from './rules';
 import {counterManaShape,bindCounterManaCosts} from '../engine/counterMana';
 import {allocatedManaShape} from '../engine/allocatedMana';
 import {requestAllocatedMana,automaticManaAllocation,manaAllocationYield} from '../engine/manaAllocation';
@@ -44,10 +45,11 @@ import { fixedTargetLegal, fixedTargetCandidates, onePerController } from '../en
 import { fixedSpellTargetSpec, handActivatableAbilities, triggerTargetSpec, spellTargetPlayersEach } from '../engine/abilities';
 import { permissionCastCost } from '../engine/castPermissionCost';
 import { rollTableWorth, rollTableSpell } from '../engine/rollTable';
-import {groupedSpellTargets, chooseGroupedTargets} from '../engine/groupedTargets';
+import {groupedTargetSpecs, chooseGroupedTargets} from '../engine/groupedTargets';
+import { spellSlots } from '../engine/spellSlots';
 import { bestowCard } from '../engine/bestow';
 import { bestowCostOf, castExileSelection } from '../engine/abilities';
-import { castableFromExile, castCostUnderPermission, dashCostOf, blitzCostOf, warpCostOf, pitchOf, pitchAvailable } from '../engine/abilities';
+import { castableFromExile, castCostUnderPermission, dashCostOf, blitzCostOf, warpCostOf, pitchOf, pitchManaText, pitchAvailable } from '../engine/abilities';
 import { faceDownCastOf, faceDownObject, isFaceDownObject, FACE_DOWN_CAST_COST } from '../engine/faceDown';
 import { turnFaceUpError, payableFaceUpOptions } from '../engine/faceDownAction';
 import { unlockOptions } from '../engine/roomAction';
@@ -56,6 +58,8 @@ import { canCastFree } from '../engine/abilities';
 import { hasUnpayableManaCost } from '../engine/spliceShape';
 import { chooseAiSplices } from '../engine/splice';
 import { foretellActionError, foretellPayment } from '../engine/foretell';
+import { refusedPlay, isRefusedPlay, playKey, cardKey } from './playRefusal';
+import { makeDecision, countTry, mayLookFurther } from './decisionLimit';
 import { plotActionError, plotPayment } from '../engine/plot';
 import { buybackCostOf } from '../engine/buyback';
 import { chargeCountersOf, stationThresholds } from '../engine/station';
@@ -70,7 +74,7 @@ import { craftGivenUp } from '../engine/craft';
 import { canActivateLoyalty, planeswalkersOn, loyaltyOf } from '../engine/planeswalkers';
 import { attackableBattles, isSiege, defenseOf, castsTransformed, transformedCastOf } from '../engine/battles';
 import { survivorWipeForecast } from '../engine/survivorWipe';
-import { effectiveCost, computeStatics, castRestrictionsFor } from '../engine/statics';
+import { effectiveCost, computeStatics, castRestrictionsFor, attackTaxFor } from '../engine/statics';
 import { effectiveStats, staticClauses } from '../engine/statics';
 import { escalateManaCost, escalateDiscardCost, spreeModalOf, entwineManaCost, modeAdapterShape, modalBudgetLegal, sequencedModeMutations } from '../engine/abilities';
 import { additionalCastCostOptions, additionalCastCosts, additionalCastManaCost, validateAdditionalCastPayment, escalateTapCost, castTapSelection, castBeholdSelection } from '../engine/abilities';
@@ -79,7 +83,7 @@ import { playerCountersOf, energyXAtom } from '../engine/playerCounters';
 import { isLifeLocked } from '../engine/playerProtection';
 import { normalizeStep, COMBAT_STEPS } from '../engine/phases';
 import { respondableOptions, seatCanPay } from '../engine/priority';
-import { shouldHoldUp } from '../engine/manaHold';
+import { shouldHoldUp, sourcesToSpare } from '../engine/manaHold';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { canTarget } from '../engine/targeting';
 import { compiledSpellTargetSpec, compiledSpellEffects, survivorWipeShape, kickRead, castTapCandidates } from '../engine/abilities';
@@ -90,7 +94,8 @@ import { kickerCostTexts, kickedWithFor } from '../engine/kicker';
 // 0.9.2 fix pass — and `aiSingleTargetFor` for every OTHER targeted ability,
 // so this rung never proposes an activation with a spec and no target.
 import { aiPolicyTargetsFor, aiSingleTargetFor, playersEachPicks, aiFightPair } from '../engine/sequencedTargets';
-import { protectionAim } from '../engine/shieldAim';
+import { graveyardXShape, graveyardXPicks } from '../engine/graveyardXReturn';
+import { protectionAim, doomOf } from '../engine/shieldAim';
 // EDHREC — the fight spell and the target-power sweep policies (engine/fight.js).
 import { aiFightSpellTargets, aiPowerSweepTarget } from '../engine/fight';
 // EDHREC cluster 550 — a discount for what the spell targets (Price of Fame).
@@ -320,6 +325,7 @@ import { attackersAimedAt, attackOptionsFor, defenderOf, cantAttackAlone } from 
 import { timeTravelCandidates } from '../engine/timeTravel';
 // EDHREC cluster 114 — each castable half of a split card is its own candidate.
 import { castableFaces, faceForCast } from '../engine/castFaces';
+import { castsDisturbed, disturbFaceOf } from '../engine/disturb';
 // EDHREC cluster 557 — an optional waterbend's paying branch.
 import { castWaterbendPaid } from '../engine/bargain';
 
@@ -385,6 +391,8 @@ export const survivorWipeWorth = (state, atom, seat = 'ai') => {
   return { mine, theirs };
 };
 const giftChoiceOf = (card) => ({ ...(card?.castFaceDown ? { faceDown: true } : {}), ...(card?.giftPromised !== undefined ? { giftPromised: card.giftPromised } : {}), ...(card?.dashed ? { dashed: true } : {}), ...(card?.blitzed ? { blitzed: true } : {}), ...(card?.warped ? { warped: true } : {}), ...(card?.pitched ? { pitched: true } : {}), ...(card?.prototyped === true ? { prototyped: true } : {}), ...(card?.emerged ? { emerged: true } : {}), ...(card?.offered ? { offered: true } : {}), ...(card?.prowled ? { prowled: true } : {}), ...(card?.freerun ? { freerunning: true } : {}), ...(card?.surged ? { surged: true } : {}), ...(card?.spectacled ? { spectacled: true } : {}), ...(card?.awakened ? { awakened: true } : {}), ...(card?.mutating ? { mutated: true } : {}), ...(card?.castConverted === true ? { castConverted: true } : {}), ...(card?.cleaved === true ? { cleaved: true } : {}), ...(card?.teamworked ? { teamwork: true } : {}), ...(card?.webSlung ? { webSlinging: true } : {}) });
+/** The cast a candidate stands for, as far as its name goes (`playKey`). */
+const castOf = (card) => ({ type: 'CAST_SPELL', cardId: card.instanceId, ...giftChoiceOf(card), ...(card.graveyardMode ? { graveyardMode: card.graveyardMode } : {}), ...(card.castFace != null ? { castFace: card.castFace } : {}) });
 export const aiGiftPromise = (state, card) => {
   const recipients = giftRecipients(state, 'ai');
   if (!recipients.length) return false;
@@ -587,6 +595,105 @@ const fixedXPicks = (state, card, spec, x) => {
 
 const RESPONSE_SPENDABLE = /counter target|destroy target|exile target/;
 
+// Whom damage at any target is dealt to, where the words of the spell alone say
+// so: the opponent such damage goes to, else what an opponent controls.
+const burnTarget = (state, candidates) => {
+  const faces = candidates.filter(c => c.isPlayerTarget && c.instanceId !== 'ai').map(c => c.instanceId);
+  const seat = faces.length ? chooseOpponent(state, 'ai', { purpose: 'damage', candidates: faces }) : null;
+  return candidates.find(c => c.instanceId === seat) || candidates.find(c => c.owner !== 'ai');
+};
+
+// A spell that exiles a permanent of the seat's own and gives it back (Ephemerate,
+// Blur, Teferi's Time Twist). It saves a creature from what is about to happen to
+// it, and it lets one enter again. A token does not come back (CR 111.7), and a
+// commander is not risked.
+const ownBlink = card => {
+  const spec = compiledSpellTargetSpec(card);
+  return !!spec?.ownSideOnly && (!spec.zone || spec.zone === 'battlefield') && compiledSpellEffects(card).some(a => (a.effects || []).some(e => e.kind === 'blinkTarget'));
+};
+const blinkCandidates = (state, card) => zoneTargetCandidates(state, { ...compiledSpellTargetSpec(card), zone: 'battlefield', sourceCard: card }, 'ai')
+  .filter(c => c.owner === 'ai' && !c.isToken && !c.isCommander && !c.faceDown);
+const ENTERS_ITSELF = /^when(?:ever)? this (?:creature|artifact|enchantment|permanent|vehicle) enters\b/i;
+/** What a permanent of the seat's gives it by entering once more. */
+const entryValue = (state, card) => Math.max(0, ...compileAbilities(card)
+  .filter(a => a.kind === 'triggered' && a.confidence === 'parsed' && ENTERS_ITSELF.test(a.trigger || '') && !a.interveningIf && aiSingleTargetFor(state, 'ai', a, card) !== null)
+  .map(a => abilityValue(a, state, card)));
+/** The permanent worth letting enter again, the seat's own combat being over. */
+const blinkForValue = (state, card) => (state.activePlayer === 'ai' && normalizeStep(state.currentPhase) === 'main2' || state.pendingResolutionCast) && ownBlink(card)
+  ? blinkCandidates(state, card).map(c => ({ c, worth: entryValue(state, c) })).filter(x => x.worth >= 4).sort((a, b) => b.worth - a.worth || (b.c.cmc || 0) - (a.c.cmc || 0))[0]?.c || null : null;
+const TAKEN_AWAY = new Set(['exileTarget', 'bounce', 'tuckTarget', 'gainControl', 'destroyOrExileType', 'destroyAndLoseStats']);
+/** The creature about to be lost, to combat or to what an opponent aimed at it. */
+const blinkToSave = (state, card) => {
+  const statics = computeStatics(state);
+  const aimedAt = c => (state.stack || []).some(i => i.controller !== 'ai' && !i.countered && [i.targetCardId, ...(i.targetCardIds || [])].includes(c.instanceId) &&
+    (i.card?.ability ? i.card.ability.effects || [] : compiledSpellEffects(i.card).flatMap(a => a.effects || [])).some(e => TAKEN_AWAY.has(e.kind)));
+  const saved = c => (state.stack || []).some(i => i.controller === 'ai' && !i.countered && i.targetCardId === c.instanceId);
+  return blinkCandidates(state, card).filter(c => (doomOf(state, 'ai', c, statics) || aimedAt(c)) && !saved(c)).sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0] || null;
+};
+/**
+ * Is a copy of this spell on the stack worth a card to the seat? One that does
+ * something for its controller, or one that takes a permanent and finds an
+ * opponent's to take (engine/resolution.js `aiCopyNewTarget`). Not a counterspell,
+ * a sweep, or one that gives every player the same.
+ */
+const NOT_COPIED = new Set(['counterSpell', 'counterUnlessPay', 'wipe', 'changeTarget', 'copySpell', 'targetedStackCopy', 'unparsed']);
+const worthCopying = (state, item) => {
+  const { card } = item;
+  if (/\bcreature\b/i.test(card.typeLine || '')) return item.controller === 'ai' && spellManaValue(card) >= 3;
+  const effects = compiledSpellEffects(card).flatMap(a => a.effects || []);
+  if (!effects.length || soleModalClause(card) || effects.some(e => NOT_COPIED.has(e.kind) || e.who === 'each') || spellManaValue(card) < 2) return false;
+  if (!item.targetCardId && !(item.targetCardIds || []).length) return abilityValue({ kind: 'spell', costs: [], effects }, state, card) > 0;
+  const spec = compiledSpellTargetSpec(card);
+  return !!spec && (!spec.zone || spec.zone === 'battlefield') && aimedPolarity(effects) === POLARITY.HARM &&
+    zoneTargetCandidates(state, { ...spec, zone: 'battlefield', sourceCard: card }, 'ai').some(c => c.owner !== 'ai');
+};
+/**
+ * Does the seat keep what it can't do without when it pays an alternative cost (CR 118.9)? Never its commander, and never more lands
+ * than stay with it, sacrificed or returned: Thwart took its last three. A Borderpost makes the mana of the one land it returns.
+ */
+const pitchSpares = (state, card) => {
+  const { sacrificeIds, returnIds = [], lifeCost = 0 } = validateAdditionalCastPayment({ ...card, pitched: true }, state, 'ai', {});
+  if (lifeCost > 0 && lifeCost >= (Number(state.aiLife) || 0)) return false;   // Snuff Out with its last life
+  const ids = [...sacrificeIds, ...returnIds], field = state.aiBattlefield || [], paid = field.filter(c => ids.includes(c.instanceId));
+  const lands = cards => cards.filter(c => /\bland\b/i.test(c.typeLine || '')).length, given = lands(paid);
+  return !paid.some(c => c.isCommander) && (lands(field) >= 2 * given || (given === 1 && /\bartifact\b/i.test(card.typeLine || '')));
+};
+/** Is an alternative cost worth it on the seat's own turn? It keeps four lands and ten life, and gives up less than the spell is worth. */
+const pitchWorthIt = (state, card) => {
+  if (!pitchSpares(state, card)) return false;
+  const { costs, sacrificeIds, discardIds, pitchIds, lifeCost } = validateAdditionalCastPayment({ ...card, pitched: true }, state, 'ai', {});
+  const isLand = c => /\bland\b/i.test(c.typeLine || ''), lands = (state.aiBattlefield || []).filter(isLand).length, value = spellManaValue({ ...card, xValue: 0 });
+  const given = costs.some(atom => atom.returnToHand) ? [] : (state.aiBattlefield || []).filter(c => sacrificeIds.includes(c.instanceId));
+  if ((given.some(isLand) && lands - given.filter(isLand).length < 4) || (lifeCost && (Number(state.aiLife) || 0) - lifeCost < 10)) return false;
+  const gift = costs.reduce((n, atom) => n + (atom.kind === 'othersGainLife' ? atom.amount * opponentsOf(state, 'ai').length : atom.kind === 'seatGainsLife' ? atom.amount : 0), 0);
+  return gift <= 3 * value && given.reduce((n, c) => n + (isLand(c) ? 2 : c.isToken ? 1 : spellManaValue({ ...c, xValue: 0 })), 1.5 * (discardIds.length + pitchIds.length)) < Math.max(1, value);
+};
+/** A spell aimed at a spell that is no counterspell: it returns or exiles an opponent's, or copies one worth copying. */
+const stackAnswer = (state, option, top) => {
+  const { card } = option;
+  if (compiledSpellTargetSpec(card)?.zone !== 'stack' || soleModalClause(card) || /counter target/i.test(card.rulesText || '')) return null;
+  const effects = compiledSpellEffects(card).flatMap(a => a.effects || []);
+  const copies = effects.some(e => ['copySpell', 'targetedStackCopy'].includes(e.kind));
+  const takes = effects.some(e => e.kind === 'bounce') || /\bexile target spell\b/i.test(card.rulesText || '');
+  if (!(copies ? worthCopying(state, top) : takes && top.controller !== 'ai' && spellManaValue({ ...top.card, xValue: top.card.xValue || 0 }) >= 3)) return null;
+  if (!spellAimCandidates(state, card, 'ai')?.some(c => c.instanceId === top.instanceId)) return null;
+  const choices = option.pitched ? { pitched: true } : responseCastChoices(state, card);
+  return choices && { thoughtProcess: `${copies ? 'Copying' : 'Answering'} "${top.card.name}" with ${card.name}.`, dialogue: '',
+    actions: [{ type: 'CAST_SPELL', cardId: card.instanceId, ...faceOf(card), targetCardId: top.instanceId, ...choices }] };
+};
+// The X a spell is cast for at this target: where the text holds the target to
+// X, the least that allows it, else all the seat can pay (CR 601.2b, 601.2c).
+const xForTarget = (state, card, targetId) => {
+  const cost = effectiveCost(card, parseManaCost(card.castPermission?.free ? '' : card.manaCost), state, 'ai');
+  if (!(cost.x > 0)) return 0;
+  const most = largestAffordableX(x => solveManaPayment(cost, state.aiManaPool, state.aiBattlefield || [], x, { battlefield: state.aiBattlefield || [], staticsMap: computeStatics(state),
+    commanderIdentity: commanderIdentity(state.aiCommandZone), spell: card, payer: 'ai' }).ok);
+  const allows = x => !spellAimProblem(state, { ...card, xValue: x, xChosen: true }, 'ai', targetId);
+  if (!/\bX\b/.test(compiledSpellTargetSpec(card)?.hint || '')) return allows(most) ? most : null;
+  for (let x = 0; x <= most; x++) if (allows(x)) return x;
+  return null;
+};
+
 // EDHREC cluster 516 — a spell whose kicked form takes a player's whole
 // board of creatures instead of one (Galadriel's Dismissal), and its aim:
 // kicked, the opponent who controls the most creatures; unkicked, the
@@ -634,7 +741,10 @@ const heldForResponse = (card) => {
   if (soleModalClause(card)?.modes.some(opponentImpulseChoice)) return false;
   // EDHREC cluster 521 — Commit's spell-or-permanent target answers a spell too.
   const fixed = fixedSpellTargetSpec(card);
-  return fixed?.zone === 'stack' || !!fixed?.spells || RESPONSE_SPENDABLE.test((card?.rulesText || '').toLowerCase());
+  if (fixed?.zone === 'stack' || fixed?.spells) return true;
+  const rules = (card?.rulesText || '').toLowerCase();
+  // "Exile target card from a graveyard" and "target opponent's graveyard" answer no spell and no attacker.
+  return RESPONSE_SPENDABLE.test(rules) && (/counter target/.test(rules) || !['graveyard', 'players'].includes(compiledSpellTargetSpec(card)?.zone));
 };
 
 // Effects the practice opponent understands well enough to want. Equip is
@@ -711,6 +821,37 @@ const isShrink = e => e.kind === 'massPump' && ((e.powerSign ?? 1) < 0 || (e.tou
 
 const betterLikenesses = (state, ability, source) => zoneTargetCandidates(state, graveyardTargetSpec(ability), 'ai')
   .filter(c => (Number(c.cmc) || 0) > (Number(source?.cmc) || 0));
+/**
+ * A permanent given up, or only tapped, for a land from the library (Polluted
+ * Delta, Evolving Wilds, Wayfarer's Bauble, Expedition Map): worth it in the
+ * seat's own main phase, while the library has such a land and the life it
+ * costs leaves more than five. A creature is worth more than the land.
+ */
+const SEARCH_COSTS = new Set(['tap', 'mana', 'life', 'removeCounter', 'sacrifice']);
+const LIFE_TO_KEEP = 5;
+const findsOnlyLands = filter => (filter?.anyOf?.length ? filter.anyOf : [filter]).every(one => one?.types?.length && one.types.every(type => type === 'land'));
+const landSearchWorth = (ability, state, source) => {
+  const search = ability.effects?.[0], costs = ability.costs || [];
+  if (ability.kind !== 'activated' || search?.kind !== 'search' || !findsOnlyLands(search.filter) || !['battlefield', 'hand'].includes(search.destination)) return 0;
+  if (!costs.every(c => SEARCH_COSTS.has(c.kind) && (c.kind !== 'sacrifice' || c.self)) || /\bcreature\b/i.test(source?.typeLine || '')) return 0;
+  if (!state || state.activePlayer !== 'ai' || !['main1', 'main2'].includes(normalizeStep(state.currentPhase)) || (state.stack || []).length) return 0;
+  const life = costs.reduce((n, c) => n + (c.kind === 'life' ? Number(c.amount) || 0 : 0), 0);
+  if (life && (Number(state.aiLife) || 0) - life <= LIFE_TO_KEEP) return 0;
+  return (state.aiLibrary || []).some(c => matchesSearchFilter(c, search.filter)) ? search.destination === 'battlefield' ? 4 : 3 : 0;
+};
+/** One that costs the seat no mana, not even what its own land would have made this turn: used before anything is cast. */
+const freeLandSearch = (state, putAside) => {
+  const statics = computeStatics(state);
+  for (const card of state.aiBattlefield || []) {
+    if (card.tapped || card.phasedOut || !/\bsearch your library\b/i.test(card.rulesText || '')) continue;
+    const ability = activatableAbilities(card, statics).find(a => landSearchWorth(a, state, card) && !a.costs.some(c => c.kind === 'mana') &&
+      (!a.effects[0].tapped || !getManaProduction(card, { battlefield: state.aiBattlefield })) && validateCosts(a, card, state, 'ai').ok &&
+      !putAside({ type: 'ACTIVATE_ABILITY', cardId: card.instanceId, abilityId: a.id }) && !wastedAbility({ card, ability: a }));
+    if (ability) return { card, ability };
+  }
+  return null;
+};
+
 const abilityValue = (ability,state,source) => {
   // EDHREC cluster 529 — a d20 table rolled for what its rows give (engine/rollTable.js).
   { const rolled = state ? rollTableWorth(state, 'ai', source, ability) : null; if (rolled !== null) return rolled; }
@@ -1015,6 +1156,7 @@ const abilityValue = (ability,state,source) => {
   // EDHREC cluster 563 — time travel is worth activating only while the seat has
   // a suspended card in exile or a permanent with a time counter on it.
   if (kinds.includes('timeTravel')) return state && timeTravelCandidates(state, 'ai').length > 0 ? 4 : 0;
+  { const land = landSearchWorth(ability, state, source); if (land) return land; }
   if (!kinds.some(k => WANTED.has(k))) return 0;
   // Prefer cheap, repeatable value; deprioritise anything that costs cards.
   const cost = (ability.costs || []);
@@ -1037,7 +1179,7 @@ const wastedAbility = ({ card, ability }) => isPracticeTable() && isUnreadAbilit
  * first main phase. Nothing is channeled while the land could still be
  * played this turn and no other land is in hand.
  */
-const pickChannel = (gameState) => {
+const pickChannel = (gameState, putAside) => {
   const hand = gameState.aiHand || [];
   const landPlayable = (gameState.landsPlayedThisTurn || 0) < 1 && normalizeStep(gameState.currentPhase) === 'main1';
   const otherLands = hand.filter(c => /\bland\b/i.test(c.typeLine || '')).length;
@@ -1055,6 +1197,14 @@ const pickChannel = (gameState) => {
       if (ability.kind !== 'activated' || ability.keyword !== 'channel') return;
       if (landPlayable && otherLands <= 1) return;
       if (!validateCosts(ability, card, gameState, 'ai', { manaSolvable: true }).ok) return;
+      // Shigeki: as many cards as its mana pays for, two at the least.
+      if (graveyardXShape(ability)) {
+        const battlefield = gameState.aiBattlefield || [];
+        const x = Math.min(graveyardXPicks(gameState, ability, 'ai', Infinity).length, largestAffordableX(n => solveManaPayment(manaCostOf(ability, gameState, 'ai'), gameState.aiManaPool,
+          manaSourcesFor(battlefield, ability, card), n, { battlefield, staticsMap: computeStatics(gameState), commanderIdentity: commanderIdentity(gameState.aiCommandZone) }).ok));
+        if (x > 1) options.push({ card, ability, aim: { xValue: x, targetCardIds: graveyardXPicks(gameState, ability, 'ai', x) }, value: 3 });
+        return;
+      }
       const spec = triggerTargetSpec(ability);
       if (spec) {
         const aim = aiSingleTargetFor(gameState, 'ai', ability, card);
@@ -1066,7 +1216,7 @@ const pickChannel = (gameState) => {
       options.push({ card, ability, aim: {}, value: 2 });
     });
   });
-  return options.sort((a, b) => b.value - a.value).find(option => !wastedAbility(option)) || null;
+  return options.sort((a, b) => b.value - a.value).find(option => !putAside({ type: 'CYCLE_CARD', cardId: option.card.instanceId, abilityId: option.ability.id }) && !wastedAbility(option)) || null;
 };
 
 /**
@@ -1085,10 +1235,10 @@ const pingsBeforeCombat = (state, card, ability) => {
     attackOptionsFor(state, 'ai', card, statics).length > 0;
 };
 
-const pickAbility = (gameState, battlefield, availableSources) => {
+const pickAbility = (gameState, battlefield, availableSources, putAside) => {
   const options = [];
   const sources = [...battlefield.map(card => ({ card, abilities: activatableAbilities(card, computeStatics(gameState)) })),
-    ...(gameState.aiGraveyard || []).map(card => ({ card, abilities: graveyardActivatableAbilities(card) }))];
+    ...(gameState.aiGraveyard || []).map(card => ({ card, abilities: graveyardActivatableAbilities(card).filter(a => a.kind !== 'mana') }))];
   sources.forEach(({ card, abilities }) => {
     abilities.forEach(ability => {
       const value = abilityValue(ability,gameState,card);
@@ -1174,6 +1324,9 @@ const pickAbility = (gameState, battlefield, availableSources) => {
         xValue = Math.max(0, Number(pick.cmc) || 0);
         boundAim = { targetCardId: pick.instanceId };
       }
+      // For X = 0 an ability that does everything X times does nothing, and
+      // one that costs only {X} could then be activated without an end.
+      if (cost?.x && !xValue && ability.effects?.length && ability.effects.every(e => e.amount === 'X')) return;
       if (cost) {
         const payment = solveManaPayment(cost, gameState.aiManaPool,
           manaSourcesFor(availableSources, ability, card), xValue, {
@@ -1242,20 +1395,28 @@ const pickAbility = (gameState, battlefield, availableSources) => {
     });
   });
   options.sort((a, b) => b.value - a.value);
-  return options.find(option => !wastedAbility(option)) || null;
+  return options.find(option => !putAside({ type: 'ACTIVATE_ABILITY', cardId: option.card.instanceId, abilityId: option.ability.id }) && !wastedAbility(option)) || null;
 };
 
 /**
  * Produces the practice opponent's actions for the current phase.
  */
-const counterManaPreparation = (state,candidates) => {
+// `unpaid` names what mana was already tried for in this decision and not
+// used: every preparation that comes to nothing adds a name, so there is one
+// less to try and the trying ends. Stored mana is tried twice, the second time
+// with as many counters as the cost takes: lands spared that way may be what
+// the seat keeps its instant up with.
+const intentKey = ({card,ability,cost}) => `${card.instanceId}|${ability?.id??card.castFace??''}|${cost?formatManaCost(cost):''}`;
+const counterManaPreparation = (state,candidates,unpaid,putAside) => {
   const battlefield=state.aiBattlefield||[],staticsMap=computeStatics(state);
   const intents=[...candidates.filter(({card})=>/\bcreature\b/i.test(card.typeLine||'')),
     ...battlefield.flatMap(card=>activatableAbilities(card,staticsMap).filter(ability=>abilityValue(ability,state,card)>0&&validateCosts(ability,card,state,'ai').ok)
-      .map(ability=>({card,ability,cost:manaCostOf(ability, state, 'ai')})))];
+      .map(ability=>({card,ability,cost:manaCostOf(ability, state, 'ai')})))]
+    .map(intent=>({...intent,name:intentKey(intent)})).filter(({name})=>!unpaid.has(`${name}|most`));
   for(const source of battlefield)for(const ability of compileAbilities(source,staticsMap)){
     const shape=counterManaShape(ability),have=shape?normalizeCounters(source)[shape.counterType]||0:0;
     if(!shape||!have||source.activationLocked||!validateCosts(bindCounterManaCosts(ability,0),source,state,'ai').ok)continue;
+    if(putAside({type:'ACTIVATE_ABILITY',cardId:source.instanceId,abilityId:ability.id}))continue;
     for(const intent of intents){
       if(!intent.cost||intent.cost.x)continue;
       const ctx={battlefield,staticsMap,allowTokenSelfSac:true,commanderIdentity: commanderIdentity(state.aiCommandZone),
@@ -1267,8 +1428,8 @@ const counterManaPreparation = (state,candidates) => {
       if(fee&&!fee.ok)continue;
       const field=fee?applyManaTapPlan(battlefield,fee.tapPlan):battlefield,start0=fee?payManaPool(state.aiManaPool,fee):state.aiManaPool;
       const sources=fee?field:field.filter(c=>c.instanceId!==source.instanceId);
-      const colors=shape.palette||['W','U','B','R','G'];
-      for(let amount=1;amount<=Math.min(have,totalManaCost(intent.cost));amount++)for(let start=0;start<colors.length;start++){
+      const colors=shape.palette||['W','U','B','R','G'],most=Math.min(have,totalManaCost(intent.cost)),again=unpaid.has(intent.name);
+      for(let amount=again?most:1;amount<=most;amount++)for(let start=0;start<colors.length;start++){
         const order=[...colors.slice(start),...colors.slice(0,start)];
         const symbols=order.flatMap(c=>Array(Math.min(amount,intent.cost.pips[c]||0)).fill(c)).slice(0,amount);
         while(symbols.length<amount)symbols.push(order[0]);
@@ -1276,7 +1437,7 @@ const counterManaPreparation = (state,candidates) => {
         for(const c of colors)pool[c]=(pool[c]||0)+(mana[c]||0);
         pool.lots=[...(pool.lots||[]),{id:'counter-mana-policy:'+source.instanceId,mana,restriction:shape.restriction}];
         if(!solveManaPayment(intent.cost,pool,sources,0,ctx).ok)continue;
-        return {action:{type:'ACTIVATE_ABILITY',cardId:source.instanceId,abilityId:ability.id,xValue:amount,manaColors:symbols},
+        return {intent,name:again||amount===most?`${intent.name}|most`:intent.name,action:{type:'ACTIVATE_ABILITY',cardId:source.instanceId,abilityId:ability.id,xValue:amount,manaColors:symbols},
           state:{...state,aiManaPool:pool,aiBattlefield:field.map(c=>c.instanceId===source.instanceId?{...c,...(fee?{}:{tapped:true}),counters:{...normalizeCounters(c),[shape.counterType]:have-amount}}:c)}};
       }
     }
@@ -1287,7 +1448,7 @@ const counterManaPreparation = (state,candidates) => {
 // Colored activation costs are paid manually. Plan one paid mana action only
 // when its real payment and production make a previously unaffordable spell
 // payable. The queue replans if tapping causes a trigger before the cast.
-const paidManaPreparation = (state,candidates) => {
+const paidManaPreparation = (state,candidates,unpaid,putAside) => {
   const battlefield=state.aiBattlefield||[],staticsMap=computeStatics(state);
   for(const source of battlefield)for(const ability of manuallyActivatedAbilities(source,'battlefield',staticsMap)){
     const cost=manaCostOf(ability,state,'ai'),allocation=allocatedManaShape(ability);
@@ -1306,7 +1467,7 @@ const paidManaPreparation = (state,candidates) => {
     const paid=free?state:{...state,aiManaPool:energyTap?state.aiManaPool:payManaPool(state.aiManaPool,payment),aiBattlefield:applyManaTapPlan(battlefield,payment.tapPlan)
       .map(c=>c.instanceId===source.instanceId?{...c,tapped:true}:c)};
     for(const intent of candidates){
-      if(!intent.cost||intent.cost.x)continue;
+      if(!intent.cost||intent.cost.x||unpaid.has(`${intentKey(intent)}|paid`))continue;
       const ctx={battlefield,staticsMap,spell:intent.card,commanderIdentity:commanderIdentity(state.aiCommandZone)};
       if(solveManaPayment(intent.cost,state.aiManaPool,battlefield,0,ctx).ok)continue;
       let options;
@@ -1321,8 +1482,9 @@ const paidManaPreparation = (state,candidates) => {
         const pool={...paid.aiManaPool};for(const [c,n] of Object.entries(option.mana))pool[c]=(pool[c]||0)+n;
         if(option.restriction)pool.lots=[...(pool.lots||[]),{id:'paid-mana-policy:'+source.instanceId,mana:option.mana,restriction:option.restriction}];
         if(!solveManaPayment(intent.cost,pool,paid.aiBattlefield,0,{...ctx,battlefield:paid.aiBattlefield,staticsMap:computeStatics(paid)}).ok)continue;
-        return {action:{type:'ACTIVATE_ABILITY',cardId:source.instanceId,abilityId:ability.id,
-          ...(allocation?{manaAllocation:option.selected}:option.key?{manaColors:option.key}:{})},state:{...paid,aiManaPool:pool},spell:intent.card};
+        const action={type:'ACTIVATE_ABILITY',cardId:source.instanceId,abilityId:ability.id,
+          ...(allocation?{manaAllocation:option.selected}:option.key?{manaColors:option.key}:{})};
+        if(!putAside(action))return {action,state:{...paid,aiManaPool:pool},intent,name:`${intentKey(intent)}|paid`};
       }
     }
   }
@@ -1469,9 +1631,32 @@ const castPricedFromAim = (gameState, action) => {
 const pricedFromAims = (gameState, plan) => (!Array.isArray(plan?.actions) || plan.actions.every(action => castPricedFromAim(gameState, action)) ? plan
   : { ...plan, actions: plan.actions.filter(action => castPricedFromAim(gameState, action)) });
 
-export const generateDummyActions = (gameState, options) => pricedFromAims(gameState, planDummyActions(gameState, options));
+/**
+ * A plan the table takes: a play it would refuse (services/playRefusal.js) is
+ * put aside and the seat plans again without it, so it goes on with its other
+ * cards. `refused` are the plays the table has already refused in this window.
+ */
+export const generateDummyActions = (gameState, options = {}) => makeDecision(keep => acceptedPlan(gameState, options, keep),
+  () => ({ thoughtProcess: 'Nothing useful to do; passing.', dialogue: '', actions: [{ type: 'PASS_PHASE' }] }));
 
-const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
+const acceptedPlan = (gameState, options, keep) => {
+  const refused = new Set(options.refused || []);
+  for (;;) {
+    const plan = pricedFromAims(gameState, planDummyActions(gameState, { ...options, refused, unpaid: options.unpaid || new Set() }));
+    const found = refusedPlay(gameState, plan.actions);
+    if (!found) return plan;
+    const key = playKey(found.action), whole = cardKey(found.action);
+    const rest = plan.actions.filter(action => action !== found.action), without = { ...plan, actions: rest.length ? rest : [{ type: 'PASS_PHASE' }] };
+    // Nothing keeps the planner from it, or it has looked long enough: the rest of the plan stands without it.
+    if (refused.has(whole) || !mayLookFurther()) return without;
+    keep(without);
+    refused.add(refused.has(key) ? whole : key);
+  }
+};
+
+const planDummyActions = (gameState, { resolutionCardId = null, refused = null, unpaid = null } = {}) => {
+  countTry();
+  const putAside = action => isRefusedPlay(refused, action);
   const {
     aiHand = [], aiBattlefield = [],
     aiCommandZone, currentPhase, activePlayer, turnNumber = 1,
@@ -1489,19 +1674,19 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
   // EDHREC cluster 124 — ninjutsu once blockers are declared.
   if (!resolutionCardId) {
     const ninja = aiNinjutsuPlan(gameState);
-    if (ninja) return { thoughtProcess: `Ninjutsu: returning ${ninja.returned.name} for ${ninja.card.name}.`, dialogue: '',
+    if (ninja && !putAside({ type: 'CYCLE_CARD', cardId: ninja.card.instanceId, abilityId: ninja.ability.id })) return { thoughtProcess: `Ninjutsu: returning ${ninja.returned.name} for ${ninja.card.name}.`, dialogue: '',
       actions: [{ type: 'CYCLE_CARD', cardId: ninja.card.instanceId, abilityId: ninja.ability.id, returnCardId: ninja.returned.instanceId }] };
     // EDHREC cluster 248 — and bloodrush, in the same window.
     const rush = aiBloodrushPlan(gameState);
-    if (rush) return { thoughtProcess: `Bloodrush: ${rush.card.name} onto ${rush.target.name}.`, dialogue: '',
+    if (rush && !putAside({ type: 'CYCLE_CARD', cardId: rush.card.instanceId, abilityId: rush.ability.id })) return { thoughtProcess: `Bloodrush: ${rush.card.name} onto ${rush.target.name}.`, dialogue: '',
       actions: [{ type: 'CYCLE_CARD', cardId: rush.card.instanceId, abilityId: rush.ability.id, targetCardId: rush.target.instanceId }] };
     // EDHREC cluster 552 — and sneak.
     const sneak = aiSneakPlan(gameState);
-    if (sneak) return { thoughtProcess: `Sneak: returning ${sneak.returned.name} for ${sneak.card.name}.`, dialogue: '',
+    if (sneak && !putAside({ type: 'CAST_SPELL', cardId: sneak.card.instanceId, sneaked: true })) return { thoughtProcess: `Sneak: returning ${sneak.returned.name} for ${sneak.card.name}.`, dialogue: '',
       actions: [{ type: 'CAST_SPELL', cardId: sneak.card.instanceId, sneaked: true, sacrificeIds: [sneak.returned.instanceId] }] };
     // EDHREC cluster 554 — and forecast, in its upkeep.
     const forecast = aiForecastPlan(gameState);
-    if (forecast) return { thoughtProcess: `Forecast: ${forecast.card.name}.`, dialogue: '',
+    if (forecast && !putAside({ type: 'CYCLE_CARD', cardId: forecast.card.instanceId, abilityId: forecast.ability.id })) return { thoughtProcess: `Forecast: ${forecast.card.name}.`, dialogue: '',
       actions: [{ type: 'CYCLE_CARD', cardId: forecast.card.instanceId, abilityId: forecast.ability.id, ...forecast.aim }] };
   }
 
@@ -1512,7 +1697,8 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
       // EDHREC cluster 129 — a card whose FRONT is a land first: the land back of a
       // spell-front modal card (Agadeem's Awakening) is the drop only when no
       // real land is at hand, so the spell is kept to cast.
-      const landFaces = [...playableExiledLands(gameState,'ai'),...aiHand,...ghostHandEntries(gameState,'ai').filter(e=>e.landPlay).map(e=>e.card)].map(c=>landFaceForPlay(c)).filter(Boolean);
+      const landFaces = [...playableExiledLands(gameState,'ai'),...aiHand,...ghostHandEntries(gameState,'ai').filter(e=>e.landPlay).map(e=>e.card)].map(c=>landFaceForPlay(c)).filter(Boolean)
+        .filter(face => !putAside({ type: 'PLAY_LAND', cardId: face.instanceId, faceIndex: face.modalFaceIndex }));
       const land = landFaces.find(face => !(face.modalFaceIndex > 0)) || landFaces[0];
       if (land) {
         // Entry can tap the land, pay life, return another land, or stack a
@@ -1522,6 +1708,10 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
           dialogue: pick(DIALOGUE.land, seed), actions: [{ type: 'PLAY_LAND', cardId: land.instanceId, ...(land.modalFaceIndex!==undefined?{faceIndex:land.modalFaceIndex}:{}) }] };
       }
     }
+
+    const fetch = resolutionCardId ? null : freeLandSearch(gameState, putAside);
+    if (fetch) return { thoughtProcess: `Activating ${fetch.card.name}: ${fetch.ability.effectText || fetch.ability.raw}`, dialogue: '',
+      actions: [{ type: 'ACTIVATE_ABILITY', cardId: fetch.card.instanceId, abilityId: fetch.ability.id }] };
 
     // 2. Cast the cheapest affordable spell (commander included as a candidate)
     //
@@ -1563,7 +1753,8 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
     // no other turn to answer on: removal held for a response is spent now
     // (a counterspell still waits: nothing is on the stack to counter).
     const sorceryLocked = castRestrictionsFor(gameState, 'ai').some(r => r.kind === 'sorcery');
-    const held = c => heldForResponse(c) && !(sorceryLocked && /destroy target|exile target/i.test(c?.rulesText || ''));
+    // …and a blink waits to save a creature, unless one is worth letting enter again now.
+    const held = c => heldForResponse(c) && !(sorceryLocked && /destroy target|exile target/i.test(c?.rulesText || '')) && !blinkForValue(gameState, c);
     const candidates = aiHand
       .flatMap(c => expandFaces(c, 'hand'))
       .filter(c => !(c.typeLine || '').toLowerCase().includes('land'))
@@ -1650,7 +1841,7 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
         ? [entry, { card: { ...entry.card, blitzed: true }, cost: effectiveCost(entry.card, blitzCostOf(entry.card), gameState, 'ai') }] : [entry])
       // EDHREC cluster 120 — a pitch cost the same way (Blasphemous Edict for
       // {B}, a Flare for a creature): tried after every printed-cost cast.
-      .flatMap(entry => !resolutionCardId && !entry.card.dashed && !entry.card.warped && pitchOf(entry.card) && pitchAvailable(entry.card, gameState, 'ai')
+      .flatMap(entry => !resolutionCardId && !entry.card.dashed && !entry.card.warped && pitchOf(entry.card) && pitchAvailable(entry.card, gameState, 'ai') && pitchWorthIt(gameState, entry.card)
         ? [entry, { card: { ...entry.card, pitched: true }, cost: effectiveCost(entry.card, pitchOf(entry.card).mana || parseManaCost(''), gameState, 'ai') }] : [entry])
       // EDHREC cluster 209 — morph, megamorph, disguise: a face-down 2/2 for
       // {3}, tried after every printed-cost cast (the sort below), so the seat
@@ -1693,6 +1884,9 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
         // EDHREC cluster 531 — cast for free in a resolution window (Geode
         // Golem), it costs its tax alone (CR 903.8).
         candidates.push({ card: face, cost });
+        const pitch = !resolutionCardId && pitchOf(face);
+        if (pitch && pitchAvailable(face, gameState, 'ai') && pitchWorthIt(gameState, face))
+          candidates.push({ card: { ...face, pitched: true }, cost: effectiveCost(face, getCommanderCost({ ...face, manaCost: pitchManaText(pitch) }, entry.taxCount), gameState, 'ai') });
         // EDHREC cluster 551 — a mutate commander mutates as a card from the
         // hand does: its mutate cost and the tax, tried first.
         if (!resolutionCardId && mutateAvailable(face, gameState, 'ai'))
@@ -1724,12 +1918,16 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
         if (held(card)) return;
         for(const option of graveyardCastOptions(card,gameState,'ai')) {
           if (!worthRoute(option)) continue;
-          candidates.push({card:{...card,graveyardMode:option.id},cost:effectiveCost(card,option.cost,gameState,'ai')});
+          const way = { ...card, graveyardMode: option.id };
+          // A disturb cast is the back face (CR 702.146a): an Aura then wants its host.
+          candidates.push({card:castsDisturbed(way)?{...disturbFaceOf(way),graveyardMode:option.id}:way,cost:effectiveCost(card,option.cost,gameState,'ai')});
         }
       });
     }
     if(!resolutionCardId)for(const entry of ghostHandEntries(gameState,'ai').filter(e=>e.zone==='library'&&!e.landPlay&&!held(e.card)))
-      candidates.push({card:entry.card,cost:effectiveCost(entry.card,parseManaCost(entry.card.manaCost),gameState,'ai')});
+      // A spell paid for with life: only with a cushion of 10 life after it, as from exile above.
+      if(!entry.card.castPermission?.lifeForMana||(Number(gameState.aiLife)||0)-(Number(entry.card.cmc)||0)>=10)
+        candidates.push({card:entry.card,cost:effectiveCost(entry.card,parseManaCost(entry.card.castPermission?.free?'':entry.card.manaCost),gameState,'ai')});
     candidates.sort((a, b) => Number(!!(a.card.warped || a.card.blitzed || a.card.pitched || a.card.castFaceDown || a.card.prototyped || a.card.emerged || a.card.cleaved)) - Number(!!(b.card.warped || b.card.blitzed || b.card.pitched || b.card.castFaceDown || b.card.prototyped || b.card.emerged || b.card.cleaved)) || totalManaCost(a.sortCost || a.cost) - totalManaCost(b.sortCost || b.cost) || Number(!!b.card.awakened) - Number(!!a.card.awakened) || Number(!!b.card.mutating) - Number(!!a.card.mutating) || Number(!!b.card.teamworked) - Number(!!a.card.teamworked));
     // EDHREC cluster 132 — one spell a turn (Archon of Emeria, Rule of Law):
     // spend it on the biggest affordable spell, not the cheapest.
@@ -1742,6 +1940,7 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
       // EDHREC cluster 57 — a gift spell carries the practice seat's promise
       // from here on, so every spec and target below reads the promised form.
       const card = withAiGiftPromise(gameState, candidate.card);
+      if (putAside(castOf(card))) continue;
       if (hasUnpayableManaCost(card) && card.instanceId !== resolutionCardId &&
           !canCastFree(card, castState, 'ai') && !onceFreeCastSource(castState, 'ai', card, 'hand') &&
           !card.castPermission?.free && !card.castPermission?.cost &&
@@ -1847,7 +2046,7 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
             graveyard:castState.aiGraveyard,reservedExileIds:castExileSelection(card,castState,'ai',selection.exileIds,selection.additionalCostChoices).ids,
             commanderIdentity: commanderIdentity(aiCommandZone),
             staticsMap: computeStatics(castState),
-            allowTokenSelfSac: true, spell: card,
+            allowTokenSelfSac: true, spell: card, payer: 'ai',
             life: (castState.aiLife || 0) - (additional.lifeCost || 0),
             lifeLocked: isLifeLocked(castState, 'ai'),
             reservedSacrificeIds: additional.sacrificeIds || [],
@@ -1917,11 +2116,11 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
       if (payment?.ok && wastedSpell(card)) continue;
       if (payment?.ok) {
         chosenHostPlan = { card, hostCost: hostCost || cost, solveCtx: hostSolveCtx || { battlefield: virtualBattlefield, graveyard: castState.aiGraveyard, life: castState.aiLife || 0, lifeLocked: isLifeLocked(castState, 'ai') } };
-        if (groupedSpellTargets(card)) {
+        if (groupedTargetSpecs(card)) {
           const targetGroups=chooseGroupedTargets(gameState,card,'ai');
           if (!targetGroups.length) continue;
           actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetGroups,...castChoices});
-          thoughts.push(`Casting ${card.name} to return graveyard cards.`);
+          thoughts.push(spellSlots(card) ? `Casting ${card.name} at ${targetGroups.length} target(s).` : `Casting ${card.name} to return graveyard cards.`);
           break;
         }
         // EDHREC cluster 109 — the graveyard X session (Agadeem's Awakening):
@@ -1930,8 +2129,10 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
         if (graveyardVariableSpec(card)) {
           const ids=graveyardVariablePicks(gameState,card,'ai',xValue);
           if (!ids.length) continue;
+          // Victimize's two come back only for a sacrificed creature.
+          if (/^Sacrifice a creature\b/i.test(graveyardVariableSpec(card).rest||'') && !(gameState.aiBattlefield||[]).some(c=>/\bcreature\b/i.test(c.typeLine||''))) continue;
           actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardIds:ids,xValue,...castChoices});
-          thoughts.push(`Casting ${card.name} for X=${xValue} to return ${ids.length} creature card(s).`);
+          thoughts.push(`Casting ${card.name}${graveyardVariableSpec(card).count>0?'':` for X=${xValue}`} to return ${ids.length} card(s).`);
           break;
         }
         // EDHREC cluster 277 — an X-count session: X was planned above, the targets by action.
@@ -1997,7 +2198,7 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
           thoughts.push(`Casting ${card.name} to fight.`);
           break;
         }
-        if (bestowCostOf(card) && !resolutionCardId && !card.castPermission?.free) {
+        if (bestowCostOf(card) && !resolutionCardId && !card.castPermission?.free && !putAside({ ...castOf(card), bestow: true })) {
           const aura = bestowCard(card), statics = computeStatics(gameState);
           const host = virtualBattlefield.find(c => !c.summoningSickness && !c.phasedOut &&
             canEnchant(aura, c, statics, { state: gameState, auraController: 'ai', hostController: 'ai' }) &&
@@ -2017,10 +2218,14 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
         // counter it cannot cast. Cheaper candidates were tried first, so
         // declining here still leaves room to develop on a later loop.
         const holdUp = shouldHoldUp(gameState, 'ai', payment, availableSources, card.instanceId);
-        if (holdUp.hold) {
+        // Both can be paid when the right sources stay untapped: the cast names them.
+        const spareIds = holdUp.hold ? sourcesToSpare(gameState, 'ai', holdUp.held, availableSources, ids => solveManaPayment(chosenHostPlan.hostCost, aiManaPool, availableSources, xValue || 0,
+          { ...chosenHostPlan.solveCtx, reservedTapIds: [...(chosenHostPlan.solveCtx.reservedTapIds || []), ...ids] }).ok) : null;
+        if (holdUp.hold && !spareIds) {
           thoughts.push(`Not casting ${card.name} — ${holdUp.reason}.`);
           continue;
         }
+        if (spareIds) castChoices = { ...castChoices, spareIds };
         // 0.5.2 — a MODAL spell must be cast with modes and per-mode targets
         // or it resolves choosing nothing (six mana for a blank Casualties of
         // War, every practice game). Pick every mode that needs no target or
@@ -2075,7 +2280,7 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
             // what is about to die, else the seat's own face.
             : spec.shieldTarget
             ? [protectionAim(gameState,'ai',zoneTargetCandidates(gameState,spec,'ai'))].filter(Boolean).map(c => ({card:c,side:c.owner}))[0]
-            : (['graveyard','players','damageTargets'].includes(spec.zone) || (spec.zone === 'stack' && spec.counterFilter))
+            : (['graveyard','players','damageTargets','spellOrPermanent'].includes(spec.zone) || (spec.zone === 'stack' && spec.counterFilter))
             ? zoneTargetCandidates(gameState,spec,'ai').filter(c => c.owner !== 'ai')
               .filter(c => !changeTargetSpec(modal.modes[i])||protectiveChangeTarget(gameState,gameState.stack.find(item=>item.instanceId===c.instanceId),'ai'))
               .filter(c => !opponentImpulseChoice(modal.modes[i]) || (gameState[zoneKey(c.instanceId,'Library')] || []).length)
@@ -2109,6 +2314,12 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
             if (spec.slots) {
               const fight = modeAdapterShape(modal.modes[i])?.kind === 'fight' && aiFightPair(gameState, 'ai', card, modeAdapterShape(modal.modes[i]).e, spec.slots, modalStatics);
               if (fight) viable.push({ index: i, targetIds: fight });
+              // Two targets of one mode (Hull Breach): an opponent's best for each, or the mode is not viable.
+              else if (modeAdapterShape(modal.modes[i])?.kind === 'eachTarget') {
+                const ids = spec.slots.reduce((picked, slot) => [...picked, zoneTargetCandidates(gameState, { ...slot, sourceCard: card }, 'ai')
+                  .filter(c => !picked.includes(c.instanceId) && !(gameState.aiBattlefield || []).some(own => own.instanceId === c.instanceId)).sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0]?.instanceId], []);
+                if (ids.every(Boolean)) viable.push({ index: i, targetIds: ids });
+              }
               return;
             }
             // EDHREC cluster 514 — several target players (Thraben Charm's
@@ -2117,6 +2328,12 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
               const many = modeAdapterShape(modal.modes[i])?.e;
               const ids = many?.kind === 'targetPlayersEach' ? playersEachPicks(gameState, 'ai', many, zoneTargetCandidates(gameState, spec, 'ai').map(c => c.instanceId), modalStatics) : null;
               if (ids) viable.push({ index: i, targetIds: ids });
+              return;
+            }
+            // "… to each of one or two targets": somebody else's, as for one.
+            if (spec.zone === 'damageTargets' && spec.max !== undefined) {
+              const ids = zoneTargetCandidates(gameState, spec, 'ai').filter(c => c.owner !== 'ai').slice(0, spec.max).map(c => c.instanceId);
+              if (ids.length >= spec.min) viable.push({ index: i, targetIds: ids });
               return;
             }
             if (spec.max !== undefined) {
@@ -2249,7 +2466,7 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
             if (!planned.payment?.ok) { thoughts.push(`Holding ${card.name} — its chosen modes cost more than this seat can pay.`); continue; }
             ({ xValue, castChoices } = planned);
           }
-          actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, ...castChoices, chosenModes, targetCardIds, ...(cost.x>0?{xValue}:{}) });
+          actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, ...castChoices, ...(spareIds ? { spareIds } : {}), chosenModes, targetCardIds, ...(cost.x>0?{xValue}:{}) });
           thoughts.push(`Casting ${card.name} (${totalManaCost(cost)} mana), ${chosenModes.length} mode(s).`);
           break;
         }
@@ -2314,6 +2531,17 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
           break;
         }
         const singleSpec=compiledSpellTargetSpec(card);
+        // A player or a graveyard card read from the printed words alone is chosen as the spell resolves.
+        // Damage is not: with no target named it went nowhere (Lightning Helix).
+        if(singleSpec?.printed&&['players','damageTargets','graveyard'].includes(singleSpec.zone)){
+          const candidates=zoneTargetCandidates(gameState,{...singleSpec,sourceCard:card},'ai');
+          if(!candidates.length)continue;
+          const burnt=singleSpec.zone==='damageTargets'&&singleSpec.min!==0?burnTarget(gameState,candidates):null;
+          if(singleSpec.zone==='damageTargets'&&singleSpec.min!==0&&!burnt)continue;
+          actions.push({ type: 'CAST_SPELL', cardId: card.instanceId,...(burnt?{targetCardId:burnt.instanceId}:{}),...(cost.x>0?{xValue}:{}),...castChoices });
+          thoughts.push(`Casting ${card.name} (${totalManaCost(cost)} mana).`);
+          break;
+        }
         // EDHREC — the target-power sweep (Chandra's Ignition): its own
         // creature by policy, and only when the sweep kills more than it costs.
         if(singleSpec&&targetPowerSweepShape(compiledSpellEffects(card))){
@@ -2321,6 +2549,13 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
           if(!sweepId)continue;
           actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardId:sweepId,...castChoices});
           thoughts.push(`Casting ${card.name} to sweep the board.`);
+          break;
+        }
+        if(ownBlink(card)){
+          const target=blinkForValue(gameState,card);
+          if(!target){thoughts.push(`Holding ${card.name} for a creature to save.`);continue;}
+          actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardId:target.instanceId,...castChoices});
+          thoughts.push(`Casting ${card.name} on ${target.name}, which enters again.`);
           break;
         }
         if(singleSpec&&(!singleSpec.zone||singleSpec.zone==='battlefield')){
@@ -2352,7 +2587,10 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
           actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardId:target.instanceId,...castChoices});
         } else if (compiledSpellTargetSpec(card)?.zone==='graveyard') {
           // EDHREC cluster 550 (review) — the first the seat can pay for, should the spell's price fall for what it targets.
-          const target=zoneTargetCandidates(gameState,compiledSpellTargetSpec(card),'ai').find(c=>payableAt([c.instanceId]));
+          // A card it exiles is an opponent's, the dearest first.
+          const exiles=compiledSpellEffects(card).some(a=>(a.effects||[]).some(e=>e.kind==='exileTarget'));
+          const pile=zoneTargetCandidates(gameState,compiledSpellTargetSpec(card),'ai');
+          const target=(exiles?pile.filter(c=>c.owner!=='ai').sort((a,b)=>(b.cmc||0)-(a.cmc||0)):pile).find(c=>payableAt([c.instanceId]));
           if(!target)continue;
           actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardId:target.instanceId,...castChoices});
         } else if (compiledSpellTargetSpec(card)?.extraTurn) {
@@ -2409,21 +2647,21 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
     }
 
     if(!resolutionCardId&&!actions.some(a=>a.type==='CAST_SPELL')){
-      const card=aiHand.find(c=>!suspendActionError(gameState,c,'ai')&&suspendPayment(gameState,c,'ai')?.ok&&!wastedSpell(c));
+      const card=aiHand.find(c=>!putAside({type:'SUSPEND_CARD',cardId:c.instanceId})&&!suspendActionError(gameState,c,'ai')&&suspendPayment(gameState,c,'ai')?.ok&&!wastedSpell(c));
       if(card)return {thoughtProcess:`Suspending ${card.name} for its printed cost.`,dialogue:'',actions:[...actions,{type:'SUSPEND_CARD',cardId:card.instanceId}]};
       // EDHREC cluster 209 — a face-down permanent turned face up when the
       // seat has nothing to cast and can pay.
-      const down=(gameState.aiBattlefield||[]).find(c=>isFaceDownObject(c)&&!turnFaceUpError(gameState,c,'ai')&&payableFaceUpOptions(gameState,c,'ai').length);
+      const down=(gameState.aiBattlefield||[]).find(c=>isFaceDownObject(c)&&!putAside({type:'TURN_FACE_UP',cardId:c.instanceId})&&!turnFaceUpError(gameState,c,'ai')&&payableFaceUpOptions(gameState,c,'ai').length);
       if(down)return {thoughtProcess:`Turning ${down.faceDownFront.name} face up.`,dialogue:'',actions:[...actions,{type:'TURN_FACE_UP',cardId:down.instanceId}]};
       // EDHREC cluster 281 — a Room's locked door unlocked when the seat has
       // nothing to cast and can pay (the dearer door first: it does more).
-      const door=unlockOptions(gameState,'ai').filter(o=>o.payable).sort((a,b)=>spellManaValue({manaCost:b.cost,xValue:0})-spellManaValue({manaCost:a.cost,xValue:0}))[0];
+      const door=unlockOptions(gameState,'ai').filter(o=>o.payable&&!putAside({type:'UNLOCK_DOOR',cardId:o.cardId,door:o.door})).sort((a,b)=>spellManaValue({manaCost:b.cost,xValue:0})-spellManaValue({manaCost:a.cost,xValue:0}))[0];
       if(door)return {thoughtProcess:`Unlocking ${door.name}.`,dialogue:'',actions:[...actions,{type:'UNLOCK_DOOR',cardId:door.cardId,door:door.door}]};
       // EDHREC cluster 212 — with nothing to cast, foretell a card for a later turn.
-      const told=aiHand.find(c=>!foretellActionError(gameState,c,'ai')&&foretellPayment(gameState,c,'ai')?.ok&&!wastedSpell(c));
+      const told=aiHand.find(c=>!putAside({type:'FORETELL_CARD',cardId:c.instanceId})&&!foretellActionError(gameState,c,'ai')&&foretellPayment(gameState,c,'ai')?.ok&&!wastedSpell(c));
       if(told)return {thoughtProcess:`Foretelling ${told.name}.`,dialogue:'',actions:[...actions,{type:'FORETELL_CARD',cardId:told.instanceId}]};
       // EDHREC cluster 213 — and plot a card to cast for free on a later turn.
-      const plot=aiHand.find(c=>!plotActionError(gameState,c,'ai')&&plotPayment(gameState,c,'ai')?.ok&&!wastedSpell(c));
+      const plot=aiHand.find(c=>!putAside({type:'PLOT_CARD',cardId:c.instanceId})&&!plotActionError(gameState,c,'ai')&&plotPayment(gameState,c,'ai')?.ok&&!wastedSpell(c));
       if(plot)return {thoughtProcess:`Plotting ${plot.name}.`,dialogue:'',actions:[...actions,{type:'PLOT_CARD',cardId:plot.instanceId}]};
     }
     // 3. Use an activated ability (0.3.0 R3). Only when nothing was cast —
@@ -2432,17 +2670,22 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
       if(!resolutionCardId){
         const preparationState={...castState,aiBattlefield:virtualBattlefield,
           landsPlayedThisTurn:actions.some(a=>a.type==='PLAY_LAND')?1:landsPlayedThisTurn};
-        let wanted=candidates,preparation=null;
+        const wanted=candidates.filter(c=>!putAside(castOf(c.card)));
+        let preparation;
         // Asked about the spell the mana is for alone, as the responses are.
-        while((preparation=counterManaPreparation(preparationState,wanted)||paidManaPreparation(preparationState,wanted))&&wastedSpell(preparation.spell))
-          wanted=wanted.filter(c=>c.card!==preparation.spell);
-        if(preparation){
-          const continuation=generateDummyActions(preparation.state);
-          return {thoughtProcess:`Activating a mana ability to pay for a spell. ${continuation.thoughtProcess}`,dialogue:continuation.dialogue,
-            actions:[...actions,preparation.action,...continuation.actions]};
+        while(mayLookFurther()&&(preparation=counterManaPreparation(preparationState,wanted,unpaid,putAside)||paidManaPreparation(preparationState,wanted,unpaid,putAside))){
+          countTry();
+          // Named first: the turn planned with the mana does not try for it again either.
+          unpaid.add(preparation.name);
+          if(!preparation.intent.ability&&wastedSpell(preparation.intent.card))continue;
+          const continuation=generateDummyActions(preparation.state,{refused,unpaid});
+          // Mana nothing would be cast with is not made.
+          if(continuation.actions.some(a=>a.type!=='PASS_PHASE'))
+            return {thoughtProcess:`Activating a mana ability to pay for a spell. ${continuation.thoughtProcess}`,dialogue:continuation.dialogue,
+              actions:[...actions,preparation.action,...continuation.actions]};
         }
       }
-      const ability = pickAbility(gameState, virtualBattlefield, availableSources);
+      const ability = pickAbility(gameState, virtualBattlefield, availableSources, putAside);
       if (ability) {
         actions.push({ type: 'ACTIVATE_ABILITY', cardId: ability.card.instanceId, abilityId: ability.ability.id, ...(ability.aim || {}) });
         thoughts.push(`Activating ${ability.card.name}: ${ability.ability.effectText || ability.ability.raw}`);
@@ -2455,7 +2698,7 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
         // could simply play is kept: channel only when a land is already down
         // this turn or the hand holds another land. Through CYCLE_CARD, the
         // hand activation the validator and executor already serve.
-        const channel = pickChannel(gameState);
+        const channel = pickChannel(gameState, putAside);
         if (channel) {
           actions.push({ type: 'CYCLE_CARD', cardId: channel.card.instanceId, abilityId: channel.ability.id, ...(channel.aim || {}) });
           thoughts.push(`${channel.ability.keyword==='transmute'?'Transmuting':'Channeling'} ${channel.card.name}: ${channel.ability.effectText || channel.ability.raw}`);
@@ -2528,8 +2771,17 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
       const aims = limits.length ? aiBattlefield.filter(c => c.attacking)
         .map(c => ({ defender: defenderOf(gameState, c, 'ai'), walkerId: c.attackingWalkerId || null })) : [];
       const ordered = limits.length ? [...attackers].sort((a, b) => getStats(b, attackStatics.get(b.instanceId)).power - getStats(a, attackStatics.get(a.instanceId)).power) : attackers;
+      // An attack tax (CR 508.1h) is paid for every attacker it is asked of, by
+      // what stays home: a defender the seat cannot pay for one more is not open.
+      const taxes = new Map(), sent = [];
+      const taxPaid = (c, seat) => {
+        const due = attackTaxFor(gameState, seat) + [...taxes.values()].reduce((n, t) => n + t, 0);
+        if (!attackTaxFor(gameState, seat)) return true;
+        const sources = aiBattlefield.filter(p => p.instanceId !== c.instanceId && !sent.includes(p.instanceId));
+        return solveManaPayment(parseManaCost(`{${due}}`), aiManaPool, sources, 0, { battlefield: aiBattlefield, staticsMap: attackStatics, commanderIdentity: commanderIdentity(aiCommandZone) }).ok;
+      };
       ordered.forEach(c => {
-        const open = candidatesFor(c).filter(s => !attackLimitError(limits, aims, { defender: s, walkerId: null }));
+        const open = candidatesFor(c).filter(s => !attackLimitError(limits, aims, { defender: s, walkerId: null }) && taxPaid(c, s));
         if (!open.length) return;
         const seat = chooseOpponent(gameState, 'ai', {
           purpose: 'attack', attacker: c, staticsMap: attackStatics, candidates: open
@@ -2548,6 +2800,8 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
           aims.push({ defender: seat, walkerId: null });
         }
         perSeat.set(seat, (perSeat.get(seat) || 0) + 1);
+        taxes.set(seat, (taxes.get(seat) || 0) + attackTaxFor(gameState, seat));
+        sent.push(c.instanceId);
       });
       // EDHREC cluster 535 — …and when the attack limits left it the only one declared.
       {
@@ -2738,28 +2992,35 @@ const responseCastChoices = (state, card) => {
   return null;
 };
 
-export const generateDummyResponse = (gameState) => pricedFromAims(gameState, planDummyResponse(gameState));
+export const generateDummyResponse = (gameState, { refused = null } = {}) => makeDecision(() => pricedFromAims(gameState, planDummyResponse(gameState, new Set(refused || []))),
+  () => pass('Holding my instants for a better moment.'));
 
-const planDummyResponse = (gameState) => {
+const planDummyResponse = (gameState, refusedPlays) => {
   if (!gameState) return pass('No state.');
+  // What the table would refuse, or has refused in this window, is no answer.
+  const refusedHere = plan => isRefusedPlay(refusedPlays, plan.actions[0]) || !!refusedPlay(gameState, plan.actions);
 
   // EDHREC cluster 124 — the seat's own declare blockers window is a
   // priority window like any other: ninjutsu is decided here as well.
   const ninja = aiNinjutsuPlan(gameState);
-  if (ninja) return { thoughtProcess: `Ninjutsu: returning ${ninja.returned.name} for ${ninja.card.name}.`, dialogue: '',
+  const ninjutsu = ninja && { thoughtProcess: `Ninjutsu: returning ${ninja.returned.name} for ${ninja.card.name}.`, dialogue: '',
     actions: [{ type: 'CYCLE_CARD', cardId: ninja.card.instanceId, ...faceOf(ninja.card), abilityId: ninja.ability.id, returnCardId: ninja.returned.instanceId }] };
+  if (ninjutsu && !refusedHere(ninjutsu)) return ninjutsu;
   // EDHREC cluster 248 — bloodrush, in the seat's own declare blockers window.
   const rush = aiBloodrushPlan(gameState);
-  if (rush) return { thoughtProcess: `Bloodrush: ${rush.card.name} onto ${rush.target.name}.`, dialogue: '',
+  const bloodrush = rush && { thoughtProcess: `Bloodrush: ${rush.card.name} onto ${rush.target.name}.`, dialogue: '',
     actions: [{ type: 'CYCLE_CARD', cardId: rush.card.instanceId, ...faceOf(rush.card), abilityId: rush.ability.id, targetCardId: rush.target.instanceId }] };
+  if (bloodrush && !refusedHere(bloodrush)) return bloodrush;
   // EDHREC cluster 552 — sneak, in the same window.
   const sneak = aiSneakPlan(gameState);
-  if (sneak) return { thoughtProcess: `Sneak: returning ${sneak.returned.name} for ${sneak.card.name}.`, dialogue: '',
+  const sneaking = sneak && { thoughtProcess: `Sneak: returning ${sneak.returned.name} for ${sneak.card.name}.`, dialogue: '',
     actions: [{ type: 'CAST_SPELL', cardId: sneak.card.instanceId, sneaked: true, sacrificeIds: [sneak.returned.instanceId] }] };
+  if (sneaking && !refusedHere(sneaking)) return sneaking;
   // EDHREC cluster 554 — forecast, in the seat's own upkeep window.
   const forecast = aiForecastPlan(gameState);
-  if (forecast) return { thoughtProcess: `Forecast: ${forecast.card.name}.`, dialogue: '',
+  const forecasting = forecast && { thoughtProcess: `Forecast: ${forecast.card.name}.`, dialogue: '',
     actions: [{ type: 'CYCLE_CARD', cardId: forecast.card.instanceId, ...faceOf(forecast.card), abilityId: forecast.ability.id, ...forecast.aim }] };
+  if (forecasting && !refusedHere(forecasting)) return forecasting;
 
   // 0.101 — whether a text is read is asked about the option it picks, never
   // about everything it could do: a first answer can take long enough to see,
@@ -2771,7 +3032,10 @@ const planDummyResponse = (gameState) => {
     const options = { ...all, spells: wanted(all.spells), abilities: wanted(all.abilities), specialActions: wanted(all.specialActions || []) };
     const plan = responseFrom(gameState, options);
     const picked = pickedOption(options, plan.actions[0]);
-    if (!picked || !(picked.ability ? wastedAbility(picked) : wastedSpell(picked.card))) return plan;
+    if (!picked) return plan.actions.length && refusedHere(plan) ? pass('Holding my instants for a better moment.') : plan;
+    if (!(picked.ability ? wastedAbility(picked) : wastedSpell(picked.card)) && !refusedHere(plan)) return plan;
+    if (!mayLookFurther()) return pass('Holding my instants for a better moment.');
+    countTry();
     refused.add(picked);
   }
 };
@@ -2787,8 +3051,95 @@ const pickedOption = ({ spells, abilities, specialActions }, action) => {
   return specialActions.find(o => o.type === action.type && o.card.instanceId === action.cardId) || null;
 };
 
+// One removal spell at the biggest attacker it can take, or null.
+const removalAnswer = (gameState, removal, attackers) => {
+  // Round-3 pods (2026-09-16) — a FIXED-TARGET removal (Return to Dust:
+  // "Exile target artifact or enchantment. If you cast this spell during
+  // your main phase, you may exile up to one other …") was aimed at the
+  // biggest attacker as a bare targetCardId, the validator refused the
+  // selection, and the practice seat re-proposed it on every pass for a
+  // thousand refusals. Its targets are the fixed-target session's: the
+  // attacker must be a legal one, and the cast carries `targetCardIds`.
+  const fixed = fixedSpellTargetSpec(removal.card, gameState, 'ai');
+  if (fixed) {
+    const aimable = attackers.find(a => fixedTargetLegal(gameState, removal.card, 'ai', a.card.instanceId, fixed))?.card;
+    if (!aimable || fixed.min > 1) return null;
+    return {
+      thoughtProcess: `Removing "${aimable.name}" before damage.`,
+      dialogue: pick(DIALOGUE.cast, (gameState.turnNumber || 0) + 2),
+      actions: [{ type: 'CAST_SPELL', cardId: removal.card.instanceId, ...faceOf(removal.card), targetCardIds: [aimable.instanceId], targetCardId: aimable.instanceId }]
+    };
+  }
+  // 0.5.2 — a MODAL removal spell (Casualties of War) must choose its
+  // creature mode and aim that mode; the bare single-target shape would
+  // feed resolution a target with no mode attached.
+  // 0.7.15 ZL — `canTarget` here too, on BOTH branches. This responder is
+  // the fourth site with the same hole, and it reproduces the identical
+  // validator rejection on a hexproof attacker: the pick was
+  // `attackers[0]`, unconditionally, while `aiValidation` enforces
+  // targeting legality and drops the whole cast. Taking the biggest one it
+  // may LAWFULLY aim at is the same policy, correctly applied.
+  //
+  // No polarity question arises here: the pool is `attacking` creatures
+  // aimed at this seat and the spell was chosen for saying "destroy
+  // target"/"exile target".
+  const respStatics = computeStatics(gameState);
+  // EDHREC cluster 267 — and the spell's own filter: Abrupt Decay's
+  // "with mana value 3 or less" is enforced now, so an attacker it may not
+  // take is no target (the validator refused that cast on every pass).
+  const filterSpec = soleModalClause(removal.card) ? null : compiledSpellTargetSpec(removal.card);
+  const fits = c => !filterSpec?.legal || (filterSpec.zone && filterSpec.zone !== 'battlefield') || filterSpec.legal(c, respStatics, gameState);
+  // EDHREC cluster 550 — and one the seat can pay for once a discount
+  // keyed to the target is priced from it (Price of Fame, Luminous Rebuke).
+  // An X the text ties to the target (Disembowel) is chosen with it.
+  const hasX = !soleModalClause(removal.card) && parseManaCost(removal.card.manaCost).x > 0;
+  const xAt = c => (hasX ? xForTarget(gameState, removal.card, c.instanceId) : 0);
+  const aimable = attackers.find(a => canTarget(removal.card, 'ai', a.card, a.seat, respStatics) && (hasX ? xAt(a.card) !== null : fits(a.card)) && aimPayable(gameState, removal.card, [a.card.instanceId]))?.card;
+  const modal = soleModalClause(removal.card);
+  if (!aimable) return null;
+  if (modal) {
+    const specs = modalTargetSpecs(removal.card) || [];
+    const creatureMode = specs.findIndex(sp => sp && (!sp.zone || sp.zone==='battlefield') && sp.legal(aimable, computeStatics(gameState), gameState));
+    if (creatureMode >= 0) {
+      // EDHREC cluster 135 — a "choose two" removal (Prismari Command)
+      // fills its other modes the way the counter path does, or holds.
+      const { min } = modalChoiceRange(modal, gameState, 'ai');
+      const extras = min > 1 ? fillResponseModes(gameState, removal.card, modal, creatureMode, min - 1) : [];
+      if (!extras) return null;
+      const picks = [{ index: creatureMode, targetId: aimable.instanceId }, ...extras].sort((a, b) => a.index - b.index);
+      return {
+        thoughtProcess: `Removing "${aimable.name}" before damage.`,
+        dialogue: pick(DIALOGUE.cast, (gameState.turnNumber || 0) + 2),
+        actions: [{
+          type: 'CAST_SPELL',
+          cardId: removal.card.instanceId, ...faceOf(removal.card),
+          chosenModes: picks.map(p => p.index),
+          targetCardIds: picks.flatMap(p => p.targetId ? [p.targetId] : [])
+        }]
+      };
+    }
+    // No mode of the modal spell can hit the attacker — hold it.
+    return null;
+  }
+  const choices = removal.pitched ? {} : responseCastChoices(gameState, removal.card);
+  if (!choices) return null;
+  return {
+    thoughtProcess: `Removing "${aimable.name}" before damage.`,
+    dialogue: pick(DIALOGUE.cast, (gameState.turnNumber || 0) + 2),
+    actions: [{
+      type: 'CAST_SPELL',
+      cardId: removal.card.instanceId, ...faceOf(removal.card),
+      targetCardId: aimable.instanceId,
+      ...(hasX ? { xValue: xAt(aimable) } : {}),
+      // EDHREC cluster 120 — Snuff Out for 4 life with the lands tapped.
+      ...(removal.pitched ? { pitched: true } : choices)
+    }]
+  };
+};
+
 /** What the seat answers with, out of what it could do now. */
 const responseFrom = (gameState, options) => {
+  if (options.spells.some(o => o.pitched)) options = { ...options, spells: options.spells.filter(o => !o.pitched || pitchSpares(gameState, o.card)) };
   // EDHREC cluster 212 — foretelling is a main-phase plan (below), not a response.
   const responseActions=options.specialActions.filter(o=>o.type!=='FORETELL_CARD'&&o.type!=='PLOT_CARD');
   if(responseActions.length){
@@ -2810,7 +3161,7 @@ const responseFrom = (gameState, options) => {
       if (fixed?.zone !== 'stack' && !fixed?.spells) continue;
       const choices = option.pitched ? {pitched:true} : responseCastChoices(gameState,option.card);
       const ids = fixedTargetCandidates(gameState,option.card,'ai').filter(c=>c.owner!=='ai'&&(fixed.zone==='stack'||c.onStack)).map(c=>c.instanceId).slice(-fixed.max);
-      if (choices !== null && ids.length) return {thoughtProcess:fixed.spells?`Putting "${gameState.stack.find(i=>i.instanceId===ids[0])?.card?.name}" into its owner's library with ${option.card.name}.`:`Exiling ${ids.length} opposing spell(s) with ${option.card.name}.`,dialogue:'',
+      if (choices !== null && ids.length) return {thoughtProcess:fixed.spells?`Putting "${gameState.stack.find(i=>i.instanceId===ids[0])?.card?.name}" into its owner's ${fixed.action === 'bounce' ? 'hand' : 'library'} with ${option.card.name}.`:`Exiling ${ids.length} opposing spell(s) with ${option.card.name}.`,dialogue:'',
         actions:[{type:'CAST_SPELL',cardId:option.card.instanceId,...faceOf(option.card),targetCardIds:ids,...choices}]};
     }
   }
@@ -2878,6 +3229,15 @@ const responseFrom = (gameState, options) => {
       actions: [{ type: 'CAST_SPELL', cardId: flicker.card.instanceId, ...faceOf(flicker.card), ...responseCastChoices(gameState, flicker.card) }] };
   }
 
+  // A blink takes the creature away before it is lost: what was aimed at it has
+  // no target left (CR 608.2b), and it leaves combat (CR 506.4).
+  for (const option of options.spells) {
+    if (!ownBlink(option.card)) continue;
+    const saved = blinkToSave(gameState, option.card), choices = saved && responseCastChoices(gameState, option.card);
+    if (choices) return { thoughtProcess: `Saving ${saved.name} with ${option.card.name}.`, dialogue: '',
+      actions: [{ type: 'CAST_SPELL', cardId: option.card.instanceId, ...faceOf(option.card), targetCardId: saved.instanceId, ...choices }] };
+  }
+
   // Flash exploit creatures counter through a later triggered ability. They
   // have no spell target and can also respond to activated/triggered abilities.
   if(top&&isSeatId(top.controller)&&top.controller!=='ai'&&!top.countered){
@@ -2915,7 +3275,7 @@ const responseFrom = (gameState, options) => {
   // practice actor spent its Counterspell on it.
   if (top && isSeatId(top.controller) && top.controller !== 'ai' && !top.isAbility && !top.card?.isAbility &&
       !top.isTrigger && !top.card?.isTrigger && !top.countered && !spellCantBeCountered(gameState, top)) {
-    let counter = null, counterMode = null, counterExtras = [];
+    let counter = null, counterMode = null, counterExtras = [], counterGroups = null;
     for (const option of options.spells) {
       if (!/counter target/.test(text(option.card))) continue;
       // EDHREC cluster 120 — a pitched counter (Force of Will) costs two
@@ -2934,7 +3294,11 @@ const responseFrom = (gameState, options) => {
         const extras = min > 1 ? fillResponseModes(gameState, option.card, modal, mode, min - 1) : [];
         if (!extras) continue;
         counterMode = mode; counterExtras = extras;
-      }
+      } else if (spellSlots(option.card)) {
+        // "Counter target spell. Return target permanent …" (CR 601.2c): this spell, and the rest of what it prints.
+        counterGroups = chooseGroupedTargets(gameState, option.card, 'ai', top.instanceId);
+        if (!counterGroups.some(g => g.targetId === top.instanceId)) { counterGroups = null; continue; }
+      } else if (spellAimCandidates(gameState, option.card, 'ai')?.some(c => c.instanceId === top.instanceId) === false) continue; // CR 601.2c — Negate names no creature spell.
       counter = option; break;
     }
     if (counter) {
@@ -2944,13 +3308,20 @@ const responseFrom = (gameState, options) => {
         actions: [{
           type: 'CAST_SPELL',
           cardId: counter.card.instanceId, ...faceOf(counter.card),
-          ...(counterMode === null ? {targetCardId:top.instanceId} : (() => {
+          ...(counterGroups ? {targetGroups:counterGroups} : counterMode === null ? {targetCardId:top.instanceId} : (() => {
             const picks = [{ index: counterMode, targetId: top.instanceId }, ...counterExtras].sort((a, b) => a.index - b.index);
             return { chosenModes: picks.map(p => p.index), targetCardIds: picks.flatMap(p => p.targetId ? [p.targetId] : []) };
           })()),
           ...(counter.pitched ? { pitched: true } : responseCastChoices(gameState, counter.card))
         }]
       };
+    }
+  }
+
+  if (top?.card && isSeatId(top.controller) && !top.isAbility && !top.card.isAbility && !top.isTrigger && !top.card.isTrigger && !top.countered) {
+    for (const option of options.spells) {
+      const answer = stackAnswer(gameState, option, top);
+      if (answer) return answer;
     }
   }
 
@@ -3010,87 +3381,14 @@ const responseFrom = (gameState, options) => {
     .sort((a, b) => getStats(b.card, removalStatics.get(b.card.instanceId)).power - getStats(a.card, removalStatics.get(a.card.instanceId)).power);
   if (attackers.length > 0) {
     // EDHREC cluster 521 — and Commit, whose permanent target goes into a library.
-    const removal = options.spells.find(({ card }) =>
-      /destroy target|exile target/.test(text(card)) || !!fixedSpellTargetSpec(card, gameState, 'ai')?.spells);
-    if (removal) {
-      // Round-3 pods (2026-09-16) — a FIXED-TARGET removal (Return to Dust:
-      // "Exile target artifact or enchantment. If you cast this spell during
-      // your main phase, you may exile up to one other …") was aimed at the
-      // biggest attacker as a bare targetCardId, the validator refused the
-      // selection, and the practice seat re-proposed it on every pass for a
-      // thousand refusals. Its targets are the fixed-target session's: the
-      // attacker must be a legal one, and the cast carries `targetCardIds`.
-      const fixed = fixedSpellTargetSpec(removal.card, gameState, 'ai');
-      if (fixed) {
-        const aimable = attackers.find(a => fixedTargetLegal(gameState, removal.card, 'ai', a.card.instanceId, fixed))?.card;
-        if (!aimable || fixed.min > 1) return pass('Holding my instants for a better moment.');
-        return {
-          thoughtProcess: `Removing "${aimable.name}" before damage.`,
-          dialogue: pick(DIALOGUE.cast, (gameState.turnNumber || 0) + 2),
-          actions: [{ type: 'CAST_SPELL', cardId: removal.card.instanceId, ...faceOf(removal.card), targetCardIds: [aimable.instanceId], targetCardId: aimable.instanceId }]
-        };
-      }
-      // 0.5.2 — a MODAL removal spell (Casualties of War) must choose its
-      // creature mode and aim that mode; the bare single-target shape would
-      // feed resolution a target with no mode attached.
-      // 0.7.15 ZL — `canTarget` here too, on BOTH branches. This responder is
-      // the fourth site with the same hole, and it reproduces the identical
-      // validator rejection on a hexproof attacker: the pick was
-      // `attackers[0]`, unconditionally, while `aiValidation` enforces
-      // targeting legality and drops the whole cast. Taking the biggest one it
-      // may LAWFULLY aim at is the same policy, correctly applied.
-      //
-      // No polarity question arises here: the pool is `attacking` creatures
-      // aimed at this seat and the spell was chosen for saying "destroy
-      // target"/"exile target".
-      const respStatics = computeStatics(gameState);
-      // EDHREC cluster 267 — and the spell's own filter: Abrupt Decay's
-      // "with mana value 3 or less" is enforced now, so an attacker it may not
-      // take is no target (the validator refused that cast on every pass).
-      const filterSpec = soleModalClause(removal.card) ? null : compiledSpellTargetSpec(removal.card);
-      const fits = c => !filterSpec?.legal || (filterSpec.zone && filterSpec.zone !== 'battlefield') || filterSpec.legal(c, respStatics, gameState);
-      // EDHREC cluster 550 — and one the seat can pay for once a discount
-      // keyed to the target is priced from it (Price of Fame, Luminous Rebuke).
-      const aimable = attackers.find(a => canTarget(removal.card, 'ai', a.card, a.seat, respStatics) && fits(a.card) && aimPayable(gameState, removal.card, [a.card.instanceId]))?.card;
-      const modal = soleModalClause(removal.card);
-      if (!aimable) return pass('Holding my instants for a better moment.');
-      if (modal) {
-        const specs = modalTargetSpecs(removal.card) || [];
-        const creatureMode = specs.findIndex(sp => sp && (!sp.zone || sp.zone==='battlefield') && sp.legal(aimable, computeStatics(gameState), gameState));
-        if (creatureMode >= 0) {
-          // EDHREC cluster 135 — a "choose two" removal (Prismari Command)
-          // fills its other modes the way the counter path does, or holds.
-          const { min } = modalChoiceRange(modal, gameState, 'ai');
-          const extras = min > 1 ? fillResponseModes(gameState, removal.card, modal, creatureMode, min - 1) : [];
-          if (!extras) return pass('Holding my instants for a better moment.');
-          const picks = [{ index: creatureMode, targetId: aimable.instanceId }, ...extras].sort((a, b) => a.index - b.index);
-          return {
-            thoughtProcess: `Removing "${aimable.name}" before damage.`,
-            dialogue: pick(DIALOGUE.cast, (gameState.turnNumber || 0) + 2),
-            actions: [{
-              type: 'CAST_SPELL',
-              cardId: removal.card.instanceId, ...faceOf(removal.card),
-              chosenModes: picks.map(p => p.index),
-              targetCardIds: picks.flatMap(p => p.targetId ? [p.targetId] : [])
-            }]
-          };
-        }
-        // No mode of the modal spell can hit the attacker — hold it.
-        return pass('Holding my instants for a better moment.');
-      }
-      return {
-        thoughtProcess: `Removing "${aimable.name}" before damage.`,
-        dialogue: pick(DIALOGUE.cast, (gameState.turnNumber || 0) + 2),
-        actions: [{
-          type: 'CAST_SPELL',
-          cardId: removal.card.instanceId, ...faceOf(removal.card),
-          targetCardId: aimable.instanceId,
-          // EDHREC cluster 120 — Snuff Out for 4 life with the lands tapped.
-          ...(removal.pitched ? { pitched: true } : {})
-        }]
-      };
+    const removes = ({ card }) => (/destroy target|exile target/.test(text(card)) &&
+      (!!soleModalClause(card) || !['graveyard', 'players', 'stack'].includes(compiledSpellTargetSpec(card)?.zone)) && !compiledSpellTargetSpec(card)?.ownSideOnly) ||
+      !!fixedSpellTargetSpec(card, gameState, 'ai')?.spells;
+    // The first that has an attacker to take: one that has none keeps no other waiting.
+    for (const option of options.spells.filter(removes)) {
+      const answer = removalAnswer(gameState, option, attackers);
+      if (answer) return answer;
     }
   }
-
   return pass('Holding my instants for a better moment.');
 };

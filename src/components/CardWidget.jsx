@@ -33,6 +33,7 @@ export default function CardWidget({
   onSuspend,
   onTurnFaceUp,
   onUnlockDoor, // EDHREC cluster 281 — callback: (card, door) for a Room's locked door
+  onTriggerByHand, // callback: (card, abilityId) for a trigger the engine cannot tell the moment of
   onForetell,
   onPlot,
   landPlayOnly = false,
@@ -101,7 +102,7 @@ export default function CardWidget({
   // given (a ghost card cannot be discarded, another seat's permanent has no
   // activation handler) is dropped rather than drawn dead.
   const handlerFor = {
-    cast: onClick, cast_face: onClick, cast_face_down: onClick, turn_face_up: onTurnFaceUp, unlock_door: onUnlockDoor, play_land: onClick, play_land_back: onClick, attack: onClick, block: onClick,
+    cast: onClick, cast_face: onClick, cast_face_down: onClick, turn_face_up: onTurnFaceUp, unlock_door: onUnlockDoor, trigger_by_hand: onTriggerByHand, play_land: onClick, play_land_back: onClick, attack: onClick, block: onClick,
     hand_ability: onCycle, suspend: onSuspend, foretell: onForetell, plot: onPlot, flip: true, tap: onTapToggle,
     activate: onActivateAbility, counter_add: onAddCounter, counter_remove: onRemoveCounter,
     move: onMoveToZone, discard: onMoveToZone
@@ -148,6 +149,7 @@ export default function CardWidget({
       case 'turn_face_up': onTurnFaceUp?.(card, a.kind); break;
       // EDHREC cluster 281 — a Room's locked door.
       case 'unlock_door': onUnlockDoor?.(card, a.door); break;
+      case 'trigger_by_hand': onTriggerByHand?.(card, a.id); break;
       case 'hand_ability': onCycle?.(card, { index: a.index, id: a.id }); break;
       case 'suspend': onSuspend?.(card); break;
       case 'foretell': onForetell?.(card); break;

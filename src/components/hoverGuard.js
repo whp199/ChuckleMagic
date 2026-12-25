@@ -62,9 +62,22 @@ export const hoverSourceMounted = (doc, key) => {
   return false;
 };
 
+// Where a card lies: the name of its zone, or null. A creature that died under
+// a still pointer is drawn again on the graveyard, so its key still has a
+// source; that it is somewhere else now is what takes its preview down.
+export const hoverZoneOf = (state, card) => {
+  const id = card?.instanceId;
+  if (!state || id == null || id === '') return null;
+  for (const [zone, held] of Object.entries(state)) if (Array.isArray(held) && held.some(c => c?.instanceId === id)) return zone;
+  return null;
+};
+
 // A setState updater that clears ONLY while the hover is still `key`'s.
 // Otherwise it returns the same object, so React bails out of the render.
 export const clearHoverIf = (key) => (current) => (current && hoverKeyOf(current) === key ? null : current);
+
+/** What to remember of a hover (its card, the zone it began in) after a commit, and whether the card has left that zone. */
+export const hoverMoved = (began, key, zone) => (began?.key === key ? { began, left: began.zone !== zone } : { began: { key, zone }, left: false });
 
 export const createHoverGuard = ({ key, setHovered, doc }) => ({
   // A pointer move: the pointer is no longer over a source for this card.

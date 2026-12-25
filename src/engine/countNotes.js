@@ -34,7 +34,7 @@ export const describeCount = (xFrom) => {
         sameNameAsSubject: 'others with its name' }[xFrom.metric] || 'the count';
       const noun = [...(xFrom.qualifiers || []).map(q => `${q.neg ? 'non' : ''}${q.word}`),
         Array.isArray(xFrom.filter) ? xFrom.filter.join(' or ') : xFrom.filter || 'cards'].join(' ');
-      return `${xFrom.excludeSelf ? 'other ' : ''}${noun} ${SCOPES[`${xFrom.zone}:${xFrom.of}`] || ''}`.trim();
+      return `${xFrom.distinctNames ? 'differently named ' : ''}${xFrom.excludeSelf ? 'other ' : ''}${noun} ${SCOPES[`${xFrom.zone}:${xFrom.of}`] || ''}`.trim();
     }
     case 'selfCounters': return `${xFrom.counterType === '*' ? '' : `${xFrom.counterType} `}counters on it`;
     case 'drawsThisTurn': return 'cards you have drawn this turn';

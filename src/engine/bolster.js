@@ -8,6 +8,10 @@
 // same effect does next waits for the answer, a parked instruction like a
 // scry), an engine seat takes the creature this ranks best. No creature,
 // nothing happens.
+//
+// "Put a +1/+1 counter on a creature you control" (Sword of Truth and Justice)
+// is the same choice among more: `among` holds the words such a permanent's
+// types must have, and nobody looks at toughness.
 
 import { zoneKey } from './seats';
 import { computeStatics, effectiveStats } from './statics';
@@ -17,8 +21,12 @@ import { hasKeywordWithStatics } from '../services/rules';
 const EVASION = ['flying', 'trample', 'menace', 'unblockable', 'shadow', 'horsemanship'];
 
 /** `side`'s creatures tied for the least toughness, now. */
-export const bolsterCandidates = (state, side) => {
+export const bolsterCandidates = (state, side, among = null) => {
   const statics = computeStatics(state);
+  if (among) return (state?.[zoneKey(side, 'Battlefield')] || []).filter(c => {
+    const words = effectiveTypeLine(c, statics).toLowerCase().split(/[\s—–]+/);
+    return !c.phasedOut && among.every(w => w === 'permanent' || words.includes(w));
+  });
   const creatures = (state?.[zoneKey(side, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics)));
   if (!creatures.length) return [];
   const toughness = c => Number(effectiveStats(state, c).toughness) || 0;

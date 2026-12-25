@@ -239,8 +239,10 @@ export const searchBlocks = (problem) => {
     const order = threats.map((_, t) => t).sort((a, b) => weight[b] - weight[a] || threats[a].kind - threats[b].kind || a - b);
     // hope[i][r]: the best each column could still do over attackers i… with r
     // creatures left to block with, every attacker taking its own best line-up.
+    // Never more than there are: a thousand attackers against three creatures.
+    const R = Math.min(T, room, kinds.reduce((n, k) => n + k.count, 0));
     const hope = Array.from({ length: T + 1 }, () => []);
-    for (let i = 0; i <= T; i++) for (let r = 0; r <= T; r++) hope[i].push(new Float64Array(W));
+    for (let i = 0; i <= T; i++) for (let r = 0; r <= R; r++) hope[i].push(new Float64Array(W));
     for (let c = 0; c < W; c++) {
       let open = 0; const savings = [];
       for (let i = T; i >= 0; i--) {
@@ -249,9 +251,10 @@ export const searchBlocks = (problem) => {
           open += now;
           savings.push(now - Math.min(...listOf(t).map(l => l.row[c])));
           savings.sort((a, b) => b - a);
+          if (savings.length > R) savings.length = R;
         }
         let sum = open;
-        for (let r = 0; r <= T; r++) { hope[i][r][c] = sum; sum -= savings[r] || 0; }
+        for (let r = 0; r <= R; r++) { hope[i][r][c] = sum; sum -= savings[r] || 0; }
       }
     }
     const pointsLeft = Array.from({ length: T + 1 }, () => 0);

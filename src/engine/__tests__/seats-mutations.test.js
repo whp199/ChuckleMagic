@@ -358,7 +358,7 @@ describe('1A — control and movement between third seats', () => {
     expect(log(s)).toMatch(/^AI2 mills 2 card\(s\): "One", "Two"\.$/m);
     expect(log(s)).toMatch(/^AI3 exiles 1 card\(s\) from the top of their library: "Top"\.$/m);
     expect(log(s)).toMatch(/^AI may cast "Top" from exile without paying mana costs\.$/m);
-    expect(log(s)).toMatch(/"Victim" dies and moves to AI2's Graveyard\./);
+    expect(log(s)).toMatch(/"Victim" has lethal damage marked and dies\./);
   });
 });
 
@@ -614,6 +614,8 @@ describe('1A — the two-seat game is the special case (pre-step output, built b
       permanentLeftThisTurn: { player: true, ai: true },
       // EDHREC cluster 541 — and that a permanent card reached each seat's graveyard (descend).
       descendedThisTurn: { player: true, ai: true },
+      // ... and which cards went to each graveyard (Ravenous Trap).
+      cardsBuriedThisTurn: { player: ['player_bear'], ai: ['ai_titan'] },
       // EDHREC cluster 562 — and how many permanents went to a graveyard from the battlefield (gravestorm).
       permanentsToGraveyardThisTurn: { count: 2, turn: turnOrdinal(state) },
       logHistory: [

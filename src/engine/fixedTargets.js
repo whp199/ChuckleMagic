@@ -13,7 +13,7 @@ export const fixedTargetLegal = (state, card, controller, id, spec = fixedSpellT
   // a stack object is judged as a spell, anything else as a permanent.
   if (spec?.zone === 'stack' || (spec?.spells && state.stack?.some(i => i.instanceId === id))) {
     const item = state.stack?.find(i => i.instanceId === id);
-    return !!item && item.card?.instanceId !== card.instanceId && matchesCounterFilter(item, { any: true });
+    return !!item && item.card?.instanceId !== card.instanceId && (!spec.opponentOnly || item.controller !== controller) && matchesCounterFilter(item, { any: true });
   }
   // EDHREC cluster 277 — "each of up to X targets" (Crackle with Power): a player too.
   if (spec?.anyTarget && liveSeats(state).includes(id)) return legalPlayerTargets(state, controller, card).includes(id);

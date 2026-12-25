@@ -2,7 +2,7 @@ import { hiddenAwayCard } from './hideaway';
 import {applyMutations, enterBattlefieldBatch, prepareBattlefieldBatch} from './mutations';
 import {auraEntryHostRefs} from './auraEntry';
 import {registerEntryTransaction, parkEntryTransaction, parkEntryCloneTransaction, entryTransactionContext} from './entryTransactions';
-import {asSeat, zoneKey, labelFor} from './seats';
+import {asSeat, zoneKey, labelFor, findPermanent} from './seats';
 import {ownerOf} from './ownership';
 import {shuffle} from '../services/gameEngine';
 import {isAura} from './auras';
@@ -147,7 +147,7 @@ export const completeLibraryEntry = (state, data, ctx = {}) => {
   // keeps it.
   const afterSearch = (request.afterSearchEffects || []).filter(e => !(e?.onlyIfSearched && request.declined));
   const finished = finishSearchSpell(next, request.card, request.spellController || controller, afterSearch,
-    {...ctx,...(request.exileOnResolve !== undefined ? {exileOnResolve:request.exileOnResolve} : {}),
+    {...ctx,...(entrants.length === 1 ? {foundId:entrants[0].instanceId} : {}),...(request.exileOnResolve !== undefined ? {exileOnResolve:request.exileOnResolve} : {}),
       ...(request.rebound !== undefined ? {rebound:request.rebound} : {}),
       ...(request.targetCardId !== undefined ? {targetCardId:request.targetCardId} : {}),
       ...(request.targetEnteredAt !== undefined ? {targetEnteredAt:request.targetEnteredAt} : {}),
@@ -161,6 +161,10 @@ registerEntryTransaction('libraryEntry', completeLibraryEntry);
 
 // All tutor finishes share the ordinary spell-disposal path, including copies,
 // flashback and effects that shuffle or exile the resolving spell itself.
-export const finishSearchSpell = (state, card, controller, afterSearchEffects = [], ctx = {}) =>
-  applyMutations(state, toMutations({effects:afterSearchEffects},{controller,sourceCard:card,state}),
+// The one permanent a search put onto the battlefield is the "it" and the "that
+// land" of what is printed after it (Savage Order, Fabled Passage).
+export const finishSearchSpell = (state, card, controller, afterSearchEffects = [], {foundId, ...ctx} = {}) => {
+  const found = foundId ? findPermanent(state, foundId)?.card : null;
+  return applyMutations(state, toMutations({effects:afterSearchEffects},{controller,sourceCard:card,state,...(found?{subject:found}:{})}),
     controller, {...ctx,resolvingCard:card});
+};

@@ -1,0 +1,335 @@
+{
+ "Scute Swarm": {
+  "name": "Scute Swarm",
+  "typeLine": "Creature — Insect",
+  "rulesText": "Landfall — Whenever a land you control enters, create a 1/1 green Insect creature token. If you control six or more lands, create a token that's a copy of this creature instead.",
+  "manaCost": "{2}{G}",
+  "cmc": 3,
+  "power": "1",
+  "toughness": "1",
+  "loyalty": null,
+  "keywords": [
+   "Landfall"
+  ],
+  "colors": [
+   "G"
+  ],
+  "colorIdentity": [
+   "G"
+  ],
+  "layout": "normal"
+ },
+ "Soul Warden": {
+  "name": "Soul Warden",
+  "typeLine": "Creature — Human Cleric",
+  "rulesText": "Whenever another creature enters, you gain 1 life.",
+  "manaCost": "{W}",
+  "cmc": 1,
+  "power": "1",
+  "toughness": "1",
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "W"
+  ],
+  "colorIdentity": [
+   "W"
+  ],
+  "layout": "normal"
+ },
+ "Impact Tremors": {
+  "name": "Impact Tremors",
+  "typeLine": "Enchantment",
+  "rulesText": "Whenever a creature you control enters, this enchantment deals 1 damage to each opponent.",
+  "manaCost": "{1}{R}",
+  "cmc": 2,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "R"
+  ],
+  "colorIdentity": [
+   "R"
+  ],
+  "layout": "normal"
+ },
+ "Cathars' Crusade": {
+  "name": "Cathars' Crusade",
+  "typeLine": "Enchantment",
+  "rulesText": "Whenever a creature you control enters, put a +1/+1 counter on each creature you control.",
+  "manaCost": "{3}{W}{W}",
+  "cmc": 5,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "W"
+  ],
+  "colorIdentity": [
+   "W"
+  ],
+  "layout": "normal"
+ },
+ "Parallel Lives": {
+  "name": "Parallel Lives",
+  "typeLine": "Enchantment",
+  "rulesText": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.",
+  "manaCost": "{3}{G}",
+  "cmc": 4,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "G"
+  ],
+  "colorIdentity": [
+   "G"
+  ],
+  "layout": "normal"
+ },
+ "Doubling Season": {
+  "name": "Doubling Season",
+  "typeLine": "Enchantment",
+  "rulesText": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.\nIf an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead.",
+  "manaCost": "{4}{G}",
+  "cmc": 5,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "G"
+  ],
+  "colorIdentity": [
+   "G"
+  ],
+  "layout": "normal"
+ },
+ "Anointed Procession": {
+  "name": "Anointed Procession",
+  "typeLine": "Enchantment",
+  "rulesText": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.",
+  "manaCost": "{3}{W}",
+  "cmc": 4,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "W"
+  ],
+  "colorIdentity": [
+   "W"
+  ],
+  "layout": "normal"
+ },
+ "Ruin Crab": {
+  "name": "Ruin Crab",
+  "typeLine": "Creature — Crab",
+  "rulesText": "Landfall — Whenever a land you control enters, each opponent mills three cards. (To mill a card, a player puts the top card of their library into their graveyard.)",
+  "manaCost": "{U}",
+  "cmc": 1,
+  "power": "0",
+  "toughness": "3",
+  "loyalty": null,
+  "keywords": [
+   "Mill",
+   "Landfall"
+  ],
+  "colors": [
+   "U"
+  ],
+  "colorIdentity": [
+   "U"
+  ],
+  "layout": "normal"
+ },
+ "Grazing Gladehart": {
+  "name": "Grazing Gladehart",
+  "typeLine": "Creature — Antelope",
+  "rulesText": "Landfall — Whenever a land you control enters, you may gain 2 life.",
+  "manaCost": "{2}{G}",
+  "cmc": 3,
+  "power": "2",
+  "toughness": "2",
+  "loyalty": null,
+  "keywords": [
+   "Landfall"
+  ],
+  "colors": [
+   "G"
+  ],
+  "colorIdentity": [
+   "G"
+  ],
+  "layout": "normal"
+ },
+ "Rampaging Baloths": {
+  "name": "Rampaging Baloths",
+  "typeLine": "Creature — Beast",
+  "rulesText": "Trample\nLandfall — Whenever a land you control enters, create a 4/4 green Beast creature token.",
+  "manaCost": "{4}{G}{G}",
+  "cmc": 6,
+  "power": "6",
+  "toughness": "6",
+  "loyalty": null,
+  "keywords": [
+   "Trample",
+   "Landfall"
+  ],
+  "colors": [
+   "G"
+  ],
+  "colorIdentity": [
+   "G"
+  ],
+  "layout": "normal"
+ },
+ "Magda, Brazen Outlaw": {
+  "name": "Magda, Brazen Outlaw",
+  "typeLine": "Legendary Creature — Dwarf Berserker",
+  "rulesText": "Other Dwarves you control get +1/+0.\nWhenever a Dwarf you control becomes tapped, create a Treasure token.\nSacrifice five Treasures: Search your library for an artifact or Dragon card, put that card onto the battlefield, then shuffle.",
+  "manaCost": "{1}{R}",
+  "cmc": 2,
+  "power": "2",
+  "toughness": "1",
+  "loyalty": null,
+  "keywords": [
+   "Treasure"
+  ],
+  "colors": [
+   "R"
+  ],
+  "colorIdentity": [
+   "R"
+  ],
+  "layout": "normal"
+ },
+ "Dwarven Grunt": {
+  "name": "Dwarven Grunt",
+  "typeLine": "Creature — Dwarf",
+  "rulesText": "Mountainwalk (This creature can't be blocked as long as defending player controls a Mountain.)",
+  "manaCost": "{R}",
+  "cmc": 1,
+  "power": "1",
+  "toughness": "1",
+  "loyalty": null,
+  "keywords": [
+   "Landwalk",
+   "Mountainwalk"
+  ],
+  "colors": [
+   "R"
+  ],
+  "colorIdentity": [
+   "R"
+  ],
+  "layout": "normal"
+ },
+ "Archangel of Tithes": {
+  "name": "Archangel of Tithes",
+  "typeLine": "Creature — Angel",
+  "rulesText": "Flying\nAs long as this creature is untapped, creatures can't attack you or planeswalkers you control unless their controller pays {1} for each of those creatures.\nAs long as this creature is attacking, creatures can't block unless their controller pays {1} for each of those creatures.",
+  "manaCost": "{1}{W}{W}{W}",
+  "cmc": 4,
+  "power": "3",
+  "toughness": "5",
+  "loyalty": null,
+  "keywords": [
+   "Flying"
+  ],
+  "colors": [
+   "W"
+  ],
+  "colorIdentity": [
+   "W"
+  ],
+  "layout": "normal"
+ },
+ "Jaddi Offshoot": {
+  "name": "Jaddi Offshoot",
+  "typeLine": "Creature — Plant",
+  "rulesText": "Defender\nLandfall — Whenever a land you control enters, you gain 1 life.",
+  "manaCost": "{G}",
+  "cmc": 1,
+  "power": "0",
+  "toughness": "3",
+  "loyalty": null,
+  "keywords": [
+   "Defender",
+   "Landfall"
+  ],
+  "colors": [
+   "G"
+  ],
+  "colorIdentity": [
+   "G"
+  ],
+  "layout": "normal"
+ },
+ "Adeline, Resplendent Cathar": {
+  "name": "Adeline, Resplendent Cathar",
+  "typeLine": "Legendary Creature — Human Knight",
+  "rulesText": "Vigilance\nAdeline's power is equal to the number of creatures you control.\nWhenever you attack, for each opponent, create a 1/1 white Human creature token that's tapped and attacking that player or a planeswalker they control.",
+  "manaCost": "{1}{W}{W}",
+  "cmc": 3,
+  "power": "*",
+  "toughness": "4",
+  "loyalty": null,
+  "keywords": [
+   "Vigilance"
+  ],
+  "colors": [
+   "W"
+  ],
+  "colorIdentity": [
+   "W"
+  ],
+  "layout": "normal"
+ },
+ "Fearless Fledgling": {
+  "name": "Fearless Fledgling",
+  "typeLine": "Creature — Griffin",
+  "rulesText": "Landfall — Whenever a land you control enters, put a +1/+1 counter on this creature. It gains flying until end of turn.",
+  "manaCost": "{1}{W}",
+  "cmc": 2,
+  "power": "1",
+  "toughness": "1",
+  "loyalty": null,
+  "keywords": [
+   "Landfall"
+  ],
+  "colors": [
+   "W"
+  ],
+  "colorIdentity": [
+   "W"
+  ],
+  "layout": "normal"
+ },
+ "Hedron Crab": {
+  "name": "Hedron Crab",
+  "typeLine": "Creature — Crab",
+  "rulesText": "Landfall — Whenever a land you control enters, target player mills three cards. (They put the top three cards of their library into their graveyard.)",
+  "manaCost": "{U}",
+  "cmc": 1,
+  "power": "0",
+  "toughness": "2",
+  "loyalty": null,
+  "keywords": [
+   "Mill",
+   "Landfall"
+  ],
+  "colors": [
+   "U"
+  ],
+  "colorIdentity": [
+   "U"
+  ],
+  "layout": "normal"
+ }
+}

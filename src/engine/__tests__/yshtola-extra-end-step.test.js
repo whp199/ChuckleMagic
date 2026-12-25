@@ -12,7 +12,8 @@
 // Oracle text is real Scryfall text.
 
 import { describe, it, expect } from 'vitest';
-import { matchEffect, getEffectTargetSpec } from '../effects';
+import { matchEffect } from '../effects';
+import { triggerTargetSpec } from '../abilities';
 import { emitEvent } from '../events';
 import { resolveScriptedItem } from '../resolution';
 import { applyMutations } from '../mutations';
@@ -52,9 +53,10 @@ const stackedFor = (side, battlefield) => {
 };
 
 describe('routing and the spec', () => {
-  it('the wrapper routes to the named entry, above blink', () => {
+  it('0.102: the wrapper carries both sentences as read, and no named entry stands above them', () => {
     const { item } = stackedFor('player', [yshtola('player')]);
-    expect(matchEffect(item.card)?.id).toBe('yshtola-extra-end-step');
+    expect(matchEffect(item.card)).toBeFalsy();
+    expect(item.card.ability.effects.map(e => e.kind)).toEqual(['blinkTarget', 'additionalEndStep']);
   });
 
   it('casting Y\'shtola the CARD matches no entry (the S1 gate)', () => {
@@ -63,11 +65,10 @@ describe('routing and the spec', () => {
 
   it('the spec narrows to own creatures', () => {
     const { item } = stackedFor('player', [yshtola('player')]);
-    const spec = getEffectTargetSpec(item.card);
-    expect(spec.side).toBe('own');
+    const spec = triggerTargetSpec(item.card.ability, item.card.originalCard);
+    expect(spec.ownSideOnly).toBe(true);
     expect(spec.legal(card('Bear', 'Creature — Bear', ''))).toBe(true);
     expect(spec.legal(card('Rock', 'Artifact', '', { power: null, toughness: null }))).toBe(false);
-    expect(spec.hint).toBe('a creature you control');
   });
 });
 
@@ -89,10 +90,10 @@ describe('the rung asks instead of resolving with null', () => {
     const out = resolveScriptedItem(withTarget, { ...item, targetCardId: 'ys_bear' }, {});
     expect(out.handled).toBe(true);
     expect(out.state.extraEndSteps).toBe(1);
-    expect(out.state.logHistory.join('\n')).toMatch(/blinks "Grizzly Bears"/);
+    expect(out.state.logHistory.join('\n')).toMatch(/"Grizzly Bears" moves to (?:.*)exile/i);
     expect(out.state.logHistory.join('\n')).toMatch(/additional end step/i);
-    // The bear went and came back.
-    expect(out.state.playerBattlefield.some(c => c.instanceId === 'ys_bear')).toBe(true);
+    // The bear went and came back, a new object (CR 400.7).
+    expect(out.state.playerBattlefield.find(c => c.instanceId === 'ys_bear').enteredAt).toBeGreaterThan(0);
   });
 
   it('in the SECOND end step: blink, but no third end step', () => {
@@ -109,11 +110,12 @@ describe('the rung asks instead of resolving with null', () => {
     expect(out.state.logHistory.join('\n')).toMatch(/not the first end step/);
   });
 
-  it('Esc (skipTargeting) resolves as the honest no-target line', () => {
+  it('its target gone, it does nothing and adds no end step (CR 608.2b)', () => {
     const { state, item } = stackedFor('player', [yshtola('player')]);
-    const out = resolveScriptedItem(state, item, { skipTargeting: true });
+    const out = resolveScriptedItem({ ...state, playerBattlefield: [] }, item, { skipTargeting: true });
     expect(out.handled).toBe(true);
-    expect(out.state.logHistory.join('\n')).toMatch(/no target to blink/);
+    expect(out.state.logHistory.join('\n')).toMatch(/no legal target remains/);
+    expect(out.state.extraEndSteps || 0).toBe(0);
   });
 
   it('AI-controlled: self-picks an AI creature, never the player\'s', () => {
@@ -124,7 +126,7 @@ describe('the rung asks instead of resolving with null', () => {
     expect(out.handled).toBe(true);
     // The only legal own creature is Y'shtola herself; she gets blinked and
     // the extra end step is created.
-    expect(out.state.logHistory.join('\n')).toMatch(/blinks "Y'shtola Rhul"/);
+    expect(out.state.logHistory.join('\n')).toMatch(/"Y'shtola Rhul" moves to (?:.*)exile/i);
     expect(out.state.extraEndSteps).toBe(1);
     expect(out.state.playerBattlefield.some(c => c.instanceId === 'ys_pbear')).toBe(true);
   });

@@ -1,0 +1,5 @@
+{
+"Haunted Fengraf": {"name":"Haunted Fengraf","typeLine":"Land","rulesText":"{T}: Add {C}.\n{3}, {T}, Sacrifice this land: Return a creature card at random from your graveyard to your hand.","manaCost":"","cmc":0,"power":null,"toughness":null,"loyalty":null,"keywords":[],"colors":[],"colorIdentity":[],"layout":"normal"},
+"Scoria Wurm": {"name":"Scoria Wurm","typeLine":"Creature — Wurm","rulesText":"At the beginning of your upkeep, flip a coin. If you lose the flip, return this creature to its owner's hand.","manaCost":"{4}{R}","cmc":5,"power":"7","toughness":"7","loyalty":null,"keywords":[],"colors":["R"],"colorIdentity":["R"],"layout":"normal"},
+"Sea-Dasher Octopus": {"name":"Sea-Dasher Octopus","typeLine":"Creature — Octopus","rulesText":"Mutate {1}{U} (If you cast this spell for its mutate cost, put it over or under target non-Human creature you own. They mutate into the creature on top plus all abilities from under it.)\nFlash\nWhenever this creature deals combat damage to a player, draw a card.","manaCost":"{1}{U}{U}","cmc":3,"power":"2","toughness":"2","loyalty":null,"keywords":["Mutate","Flash"],"colors":["U"],"colorIdentity":["U"],"layout":"mutate"}
+}

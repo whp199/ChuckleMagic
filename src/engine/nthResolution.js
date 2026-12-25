@@ -30,7 +30,7 @@ export const nthResolutionClause = (clause) => {
   if (named) {
     const rest = text.slice(named[0].length), starts = [...rest.matchAll(BRANCH_RE)];
     if (!starts.length || starts[0].index !== 0) return null;
-    return { baseClause: `${named[1].trim()}.`, branches: starts.map((m, k) => ({ n: ORDINAL[m[1].toLowerCase()],
+    return { baseClause: `${named[1].trim()}.`, firstOnly: true, branches: starts.map((m, k) => ({ n: ORDINAL[m[1].toLowerCase()],
       text: rest.slice(m.index + m[0].length, k + 1 < starts.length ? starts[k + 1].index : rest.length).trim(), instead: true })) };
   }
   const first = text.search(FIRST_RE);
@@ -52,7 +52,8 @@ export const nthResolutionAbility = (ability, ordinal) => {
   const { nthResolution, ...base } = ability || {};
   const rest = { ...base, nthBranches: nthResolution || [] };
   const branches = (nthResolution || []).filter(b => b.n === ordinal);
-  if (!branches.length) return { ...rest, nthOrdinal: ordinal };
+  // "…if this is the first time" (Omnath, Locus of Creation) says nothing of a fourth.
+  if (!branches.length) return { ...rest, nthOrdinal: ordinal, ...(ability?.nthFirstOnly && ordinal > 1 ? { effects: [], effectText: '' } : {}) };
   const instead = branches.some(b => b.instead);
   const extra = branches.flatMap(b => b.effects || []);
   const text = branches.map(b => b.text).join(' ');

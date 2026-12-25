@@ -8,19 +8,23 @@ import {drawAfterTargetSpec} from './drawAfterShape';
 import {isUnearthAbility} from './unearthShape';
 import {borrowedArtifactSpec} from './borrowedAbilities';
 import {targetRedirectionSpec} from './targetRedirectionSpec';
-import { liveSeats, opponentsOf, seatIsHuman, zoneKey, labelFor, findPermanent } from './seats';
+import { isSeatId, liveSeats, opponentsOf, seatIsHuman, zoneKey, labelFor, findPermanent } from './seats';
 import { hauntExileTargetSpec } from './haunt';
 import { counterTargetSpec, matchesCounterFilter } from './counterTargets';
 import { legalPlayerTargets } from './playerProtection';
-import { effectiveStats, computeStatics } from './statics';
+import { effectiveStats, computeStatics, currentNames } from './statics';
 import { effectiveTypeLine } from './replacements';
+import { cardColors } from './colors';
 import { canTarget } from './targeting';
 import { observeTargetEvents } from './targetEvents';
-import { spellDivisionShape,spellDivisionAmount } from './abilities';
-import { triggerTargetSpec,soleAnyTargetDamage,playerOrWalkerDamage,soleDamageScryX,collapsedModeAbility,distributeCountersSpec,chosenManaPlayerSpec,offeredDrawPlayerSpec,searchPlayerSpec,soleTargetPlayersEach,anyTargetShieldSpec } from './abilities';
+import { aimedPolarity, POLARITY } from './polarity';
+import { spellDivisionShape,spellDivisionAmount,compiledSpellEffects,graveyardVariableSpec } from './abilities';
+import { copyTargetSlots } from './copyTargets';
+import { triggerTargetSpec,sacrificePool,carriedReturn,payGateAim,soleAnyTargetDamage,playerOrWalkerDamage,soleDamageScryX,collapsedModeAbility,distributeCountersSpec,chosenManaPlayerSpec,offeredDrawPlayerSpec,searchPlayerSpec,soleTargetPlayersEach,anyTargetShieldSpec, compiledSpellTargetSpec } from './abilities';
 import {linkedControlShape} from './linkedControl';
 import {creatureTypeNames} from './creatureTypeEffects';
 import {dividedDamageShape,dividedCountersShape,lockDamageDivision,validDamageDivision} from './damageDivision';
+import {matchesFilter} from './abilityCosts';
 import {normalizeCounters} from '../services/rules';
 import {graveyardReturnTargetSpec} from './graveyardReturns';
 import {playerCountersOf} from './playerCounters';
@@ -31,10 +35,12 @@ import {opponentReanimateTargetSpec} from './opponentReanimationShape';
 import { perOpponentTargetsOk, onePerController, perOpponentRefs } from './fixedTargets';
 import { graveyardTypeOk } from './perOpponentGraveyard';
 import { spellManaValue } from './delayedMana';
+import { chooseOpponent } from './threat';
 import { putIntoGraveyardThisTurn } from './graveyardArrivalLedger';
 import { protectionAim } from './shieldAim';
 import { returnAttachedAim, attachMoveTargetSpec, attachPairSpec, attachPairSpecs, attachPairPolicy } from './attachMoveShape';
 import { provokeTargetSpec, rankProvokeTargets } from './provoke';
+import { sharedDrawTargetSpec } from './sharedDrawShape';
 
 // EDHREC cluster 63 — mentor (Legion Warboss): "put a +1/+1 counter on target
 // attacking creature with lesser power", the power compared as it stands.
@@ -130,7 +136,11 @@ export const goadTargetSpec = (ability,sourceCard) => ability?.effects?.length==
 // rider the rung applies after the tokens (a seat aims the Inkling at itself).
 export const playerTokenRider = ability => { const rider = ability?.effects?.length===2 && ability.effects[0].kind==='targetPlayerTokens' ? ability.effects[1] : null;
   return rider?.kind==='conditional' && rider.live===true && rider.condition?.kind==='opponentHasMore' && (rider.then||[]).length===1 && rider.then[0].kind==='becomePrepared' ? rider : null; };
-export const playerTokenTarget = ability => ability?.effects?.[0]?.kind==='targetPlayerTokens' && (ability.effects.length===1 || playerTokenRider(ability))
+// "Target opponent creates a token that's a copy of it" (Wedding Ring) names
+// its player the same way.
+const givesOwnCopy = ability => ability?.effects?.length===1 && ability.effects[0].kind==='tokenCopyOfSelf' && ability.effects[0].forTargetOpponent===true;
+export const playerTokenTarget = ability => givesOwnCopy(ability) ? {zone:'players',opponentOnly:true,hint:'opponent'}
+  : ability?.effects?.[0]?.kind==='targetPlayerTokens' && (ability.effects.length===1 || playerTokenRider(ability))
   ? {zone:'players',opponentOnly:ability.effects[0].opponentOnly,hint:ability.effects[0].opponentOnly?'opponent':'player',...(playerTokenRider(ability)?{beneficialTarget:true}:{})} : null;
 
 // EDHREC cluster 257 — and the grant form (Savage Alliance's "Creatures
@@ -152,7 +162,10 @@ const modalTargetSpec = (ability, sourceCard) => {
 };
 
 // EDHREC cluster 469 — and Jace, the Mind Sculptor's −12, a player-aimed library exile.
-export const playerMillTargetSpec = ability => ability?.effects?.length === 1 &&
+// "Target player mills two cards. You gain 2 life." (Watcher of the Wayside)
+// aims at that one player as well; the life is its controller's.
+export const playerMillTargetSpec = ability => ability?.effects?.length > 0 &&
+  ability.effects.slice(1).every(e => ability.kind === 'triggered' && e.kind === 'life' && e.who === 'you') &&
   // EDHREC cluster 547 — and Nicol Bolas, the Arisen's −12, all but the bottom card.
   ['millPlayer', 'exileLibraryShuffleHand', 'exileLibraryAllButBottom'].includes(ability.effects[0].kind) &&
   // EDHREC cluster 553 — each opponent's is aimed at no one (Jace, Reality Sculptor's 0).
@@ -192,6 +205,19 @@ export const walkerDamageTargetSpec = (ability,sourceCard=null) => {
     ...(walker.opponent?{opponentFaces:true}:{}),sourceCard,legal:()=>false,walkerDamage:true};
 };
 
+// "This creature deals 2 damage to target player or planeswalker" on a
+// trigger (Viashino Pyromancer, Sunscorched Desert): a face, its own
+// controller's too, or a planeswalker, aimed as it goes on the stack
+// (CR 603.3d). "You may have it deal …" asks as it resolves (offeredWalkerDamage).
+export const triggeredWalkerDamageSpec = (ability,sourceCard=null) => {
+  if(ability?.kind!=='triggered'||ability.reflexive||ability.modes?.length)return null;
+  // "You gain 1 life and Axelrod Gunnarson deals 1 damage to …": the life first.
+  const effects=ability.effects||[],burn=effects.length===2&&effects[0].kind==='life'&&effects[0].who==='you'&&Number.isFinite(effects[0].amount)?effects.slice(1):effects;
+  const walker=burn[0]?.optional?null:playerOrWalkerDamage({...ability,effects:burn});
+  return walker?{zone:'damageTargets',hint:walker.opponent?'opponent or planeswalker':'player or planeswalker',planeswalkersOnly:true,
+    ...(walker.opponent?{opponentFaces:true}:{}),sourceCard,entryIdentity:true,preferSeat:'damage',legal:()=>false}:null;
+};
+
 export const activatedDamageTargetSpec = (ability,sourceCard=null) =>
   !['activated','loyalty'].includes(ability?.kind) ? null
     : soleAnyTargetDamage(ability) ? {zone:'damageTargets',hint:'any target',sourceCard,legal:()=>false}
@@ -199,12 +225,14 @@ export const activatedDamageTargetSpec = (ability,sourceCard=null) =>
 
 export const triggeredFlatDamageTargetSpec = (ability,sourceCard=null) => {
   const atom=ability?.kind==='triggered'&&!ability.entrySelfOrType&&soleAnyTargetDamage(ability);
+  if(atom?.before)return triggeredFlatDamageTargetSpec({...ability,effects:ability.effects.slice(atom.before.length)},sourceCard);
   // EDHREC cluster 158 — or sized by the cast spell's mana value (Kaervek).
   // EDHREC cluster 285 — "any target that isn't a commander" (Lozhan).
   // EDHREC cluster 286 — or by a count of the board (Smaug's Treasures).
   // EDHREC cluster 294 — or by the creature a reflexive gate sacrificed (Ziatora).
   return atom&&!ability.effects[0].optional&&(Number.isFinite(atom.amount)||atom.subjectMv||atom.xCount||(ability.reflexive&&(atom.fromCost||atom.eventAmount)))
     ? {zone:'damageTargets',hint:ability.effects[0].nonCommander?'any target that isn\'t a commander':'any target',sourceCard,entryIdentity:true,legal:()=>false,
+      ...(/\bother\b/i.test(ability.effects[0].target)&&sourceCard?{excludeIds:[sourceCard.instanceId],hint:'any other target'}:{}),
       ...(ability.effects[0].nonCommander?{excludeCommanders:true}:{})}:null;
 };
 
@@ -231,12 +259,16 @@ export const graveyardCopyShape = ability => {
  * graveyard", Soul-Guide Lantern's entry trigger) is not this shape and keeps
  * its inline emitter. Returns { exile, riders } or null.
  */
+const plainMint = e => e.kind === 'token' && Number.isFinite(e.amount) && e.amount > 0 && !e.xFrom && !e.who && !e.target;
 export const graveyardExileRiderShape = (ability) => {
   const effects = ability?.effects || [];
-  const exile = effects[0];
+  // What is printed in front of the exile (Restless Cottage's Food) is done first.
+  const first = effects.findIndex(e => !(plainMint(e) || e.kind === 'life' && Number.isFinite(e.amount)));
+  const before = ability?.kind === 'triggered' ? effects.slice(0, Math.max(0, first)) : [];
+  const exile = effects[before.length];
   if (!exile || exile.kind !== 'exileTarget' || exile.zone !== 'graveyard') return null;
-  const riders = effects.slice(1);
-  if (!riders.length && !exile.cardTypes?.length && !exile.audience) return null;
+  const riders = effects.slice(before.length + 1);
+  if (!before.length && !riders.length && !exile.cardTypes?.length && !exile.audience) return null;
   // EDHREC cluster 533 — "with mana value X" (Lazotep Quarry) is read only
   // where the activation's own {X} is that card's mana value.
   if (exile.mvX && !(ability.kind === 'activated' && (ability.costs || []).some(c => c.kind === 'mana' && c.cost?.x > 0))) return null;
@@ -249,36 +281,48 @@ export const graveyardExileRiderShape = (ability) => {
   // EDHREC cluster 387 — and a plain token mint after it (The Ooze's Mutagen).
   // EDHREC cluster 533 — and the exile of the other tokens of a type behind
   // that copy (Abyssal Harvester's Nightmares).
-  const riderOk = (e, i) => e.kind === 'life' || e.kind === 'tokenCopyOfSubject' || (e.kind === 'exileOtherTokens' && riders[i - 1]?.kind === 'tokenCopyOfSubject') ||
+  // What can follow without another target or question: life, a plain token,
+  // damage to each opponent, a counter on the source — alone, or for the card
+  // of one type and otherwise (Klothys, God of Destiny).
+  const selfCounter = e => e.kind === 'counter' && /^this (?:creature|permanent|artifact)$/i.test(String(e.target || ''));
+  const asked = e => e.kind === 'mana' && ability.kind === 'triggered' && Array.isArray(e.choice) && e.choice.every(c => /^\{[WUBRG]\}$/.test(c));
+  const plain = e => e.kind === 'life' || (e.kind === 'draw' && Number.isFinite(e.amount) && e.who === 'you' && !e.optional) || (e.kind === 'subjectControllerLifeLoss' && !e.optional) || selfCounter(e) || plainMint(e) || asked(e) || (e.kind === 'damage' && e.target === 'each opponent' && Number.isFinite(e.amount));
+  const riderOk = (e, i) => e.kind === 'life' || (selfCounter(e) && Number.isFinite(e.amount)) || e.kind === 'tokenCopyOfSubject' || (['exileOtherTokens', 'grantItUntilNextTurn'].includes(e.kind) && riders[i - 1]?.kind === 'tokenCopyOfSubject') ||
     (e.kind === 'mana' && (e.anyColor || e.produces) && !e.variable && !e.choice) ||
-    (e.kind === 'token' && Number.isFinite(e.amount) && e.amount > 0 && !e.xFrom && !e.who && !e.target) ||
+    // "Then populate" (Selesnya Eulogist) asks nothing before the exile either.
+    plainMint(e) || e.kind === 'populate' ||
     // EDHREC cluster 546 — "If no cards are in that graveyard, flip this
     // creature." (Nezumi Graverobber): the rung reads the graveyard after the exile.
     (e.kind === 'conditional' && e.condition?.kind === 'thatGraveyardEmpty' && (e.then || []).length === 1 && e.then[0].kind === 'flipSelf') ||
-    (e.kind === 'conditional' && e.condition?.kind === 'exiledCardType' && (e.then || []).length > 0 &&
-      (e.then || []).every(t => (t.kind === 'counter' && /^this (?:creature|permanent|artifact)$/i.test(String(t.target || ''))) || t.kind === 'life')) ||
+    (e.kind === 'conditional' && !e.reflexive && e.condition?.kind === 'exiledCardType' && (e.then || []).length > 0 &&
+      [...e.then, ...(e.otherwise || [])].every(plain)) ||
     // EDHREC cluster 416 — the reflexive counter on a creature its controller
     // controls (Agatha's Soul Cauldron), stacked by the rung with its target.
     (e.kind === 'conditional' && e.reflexive && e.condition?.kind === 'exiledCardType' && (e.then || []).length === 1 &&
       e.then[0].kind === 'counter' && /^target creature you control$/i.test(String(e.then[0].target || '')));
-  return riders.every(riderOk) ? { exile, riders } : null;
+  return riders.every(riderOk) ? { exile, riders, before } : null;
 };
 
 export const graveyardTargetSpec = (ability,triggerContext=null) => {
-  const returning=graveyardReturnTargetSpec(ability,triggerContext);if(returning)return returning;
+  const back=carriedReturn(ability);
+  const returning=graveyardReturnTargetSpec(back||ability,triggerContext);if(returning)return back?{...returning,graveyardReturn:false}:returning;
   // The Beamtown Bullies — the card the opponent whose turn it is will take.
   const donated=opponentReanimateTargetSpec(ability);if(donated)return donated;
   const exileShape=graveyardExileRiderShape(ability);
   if(exileShape){
-    const {cardTypes=[],audience,putThisTurn}=exileShape.exile;
-    const typeWords=cardTypes.length?cardTypes.join(' or ')+' card':'card';
+    const {cardTypes=[],cardColors:colors,audience,putThisTurn}=exileShape.exile;
+    const typeWords=(colors?colors.join(' or ')+' ':'')+(cardTypes.length?cardTypes.join(' or ')+' card':'card');
     return {zone:'graveyard',ownSideOnly:audience==='own',opponentOnly:audience==='opponent',
-      // EDHREC cluster 167 — "up to one" (Lord Skitter).
-      ...(exileShape.exile.targetMin===0?{min:0,max:1}:{}),
-      hint:`${typeWords} in ${audience==='own'?'your':audience==='opponent'?"an opponent's":'a'} graveyard${exileShape.exile.mvX?' (X is its mana value)':putThisTurn?' that was put there this turn':''}`,
+      ...(audience==='named'?{targetSeat:ability.targetSeat||null}:{}),
+      // EDHREC cluster 167 — "up to one" (Lord Skitter). A "you may exile"
+      // (Zombie Cannibal) is declined the same way, by choosing no card.
+      ...(exileShape.exile.targetMin===0||exileShape.exile.optional?{min:0,max:1}:{}),
+      // A card exiled for its own sake is an opponent's, for an engine seat.
+      ...(ability.kind==='triggered'&&!audience&&!exileShape.riders.some(e=>e.kind==='tokenCopyOfSubject')&&!exileShape.exile.castWindow?{othersFirst:true}:{}),
+      hint:`${typeWords} in ${audience==='own'?'your':audience==='opponent'?"an opponent's":audience==='named'?"that player's":'a'} graveyard${exileShape.exile.mvX?' (X is its mana value)':putThisTurn?' that was put there this turn':''}`,
       // EDHREC cluster 323 — "permanent card" is any permanent type (Savvy Trader).
       // EDHREC cluster 533 — "that was put there this turn" (Abyssal Harvester).
-      legal:(card,statics,state)=>(!cardTypes.length||cardTypes.some(type=>type==='permanent'?/\b(?:artifact|creature|enchantment|land|planeswalker|battle)\b/i.test(card?.typeLine||'')
+      legal:(card,statics,state)=>(!colors||colors.some(color=>cardColors(card).has(color)))&&(!cardTypes.length||cardTypes.some(type=>type==='permanent'?/\b(?:artifact|creature|enchantment|land|planeswalker|battle)\b/i.test(card?.typeLine||'')
         :new RegExp(`\\b${type}\\b`,'i').test(card?.typeLine||'')))&&(!putThisTurn||(!!state&&putIntoGraveyardThisTurn(state,card)))};
   }
   // EDHREC cluster 395 — the plain trigger "exile (up to one) target card from
@@ -287,7 +331,7 @@ export const graveyardTargetSpec = (ability,triggerContext=null) => {
   // rather than declining it at resolution for want of a target.
   { const plain=ability?.kind==='triggered'&&ability.effects?.length===1?ability.effects[0]:null;
     if(plain?.kind==='exileTarget'&&plain.zone==='graveyard'&&!plain.cardTypes?.length&&!plain.audience)
-      return {zone:'graveyard',...(plain.targetMin===0?{min:0,max:1}:{}),hint:'card in a graveyard',legal:()=>true}; }
+      return {zone:'graveyard',othersFirst:true,...(plain.targetMin===0||plain.optional?{min:0,max:1}:{}),hint:'card in a graveyard',legal:()=>true}; }
   // EDHREC cluster 533 — Likeness Looter's creature card, announced as the
   // ability is activated (its mana value is the {X} paid).
   { const copy=ability?.kind==='activated'&&ability.effects?.length===1&&ability.effects[0].kind==='becomeCopyFromGraveyard'&&ability.effects[0].mvX?ability.effects[0]:null;
@@ -319,15 +363,39 @@ export const graveyardTargetSpec = (ability,triggerContext=null) => {
     legal:card=>typeRe.test(card?.typeLine||'') };
 };
 
+/**
+ * The graveyard card a spell or an activated ability was aimed at, while it is
+ * still one it may target (CR 601.2c, 608.2b); null for a trigger, or with no
+ * target announced. Its rung then asks nothing.
+ */
+export const announcedGraveCard = (state,item) => announcedIn(state,item,'graveyard');
+/** And the player it was aimed at, while that player may still be targeted. */
+export const announcedSeat = (state,item) => announcedIn(state,item,'players')?.instanceId||null;
+const announcedIn = (state,item,zone) => {
+  if(!item?.targetCardId||!item.card||item.card.isTrigger||isSeatId(item.targetCardId)!==(zone==='players'))return null;
+  const source=item.card.originalCard||item.card,spec=item.card.isAbility?item.card.ability&&triggerTargetSpec(item.card.ability,source):compiledSpellTargetSpec(item.card);
+  return spec?.zone===zone?zoneTargetCandidates(state,{...spec,sourceCard:source},item.controller).find(c=>c.instanceId===item.targetCardId)||null:null;
+};
+
 export const sameNameTargetSpec = (ability,sourceCard) => ability?.effects?.length===1 && ability.effects[0].kind==='destroySameName'
   ? {zone:'battlefield',min:0,max:1,sourceCard,sameName:true,hint:'other creature with the same name',legal:(card,statics,state)=>{
     const live=findPermanent(state,sourceCard?.instanceId)?.card;
     const source=live && live.enteredAt===sourceCard?.enteredAt ? live : sourceCard;
     return !(card.instanceId===sourceCard?.instanceId && card.enteredAt===sourceCard?.enteredAt) &&
-      card.name===source?.name && /\bcreature\b/i.test(effectiveTypeLine(card,statics));
+      (names => names(card)===names(source))(currentNames(state)) && /\bcreature\b/i.test(effectiveTypeLine(card,statics));
   }} : null;
 
+// "Return target spell or permanent to its owner's hand" (Venser, Shaper
+// Savant): of a trigger, one object of the stack or of the battlefield.
+export const spellOrPermanentBounceSpec = (ability, stackItemId = null, sourceCard = null) => {
+  const back = ability?.kind === 'triggered' && ability.effects?.length === 1 && ability.effects[0].kind === 'bounce' ? ability.effects[0] : null;
+  const kind = back && /^spell or (permanent|nonland permanent|creature)$/i.exec(back.target || '');
+  return kind ? {zone:'spellOrPermanent',types:[kind[1].toLowerCase()],hint:back.target,sourceCard,excludeStackId:stackItemId,entryIdentity:true,legal:()=>false,
+    ...(back.optional||back.targetMin===0?{min:0,max:1}:{})} : null;
+};
+
 export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = null, triggerContext = null) =>
+  spellOrPermanentBounceSpec(ability,stackItemId,sourceCard) ||
   (counterStorageShape(ability)?.kind==='moveSelfCounters'?{...triggerTargetSpec(ability),zone:'battlefield',sourceCard,entryIdentity:true,beneficialTarget:true}:null) ||
   // EDHREC cluster 298 — a trigger's distribution (Court of Garenbrig): up to
   // two creatures, chosen as it goes on the stack.
@@ -361,7 +429,7 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
     legal:(card,statics)=>card.instanceId!==sourceCard?.instanceId&&/\bcreature\b/i.test(effectiveTypeLine(card,statics))}:null) ||
   borrowedArtifactSpec(ability,sourceCard) ||
   sameNameTargetSpec(ability,sourceCard) ||
-  triggeredFlatDamageTargetSpec(ability,sourceCard) ||
+  triggeredFlatDamageTargetSpec(ability,sourceCard) || triggeredWalkerDamageSpec(ability,sourceCard) ||
   damageScryTargetSpec(ability,sourceCard) ||
   // EDHREC cluster 560 — provoke: target creature defending player controls.
   provokeTargetSpec(ability, sourceCard, triggerContext) ||
@@ -387,6 +455,11 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
   // EDHREC cluster 342 — a gate's targeted payoff (Masked Vandal), aimed as the trigger goes on the stack.
   (ability?.kind==='triggered'&&ability.effects?.length===1&&ability.effects[0].kind==='sacrificeGate'&&ability.effects[0].targeted&&triggerTargetSpec(ability)
     ?{...triggerTargetSpec(ability),zone:'battlefield',sourceCard}:null) ||
+  // … and a price's (Frenzied Goblin, Kalastria Highborn).
+  gatedAimSpec(ability,stackItemId,sourceCard,triggerContext) ||
+  // Flumph, a trigger's "you and target opponent each draw a card": the
+  // opponent is named as it goes on the stack (CR 603.3d), a gift like any draw.
+  (ability?.kind==='triggered'&&sharedDrawTargetSpec(ability)?{...sharedDrawTargetSpec(ability),sourceCard}:null) ||
   randomDiscardSpec(ability) || playerTokenTarget(ability) || chosenManaPlayerSpec(ability) || offeredDrawPlayerSpec(ability) || searchPlayerSpec(ability) ||
   // EDHREC cluster 547 — the opponent, or their creature or planeswalker, a
   // returning Aura is put onto (Accursed Witch, Radiant Grace, Vengeful
@@ -402,7 +475,33 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
     ?{...triggerTargetSpec(ability),...(ability.effects[0].who==='target'?{}:{zone:'battlefield'}),sourceCard}:null) ||
   (fixedAbilityTargets(ability) ? {...fixedAbilityTargets(ability),sourceCard} : null) ||
   drawAfterTargetSpec(ability) || graveyardTargetSpec(ability,triggerContext) || counterTargetSpec(ability, stackItemId) || playerMillTargetSpec(ability) || graveyardBottomTargetSpec(ability) || playerBoardPumpSpec(ability) || playerCreatureCounterSpec(ability) || sacrificeOrDamageTargetSpec(ability) || entryDamageTargetSpec(ability,sourceCard) ||
-  eldraziPlayerTargetSpec(ability);
+  eldraziPlayerTargetSpec(ability) || triggeredPlayerTargetSpec(ability,sourceCard);
+
+// Any other trigger that aims at a player ("target opponent sacrifices a
+// creature", Trial of Ambition) names that player as it goes on the stack too
+// (CR 603.3d).
+function triggeredPlayerTargetSpec(ability,sourceCard) {
+  const spec=ability?.kind==='triggered'?triggerTargetSpec(ability,sourceCard):null;
+  if(spec?.zone!=='players')return null;
+  const edict=ability.effects.find(e=>e.kind==='keepSacrifice'&&e.targetPlayer);
+  return {...spec,sourceCard,...(edict?{victimOf:edict}:{})};
+}
+// EDHREC cluster 155 — a targeted edict (Liliana of the Veil's −2): the
+// opponent with the fewest candidates, so the one they lose hurts most.
+export const edictVictim=(state,edict,seats,staticsMap=null)=>{
+  const statics=staticsMap||computeStatics(state);
+  return seats.map(seat=>({seat,n:sacrificePool(state[zoneKey(seat,'Battlefield')]||[],edict.filter||'creature',{nontoken:!!edict.nontoken,staticsMap:statics}).length}))
+    .filter(p=>p.n>0).sort((a,b)=>a.n-b.n)[0]?.seat||null;
+};
+
+// The one target of what a trigger's price buys (abilities.js payGateAim).
+function gatedAimSpec(ability,stackItemId,sourceCard,triggerContext) {
+  const aim=payGateAim(ability);
+  if(!aim)return null;
+  const spec=announcedTargetSpec(aim,stackItemId,sourceCard,triggerContext)||triggerTargetSpec(aim,sourceCard);
+  return spec?{...spec,zone:spec.zone||'battlefield',sourceCard,entryIdentity:true,
+    ...(aimedPolarity(aim.effects)===POLARITY.GIFT||aim.effects.some(e=>e.kind==='tapTarget'&&(e.untap||e.toggle))?{beneficialTarget:true}:{})}:null;
+}
 
 // EDHREC cluster 128 — the Eldrazi's player targets, asked as the trigger is
 // put on the stack: Ulamog, the Defiler's "target opponent" and Emrakul, the
@@ -440,12 +539,20 @@ export const collapseAnnouncedMode = (item, index) => {
 };
 // A collapsed mode's own target, required unless optional or "up to one".
 const modeTargetSpecOf = (ability, index, source) => {
-  const spec = triggerTargetSpec(collapsedModeAbility(ability, index), source);
+  const mode = collapsedModeAbility(ability, index);
+  // A mode that returns a card from the graveyard needs one there (CR 603.3c).
+  if (mode?.effects.length === 1 && mode.effects[0].kind === 'regrowth') {
+    const filter = mode.effects[0].filter;
+    return { zone: 'graveyard', ownSideOnly: true, legal: card => !filter || matchesFilter(card, filter, source) };
+  }
+  const spec = triggerTargetSpec(mode, source) || announcedTargetSpec(mode, null, source);
   return spec ? { ...spec, zone: spec.zone || 'battlefield', sourceCard: source } : null;
 };
 
 export const announcedTriggerSpec = item => {
   const ability = item?.card?.ability;
+  // Nothing is announced for a trigger nobody can read (abilityTriggers.js settleTrigger).
+  if (ability?.unreadTrigger) return null;
   const division=dividedDamageShape(ability);
   if(division&&item.damageTargetsDraft)return {zone:'damageDivision',amount:division.amount,targets:item.damageTargetsDraft};
   // EDHREC cluster 110 — the counters division step: the source's counters
@@ -496,7 +603,7 @@ export const zoneTargetCandidates = (state,spec,controller) => {
   // picker and its copy's new target): the spells on the stack, never an
   // ability (each marked `onStack`), then the permanents of `types`.
   if (spec?.zone === 'spellOrPermanent') return [
-    ...zoneTargetCandidates(state,{...spec,zone:'stack',legal:item=>matchesCounterFilter(item,{any:true})},controller).map(c=>({...c,onStack:true})),
+    ...zoneTargetCandidates(state,{...spec,zone:'stack',legal:item=>(!spec.opponentOnly||item.controller!==controller)&&matchesCounterFilter(item,{any:true})},controller).map(c=>({...c,onStack:true})),
     ...zoneTargetCandidates(state,{...spec,zone:'battlefield'},controller)];
   if (spec?.zone === 'battlefield') {
     const statics=computeStatics(state),found=findPermanent(state,spec.sourceCard?.instanceId)?.card;
@@ -508,9 +615,12 @@ export const zoneTargetCandidates = (state,spec,controller) => {
     // EDHREC cluster 302 — and only the seat the event named ("target creature that player controls", Alela).
     const legal=liveSeats(state).filter(side=>(!spec.opponentOnly||side!==controller)&&(!spec.ownSideOnly||side===controller)&&(!spec.targetSeat||side===spec.targetSeat)).flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).filter(card=> !card.phasedOut &&
       !(spec.excludeSelf&&spec.sourceCard?.instanceId&&card.instanceId===spec.sourceCard.instanceId) &&
-      (spec.types ? spec.types.some(type=>admitsType(card,type)) : spec.legal(card,statics,state)) &&
+      (spec.sharedCreatureType||!spec.excludeIds?.includes(card.instanceId)) &&
+      (spec.types ? spec.types.some(type=>admitsType(card,type)) : spec.legal(card,statics,state,controller,source)) &&
       // EDHREC cluster 276 — "with an even mana value" (zero is even; face down is zero).
       (!spec.evenManaValue||(card.faceDown||card.isFaceDown?0:spellManaValue({...card,xValue:0}))%2===0) &&
+      // "a permanent that's one or more colors" (Ugin, Eye of the Storms): never a colorless one.
+      (!spec.colored||cardColors(card,statics).size>0) &&
       canTarget(source,controller,card,side,statics)).map(card=>({...card,owner:side})));
     // EDHREC cluster 512 — "that share a creature type" (Secret Tunnel): with
     // picks made (`excludeIds`), a creature sharing a type with each of them;
@@ -528,10 +638,10 @@ export const zoneTargetCandidates = (state,spec,controller) => {
     // EDHREC cluster 120 — Fury's division names creatures and planeswalkers only.
     // EDHREC cluster 257 — "target opponent or planeswalker" (Collective
     // Defiance): opponents' faces and planeswalkers only.
-    return [...(spec.permanentsOnly?[]:legalPlayerTargets(state,controller,spec.sourceCard).filter(side=>!spec.opponentFaces||side!==controller)).map(side=>({instanceId:side,owner:side,name:labelFor(side),typeLine:'Player',isPlayerTarget:true})),
+    return [...(spec.permanentsOnly?[]:legalPlayerTargets(state,controller,spec.sourceCard).filter(side=>(!spec.opponentFaces||side!==controller)&&!spec.excludeIds?.includes(side))).map(side=>({instanceId:side,owner:side,name:labelFor(side),typeLine:'Player',isPlayerTarget:true})),
       // EDHREC cluster 307 — only the opponents' permanents (Dragonlord Atarka).
       // EDHREC cluster 554 (review) — "any other target" (Self-Destruct): not the creature already chosen (`excludeIds`).
-      ...liveSeats(state).filter(side=>!spec.opponentOnly||side!==controller).flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).filter(card=>!card.phasedOut && !(spec.excludeCommanders&&card.isCommander) && !spec.excludeIds?.includes(card.instanceId) &&
+      ...liveSeats(state).filter(side=>!spec.facesOnly&&(!spec.opponentOnly||side!==controller)).flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).filter(card=>!card.phasedOut && !(spec.excludeCommanders&&card.isCommander) && !spec.excludeIds?.includes(card.instanceId) &&
         // EDHREC cluster 540 — "target permanent or player" (Ardenn): every permanent.
         // EDHREC cluster 544 — "any target" is a creature, player, planeswalker
         // or battle (CR 115.4); "creatures and/or planeswalkers" names no battle.
@@ -539,7 +649,7 @@ export const zoneTargetCandidates = (state,spec,controller) => {
         .map(card=>({...card,owner:side})))];
   }
   if (spec?.zone === 'players') return legalPlayerTargets(state,controller,spec.sourceCard)
-    .filter(side => !spec.excludeIds?.includes(side) && (!spec.opponentOnly || side !== controller) && (!spec.ownSideOnly || side === controller))
+    .filter(side => !spec.excludeIds?.includes(side) && (!spec.opponentOnly || side !== controller) && (!spec.ownSideOnly || side === controller) && (!spec.attackedThisTurn || Number(state.attackedWithThisTurn?.[side]) > 0))
     .map(side => ({instanceId:side,owner:side,name:labelFor(side),typeLine:'Player',isPlayerTarget:true}));
   if (spec?.zone === 'stack') return (state.stack || []).filter(item => item.instanceId !== spec.excludeStackId && (!spec.ownSideOnly || item.controller === controller) && (!spec.opponentOnly || item.controller !== controller) && spec.legal(item,null,state,controller))
     .map(item => ({ ...item.card, instanceId:item.instanceId, owner:item.controller }));
@@ -549,7 +659,10 @@ export const zoneTargetCandidates = (state,spec,controller) => {
   const sides=spec.targetSeat!==undefined?liveSeats(state).filter(side=>side===spec.targetSeat):spec.ownSideOnly?[controller]:spec.opponentOnly?opponentsOf(state,controller):liveSeats(state);
   // EDHREC cluster 109 — a session that has already taken a card offers it no
   // more (`excludeIds`, the distinct grouped return and the graveyard X session).
-  return sides.flatMap(side=>(state[zoneKey(side,'Graveyard')]||[]).filter(card=>!spec.excludeIds?.includes(card.instanceId)&&spec.legal(card,null,state,controller)));
+  // CR 601.2a — a spell cast from the graveyard has left it before its targets
+  // are chosen (601.2c): Dryad's Revival never returns itself.
+  const spell=/\b(?:instant|sorcery)\b/i.test(spec.sourceCard?.typeLine||'')?spec.sourceCard.instanceId:null;
+  return sides.flatMap(side=>(state[zoneKey(side,'Graveyard')]||[]).filter(card=>(!spell||card.instanceId!==spell)&&!spec.excludeIds?.includes(card.instanceId)&&spec.legal(card,null,state,controller)));
 };
 export const zoneTargetLegal = (state,spec,controller,id) =>
   zoneTargetCandidates(state,spec,controller).some(card=>card.instanceId===id);
@@ -606,11 +719,24 @@ const spellDivisionSpec = item => {
     hint:d.creaturesOnly?'creatures':d.permanentsOnly?'creatures and/or planeswalkers':'any targets',
     ...(d.permanentsOnly?{permanentsOnly:true}:{}),...(d.creaturesOnly?{creaturesOnly:true}:{})};
 };
-/** The announced session of a stack item: a trigger's, or a divided-damage spell's. */
-export const announcedItemSpec = item => item?.card?.isTrigger ? announcedTriggerSpec(item) : spellDivisionSpec(item);
+// A spell or an activated ability that waits in a saved match without the
+// target it needs (savedAbilities.js): what its copy would be aimed at
+// (copyTargets.js), one target or a fixed number of them.
+const lateSpec = item => {
+  const card=item.card,source=card.originalCard||card;
+  const slots=copyTargetSlots({...item,targetCardId:null,targetCardIds:null,unannouncedTargetCount:1}),several=card.isAbility?null:graveyardVariableSpec(card);
+  const spec=several?.min===several?.max&&several?.max>0?several:slots.length===1?slots[0].spec:null;
+  if(!spec)return null;
+  const effects=card.ability?.effects||compiledSpellEffects(card).flatMap(a=>a.effects||[]);
+  return {...spec,zone:spec.zone||'battlefield',excludeStackId:item.instanceId,sourceCard:Number.isInteger(source.xValue)?{...source,xChosen:true}:source,...(aimedPolarity(effects)===POLARITY.GIFT?{beneficialTarget:true}:{})};
+};
+/** The announced session of a stack item: a trigger's, a divided-damage spell's, or that of one aimed late. */
+export const announcedItemSpec = item => item?.card?.isTrigger ? announcedTriggerSpec(item) : spellDivisionSpec(item) || (item?.aimedLate ? lateSpec(item) : null);
 
 export const announceZoneTargets = state => {
-  if (!state.pendingZoneTarget && !(state.stack||[]).some(i=>announcedItemSpec(i)&&!i.zoneTargetAnnounced)) return observeTargetEvents(state);
+  // A spell is still resolving (`aimAfterSpell`): its triggers are aimed after it.
+  if (state.spellResolving) return observeTargetEvents(state);
+  if (!state.pendingZoneTarget && !(state.stack||[]).some(i=>!i.zoneTargetAnnounced&&announcedItemSpec(i))) return observeTargetEvents(state);
   const stack=[],unannounced=new Map();
   // Play report 2026-10-27 — a trigger removed here (CR 603.3c: no mode can
   // be chosen; 603.3d: no legal target) left without a word: the log said
@@ -631,12 +757,13 @@ export const announceZoneTargets = state => {
       // mode is locked to the creature it was chosen for.
       const preferred=collapse&&setAnnouncedModePreference.fn?setAnnouncedModePreference.fn(state,item,legalModes):null;
       const preferredIndex=Number.isInteger(preferred)?preferred:preferred?.index;
-      const modeIndex=Number.isInteger(preferredIndex)&&legalModes.includes(preferredIndex)?preferredIndex:item.card.ability.announcedModes ? item.card.ability.modes.findIndex((_,index)=>{
+      let modeIndex=Number.isInteger(preferredIndex)&&legalModes.includes(preferredIndex)?preferredIndex:item.card.ability.announcedModes ? item.card.ability.modes.findIndex((_,index)=>{
         if(!legalModes.includes(index))return false;
         const candidateSpec=collapse?spec.modeTargetSpecs?.[index]:announcedTriggerSpec({...item,chosenModes:[index]});
         return !candidateSpec || zoneTargetCandidates(state,candidateSpec,item.controller).some(c=>c.owner!==item.controller);
       }) : 0;
-      if (modeIndex<0) continue;
+      // Only its own permanents to aim at (Hivespine Wolverine alone): a mode is chosen all the same (CR 603.3c).
+      if (modeIndex<0) modeIndex=legalModes.find(index=>{const own=spec.modeTargetSpecs?.[index];return own?.prefersOwn||own?.beneficialTarget;})??legalModes[0];
       state=rememberTriggerMode(state,item,modeIndex);
       if(collapse){
         state={...state,logHistory:[...state.logHistory,`[Mode] ${labelFor(item.controller)} chooses “${item.card.ability.modes[modeIndex].text}” for "${item.card.originalCard?.name||item.card.name}".`]};
@@ -648,7 +775,8 @@ export const announceZoneTargets = state => {
     }
     if (!spec || item.targetCardId || item.zoneTargetAnnounced) {stack.push(item);continue;}
     const candidates=zoneTargetCandidates(state,spec,item.controller);
-    if (!candidates.length) {
+    // "Exile two target permanents" with one on the battlefield cannot be put on the stack (CR 603.3d).
+    if (!candidates.length||spec.min>candidates.length&&!spec.perOpponent&&spec.dividedDamage===undefined) {
       if(spec.dividedDamage!==undefined){stack.push(lockDamageDivision(item,[],spec.dividedDamage));continue;}
       if (spec.min===0) stack.push({...item,targetCardIds:[],zoneTargetAnnounced:true,awaitingZoneTarget:false});
       else {
@@ -675,10 +803,15 @@ export const announceZoneTargets = state => {
       // EDHREC cluster 538 — a second soulshift of one death (Forked-Branch Garami) aims past the card its first took.
       const siblingAimed=item.card?.ability?.keyword==='soulshift'?new Set(stack.filter(i=>i.card?.ability?.keyword==='soulshift'&&
         i.card.originalCard?.instanceId===item.card.originalCard?.instanceId).map(i=>i.targetCardId)):null;
+      // The seat an engine seat would burn (Viashino Pyromancer), as when a player alone is named.
+      const face=spec.victimOf?edictVictim(state,spec.victimOf,candidates.map(c=>c.instanceId).filter(id=>id!==item.controller)):spec.preferSeat?chooseOpponent(state,item.controller,{purpose:spec.preferSeat,candidates:candidates.map(c=>c.instanceId).filter(id=>isSeatId(id)&&id!==item.controller)}):null;
+      // A saved spell aimed late: the opponent such a spell would take as it resolves (`opponentsByPreference`), then turn order.
+      const seats=item.aimedLate&&spec.zone!=='graveyard'?[chooseOpponent(state,item.controller,{purpose:'wipe'}),...opponentsOf(state,item.controller)]:null;
       const ranked = spec.provoke
         ? rankProvokeTargets(state, item, candidates)
-        : [...candidates].sort((a,b)=>(siblingAimed?Number(siblingAimed.has(a.instanceId))-Number(siblingAimed.has(b.instanceId)):0)||(counted!==null?returnsToField(b)-returnsToField(a):0)||(spec.preferAffordable?fits(b)-fits(a):0)||(spec.action==='tap'?Number(!!a.tapped)-Number(!!b.tapped):0)||
-        (['stack','damageTargets','battlefield','players'].includes(spec.zone)?(spec.beneficialTarget?-1:1)*(Number(a.owner===item.controller)-Number(b.owner===item.controller)):0)||
+        : [...candidates].sort((a,b)=>(face?Number(b.instanceId===face)-Number(a.instanceId===face):0)||(siblingAimed?Number(siblingAimed.has(a.instanceId))-Number(siblingAimed.has(b.instanceId)):0)||(counted!==null?returnsToField(b)-returnsToField(a):0)||(spec.preferAffordable?fits(b)-fits(a):0)||(spec.action==='tap'?Number(!!a.tapped)-Number(!!b.tapped):0)||
+        (['stack','damageTargets','battlefield','players','spellOrPermanent'].includes(spec.zone)||spec.othersFirst?(spec.beneficialTarget?-1:1)*(Number(a.owner===item.controller)-Number(b.owner===item.controller)):0)||
+        (seats?seats.indexOf(a.owner)-seats.indexOf(b.owner):0)||
         // EDHREC cluster 302 — the opponent with the most creatures (Geode Rager's goad).
         (spec.preferCreatures?creatureCount(state,b.owner)-creatureCount(state,a.owner):0)||
         (spec.preferLandType?landTypeCount(state,b.owner,spec.preferLandType)-landTypeCount(state,a.owner,spec.preferLandType):0)||(spec.preferHandSize?(state[zoneKey(b.owner,'Hand')]||[]).length-(state[zoneKey(a.owner,'Hand')]||[]).length:0)||(spec.preferGraveyardSize?(state[zoneKey(b.owner,'Graveyard')]||[]).length-(state[zoneKey(a.owner,'Graveyard')]||[]).length:0)||
@@ -801,4 +934,21 @@ export const chooseDamageDivision = (state,answers) => {
   const next=lockDamageDivision(item,spec.targets,spec.amount,answers);
   return announceZoneTargets({...state,stack:state.stack.map(i=>i===item?next:i),logHistory:[...state.logHistory,
     `[${spec.noun?'Counter':'Damage'} division] "${item.card.originalCard?.name||item.card.name}": ${answers.map(a=>`${a.amount} to ${spec.targets.find(t=>t.targetId===a.targetId).name}`).join(', ')}.`]});
+};
+
+/**
+ * What triggers while an instant or sorcery resolves is put on the stack, and
+ * aimed, once the spell has finished: the card is in its owner's graveyard by
+ * then (CR 603.3, 608.2n), so Archaeomancer returned by Ghostly Flicker may
+ * aim at the Flicker. `resolve` runs on a state that says so and gives back a
+ * state; the outermost call aims what waits.
+ */
+export const aimAfterSpell = (state, card, resolve, { defer = false } = {}) => {
+  if (!state || state.spellResolving || !card || card.isTrigger || card.isAbility || !/\b(?:instant|sorcery)\b/i.test(card.typeLine || '')) return resolve(state);
+  const open = { ...state, spellResolving: true }, after = resolve(open);
+  if (after === open || !after?.spellResolving) return after === open ? state : after;
+  const done = { ...after };
+  delete done.spellResolving;
+  // Its own triggers' order is asked first; the answer aims them (triggerOrder.js).
+  return defer || done.pendingResolutionChoice?.resumeKey === 'triggerOrder' ? done : announceZoneTargets(done);
 };

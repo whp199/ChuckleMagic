@@ -8,9 +8,11 @@
 // earlier turn is simply stale. A leaf: seats and phases only.
 import { liveSeats, zoneKey } from './seats';
 import { turnOrdinal } from './phases';
+import { saying } from './fieldTexts';
 
 const READER = /\bgraveyard that was put there this turn\b/i;
-const read = state => liveSeats(state).some(side => (state[zoneKey(side, 'Battlefield')] || []).some(c => !c.phasedOut && READER.test(c.rulesText || '')));
+const reads = text => READER.test(text);
+const read = state => liveSeats(state).some(side => saying(state[zoneKey(side, 'Battlefield')], reads).some(c => !c.phasedOut));
 
 /** Was this graveyard card put there this turn? */
 export const putIntoGraveyardThisTurn = (state, card) => {
@@ -42,15 +44,23 @@ export const noteGraveyardArrivals = (before, state) => {
 // permanent that asks may enter after the card went there.
 const PERMANENT_CARD = /\b(?:artifact|battle|creature|enchantment|land|planeswalker)\b/i;
 
-/** Note the seats a permanent card reached the graveyard of between `before` and `state`. */
+/**
+ * Note the seats a permanent card reached the graveyard of between `before` and
+ * `state`, and every card that went to each one (`cardsBuriedThisTurn`, ids by
+ * seat: "had three or more cards put into their graveyard from anywhere this turn").
+ */
 export const noteDescended = (before, state) => {
   if (!state) return state;
-  let noted = state.descendedThisTurn;
+  let noted = state.descendedThisTurn, buried = state.cardsBuriedThisTurn;
   for (const side of liveSeats(state)) {
     const key = zoneKey(side, 'Graveyard');
-    if (before?.[key] === state[key] || noted?.[side]) continue;
+    if (before?.[key] === state[key]) continue;
     const had = new Set((before?.[key] || []).map(c => c.instanceId));
-    if ((state[key] || []).some(c => !had.has(c.instanceId) && !c.isToken && !c.isCopy && PERMANENT_CARD.test(c.typeLine || ''))) noted = { ...(noted || {}), [side]: true };
+    const fresh = (state[key] || []).filter(c => !had.has(c.instanceId) && !c.isToken && !c.isCopy);
+    if (!noted?.[side] && fresh.some(c => PERMANENT_CARD.test(c.typeLine || ''))) noted = { ...(noted || {}), [side]: true };
+    const known = buried?.[side] || [], news = fresh.map(c => c.instanceId).filter(id => !known.includes(id));
+    if (news.length) buried = { ...(buried || {}), [side]: [...known, ...news] };
   }
-  return noted === state.descendedThisTurn ? state : { ...state, descendedThisTurn: noted };
+  return noted === state.descendedThisTurn && buried === state.cardsBuriedThisTurn ? state
+    : { ...state, ...(noted ? { descendedThisTurn: noted } : {}), ...(buried ? { cardsBuriedThisTurn: buried } : {}) };
 };

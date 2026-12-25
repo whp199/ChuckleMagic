@@ -1,4 +1,5 @@
 import { sylvanLibraryShape } from './sylvanLibraryShape';
+import { rememberRules } from './rememberedReads';
 import { resolveRipple } from './ripple';
 import { resolveAuraSwap } from './auraSwap';
 import { eventFactsOf, eventAmountOf, readsEventAmount } from './eventAmount';
@@ -64,7 +65,7 @@ import { soleTrickery, trickeryAmount, beginTrickery } from './trickery';
 import { soleBeseech } from './beseechShape';
 import { beseechRequest, beseechPolicyPick, finishBeseech } from './beseech';
 import { peekTopShape, resolvePeekTop } from './peekTop';
-import { bestBlinkTarget } from './blinkChoice';
+import { bestBlinkTarget, chooseBlinkTarget } from './blinkChoice';
 import { soleTimeWipe } from './timeWipeShape';
 import { timeWipeRequest, timeWipeKeeper, finishTimeWipe } from './timeWipe';
 import {cycleCounterShape} from './cycleCounterShape';
@@ -78,7 +79,8 @@ import { resolveNumberThenDraw } from './numberThenDraw';
 import {reflexivePaysOff} from './reflexive';
 import {reflexivePaymentShape,resolveReflexivePayment} from './reflexivePayment';
 import {resolveTemptingOffer} from './temptingOffer';
-import {graveyardReturnShape,resolveGraveyardReturn} from './graveyardReturns';
+import {graveyardReturnMove,graveyardReturnShape,resolveGraveyardReturn} from './graveyardReturns';
+import {graveyardXShape,resolveGraveyardX} from './graveyardXReturn';
 import {resolveGraveyardExileGate} from './graveyardExileGate';
 import {resolveRevealedHand} from './revealedHand';
 import {revealedHandShape} from './revealedHandShape';
@@ -123,9 +125,12 @@ import {resolveCopyInstruction,resolveTargetedStackCopy} from './copyTriggerReso
 import {copyTargetSlots} from './copyTargets';
 import {resolveTemptingOfferEffects} from './temptingOffers';
 import {damagedPlayerWipeTargets} from './combatHistory';
-import {groupedSpellTargets, groupedTargetSpecs} from './groupedTargets';
-import {conditionalRemovalTarget,playerTokenTarget,playerTokenRider,sameNameTargetSpec,triggeredFlatDamageTargetSpec,walkerDamageTargetSpec} from './zoneTargets';
-import { playerMillTargetSpec, playerBoardPumpSpec, entryDamageTargetSpec, fixedAbilityTargets, announcedTriggerSpec, shareCreatureType } from './zoneTargets';
+import {groupedSpellTargets, groupedTargetSpecs, groupedTargetLegal} from './groupedTargets';
+import { spellSlots, slotMutations, toHand } from './spellSlots';
+import { aimWithX } from './spellAim';
+import { paidCostX } from './abilityCosts';
+import {conditionalRemovalTarget,playerTokenTarget,playerTokenRider,sameNameTargetSpec,triggeredFlatDamageTargetSpec,triggeredWalkerDamageSpec,walkerDamageTargetSpec} from './zoneTargets';
+import { aimAfterSpell, playerMillTargetSpec, playerBoardPumpSpec, entryDamageTargetSpec, fixedAbilityTargets, announcedTriggerSpec, shareCreatureType } from './zoneTargets';
 import {dividedDamageShape,dividedCountersShape,validDamageDivision} from './damageDivision';
 import { resolvePurification } from './purification';
 import { resolveSacrificeOrDamage } from './sacrificeOrDamage';
@@ -145,11 +150,12 @@ import {kinshipShape,resolveKinship} from './kinship';
 import {energyPaymentAbilityOf,resolveEnergyPayment} from './energyPayment';
 import { allocateMana, automaticManaAllocation } from './manaAllocation';
 import { payManaPool, applyManaTapPlan } from './manaPool';
-import { graveyardSpellShape, graveyardCopyShape, graveyardTargetSpec, graveyardExileRiderShape, zoneTargetCandidates, zoneTargetLegal, linkedExileKey } from './zoneTargets';
+import { graveyardSpellShape, graveyardCopyShape, graveyardTargetSpec, graveyardExileRiderShape, spellOrPermanentBounceSpec, zoneTargetCandidates, zoneTargetLegal, linkedExileKey, announcedGraveCard, announcedSeat } from './zoneTargets';
 import { solePutFromHandShape, drawThenPutShape, drawThenPutOneShape } from './abilities';
 import { putCandidates, putRidersOf, aiPutPick, handPutWalkShape } from './handPuts';
 import { resolveHandPutWalk } from './handPutWalk';
 import { resolveSplitSearch } from './splitSearch';
+import { searchMustFind } from './mustChoose';
 import { staticConditionHolds } from './staticConditions';
 import { searchLimitOf, searchableCards, searchLimitLine, searchAgentOf, agentSearchSpec, agentPermission, agentExileLine, agentDeclineLine } from './searchHosers';
 import { xUnpreventable } from './uncounterableShape';
@@ -182,7 +188,7 @@ import { isProvokeAbility, resolveProvoke } from './provoke';
 //                                       mutations applied, spell placed
 //                                       (graveyard/battlefield fallback)
 
-import { restoreCastFace, isAdventureSpell } from './castFaces';
+import { restoreCastFace, isAdventureSpell, isOmenSpell } from './castFaces';
 import { flagSpellDamage } from './dieExile';
 import { applyMutations, applyTapPlanSacrifices, continueEntryInstructions, enterBattlefield, isPermanentCard } from './mutations';
 import { resolveDrawReturn } from './sylvanLibrary';
@@ -215,7 +221,7 @@ import { resolutionCastCandidates } from './resolutionCastPermission';
 import { awakenLandNow } from './awaken';
 import { mutateCountOf } from './mutate';
 import { hiddenAwayCard, hideawayLog, hiddenCardsOf } from './hideaway';
-import { soleAttachMoveSpell, handResolutionCastShape, soleOpponentNonlandCast, soleSacrificeGain, stackedEffectRequired, optionalLootShape, soleConnive, keepSacrificeRiderShape, isTransformRider, isOwnDrawRider, isOwnTokenRider, subjectBackReference } from './abilities';
+import { soleAttachMoveSpell, counterThenDread, handResolutionCastShape, soleOpponentNonlandCast, soleSacrificeGain, stackedEffectRequired, optionalLootShape, soleConnive, keepSacrificeRiderShape, isEdictRider, edictThenReturnShape, carriedReturn, payGateAim, subjectBackReference } from './abilities';
 import { giftMutations } from './gift';
 import { fixedTargetLegal } from './fixedTargets';
 import { exiledByStamp, exilingObjectPresent, cardsExiledBy } from './linkedExile';
@@ -233,6 +239,8 @@ import { fixedSpellTargetSpec, compileAbilities, sharedTypeGrantSpec } from './a
 import { endBestow } from './bestow';
 import { resolveSacrificeGain } from './sacrificeGain';
 import { reboundsOnResolution, reboundCard } from './rebound';
+import { printedCipher } from './cipher';
+import { hasEpic } from './epic';
 import { paradigmCard } from './paradigm';
 import { resolveHauntExile } from './haunt';
 import { resolveRecover } from './recover';
@@ -240,26 +248,26 @@ import { resolveEpicTrigger, resolveUndyingFlames } from './epic';
 import {suspendedCard,suspended} from './suspend';
 import {resolveSuspendRemoval} from './suspendResolution';
 import {observeGraveyardArrivals} from './graveyardArrivals';
-import { soleCreatureTypePump, soleChooseTypeEffect } from './abilities';
+import { mintsToken, soleCreatureTypePump, soleChooseTypeEffect } from './abilities';
 import { creatureTypePumpOptions, creatureTypeEffectOptions, creatureTypeDrawLoseOptions, creatureTypeNames } from './creatureTypeEffects';
 import { grantsArtifactTypeWithCounters } from './statics';
 import { applyAiAction } from './aiExecutor';
 import { generateDummyActions } from '../services/dummyAi';
 import { noteUnresolved } from './unreadNotices';
 import { validateAiAction } from '../services/aiValidation';
-import { viewFor, fromView } from './mirror';
+import { viewFor, fromView, swapLogLine } from './mirror';
 import { matchEffect, getEffectTargetSpec, targetedReanimateSpell, reanimateCandidates } from './effects';
 import {
-  toMutations, evaluateCondition, resolveXAmount, enchantedAttackReward, soleAmountGate, soleTargetPlayersEach, spellTargetPlayersEach, soleNumberThenDraw, modeNumberThenDraw, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, modeSearchSpec, distributeCountersShape, graveyardVariableSpec,
+  toMutations, evaluateCondition, resolveXAmount, enchantedAttackReward, soleAmountGate, soleTargetPlayersEach, spellTargetPlayersEach, soleNumberThenDraw, modeNumberThenDraw, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, searchFollowUp, searchRiderMayIdle, matchesSearchFilter, modeSearchSpec, distributeCountersShape, graveyardVariableSpec,
   soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs, modeSlotSpec, sequencedModeMutations, modalBudgetLegal,
   overloadEffects, soleReorderSpec, soleChosenColorProtection, chosenColorProtectionWithRiders, soleMassChosenColorProtection, soleHandRenewal,
-  soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, soleMayGateShape, soleSacrificeUnlessPay, soleMillThenPick,
+  soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, unservedGate, soleMayGateShape, soleSacrificeUnlessPay, soleMillThenPick,
   soleKeepSacrifice, ownSacrificeThenDrawShape, castBranchEdict, edictAfterEffectsShape, edictThenDiscardShape, edictThenTokenShape, survivorWipeShape, decisionServedTrigger, soleHandPeekPick, solePunisher, hellcarverShape, soleDefenderExile,
   soleChooseDestroy, soleDestroyPerPlayer, soleSearchSplit,
   solePutLandShape, soleLandRepeat, soleVillainous,
   soleGraveyardGate, soleTapGate, soleGraveyardReturn, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleExileTop, soleSelfImpulse, spellSelfImpulse, soleHostDeathImpulse, soleDamagedPlayerImpulse, soleAttackerImpulse,
   soleLookPick, diceTable, diceRowFor, modalAbilityClause, modalAbilityTargetSpecs, modeRungAbility,
-  soleAnyTargetDamage, soleTargetPlayerDrawLose, drawLoseAmountsFor, soleSplitSearch, soleGraveyardCastWindow, soleFightPumpAbility, predationShape, countXPermanents, sacrificePool, sacrificeCountFor,
+  soleAnyTargetDamage, offeredWalkerDamage, soleTargetPlayerDrawLose, drawLoseAmountsFor, soleSplitSearch, soleGraveyardCastWindow, soleFightPumpAbility, predationShape, countXPermanents, sacrificePool, sacrificeCountFor,
   soleAnyColorMana, preferredManaColor, MAY_GATE_PICKER_KINDS, splitAtCondition, leadingAnyColorMana, punisherShape, zonePutShape,
   soleTapXPump, soleDamageScryX,
   // 0.7.19 — the impulse-exile cluster's shapes. Every one of them is the SAME
@@ -273,7 +281,7 @@ import {
   soleInlineDiceShape, soleRollTwoChoose, soleBecomeCopyFromGraveyard, rolledPayoffAtoms, reflexivePayoffAbility,
   // 0.8.4 S16 — the copy-a-spell shapes and the spell spec the retarget ask
   // is validated against.
-  soleCopySpell, soleCopyThatSpell, compiledSpellTargetSpec, soleTemptingOfferEffects, solePoll,
+  spreeInSteps, soleCopySpell, soleCopyThatSpell, compiledSpellTargetSpec, soleTemptingOfferEffects, solePoll, soleExchangeReturn,
   // EDHREC cluster 66 — Gitaxian Probe's look (engine/cardSelectionShape.js).
   lookHandSpellShape, soleRevealPickDiscard,
   // 0.8.5 S19 — an ability naming two targets with different specs (Oko's −5).
@@ -282,7 +290,7 @@ import { solveManaPayment, parseManaCost, MANA_COLORS, formatManaCost, normalize
 // EDHREC cluster 557 — a gate's waterbend.
 import { withWaterbend } from './waterbend';
 import { audienceFor } from './decisions';
-import { matchTriggeredAbilities, compiledTriggerMutations, interveningConditionHolds } from './abilityTriggers';
+import { matchTriggeredAbilities, matchTriggeredAbilities as heardAbilities, compiledTriggerMutations, interveningConditionHolds, leadingIfHolds, triggerEventsOf, stampOncePerTurn, onceNotDone } from './abilityTriggers';
 // EDHREC — the fight family and the target-power sweep (engine/fight.js).
 import { soleFight, fightSpellShape, targetPowerSweepShape, soleImprintFromHand, soleImprintCopyCast, spellDivisionShape, spellDivisionAmount, sequencedSpellTargetSpecs } from './abilities';
 import { resolveFightAbility, resolveFightSpell, resolveTargetPowerSweep, resolvePredation } from './fight';
@@ -299,9 +307,12 @@ import { adNauseamShape, resolveAdNauseam } from './adNauseam';
 import { resolveEachPlayerCounters } from './eachPlayerCounters';
 import { resolveTypeBidding } from './typeBidding';
 import { resolvePoll } from './polls';
+import { resolveCardOrDoor } from './cardOrDoor';
+import { soleCardOrDoor } from './rooms';
 import { resolveDistinctReturn } from './distinctReturn';
 import { resolveGraveyardShuffle, graveyardShuffleSpec } from './graveyardShuffle';
 import { landSacrificeChoice } from './landSacrificeSearch';
+import { resolveExchangeReturn } from './exchangeReturn';
 import { resolveTapOrSacrifice } from './tapOrSacrifice';
 import { resolveTapGate } from './tapGate';
 import { keywordChoiceShape, keywordChoiceRecipients, policyKeyword, keywordGrantMutations } from './keywordChoice';
@@ -353,7 +364,8 @@ import { registerResumer } from './resumers';
 // `decide` parks on the seat it cannot answer for; `hasContinuation` is how
 // the rung tells a parked POD walk (which it parks itself, with the item
 // popped) from the single-audience two-player request the table still parks.
-import { askEachSeat, ask, hasContinuation } from './requests';
+import { askEachSeat, ask, hasContinuation, hasOpenRequest, resumeRequest } from './requests';
+import { askAboutCommanders, commanderHomeRequest, withCommanderAnswer } from './commanderHome';
 import { audiencesFor } from './decisions';
 import { getOpponent } from '../services/opponents';
 
@@ -408,6 +420,7 @@ const humanSearchRequest = ({ spec, seat, controller, sourceName, ctx, state, pr
   // the removal has already happened.
   preMutations,
   optional: !!spec.optional,
+  ...(searchMustFind(spec) ? { mustFind: true } : {}),
   reveal: !!spec.reveal,
   // EDHREC cluster 107 — the searcher's graveyard is offered beside the library.
   ...((spec.zones || []).includes('graveyard') ? { alsoGraveyard: true } : {}),
@@ -441,15 +454,20 @@ const triggerAbilitiesFor = (card, item, ctxForMatch) => {
   if (card.dungeonRoom && card.ability) return [card.ability];
   // EDHREC cluster 561 — linked haunt dies trigger carries its own compiled ability.
   if (card.ability?.hauntedDies && card.ability) return [card.ability];
-  const matched = matchTriggeredAbilities(card.originalCard, item.triggerContext.eventType, ctxForMatch);
+  // Nor does an event name a reflexive ability (CR 603.12): it is on its item.
+  if (card.ability?.reflexive) return [card.ability];
+  // What the event carried is asked again only where nothing matches without it
+  // ("your second card each turn", On the Trail).
+  const { eventType, payload } = item.triggerContext, bare = matchTriggeredAbilities(card.originalCard, eventType, ctxForMatch);
+  const matched = bare.length || !payload || ctxForMatch.payload ? bare : matchTriggeredAbilities(card.originalCard, eventType, { ...ctxForMatch, payload });
   // EDHREC cluster 179 — a wrapper stamped with ONE of several abilities the
   // event matched resolves that one: Uro's "sacrifice it unless it escaped"
   // was resolved as its other entry trigger's draw and land.
-  if (card.ability && matched.length > 1) {
-    const own = matched.filter(a => a === card.ability || (a.raw && a.raw === card.ability.raw));
-    if (own.length) return own;
-  }
-  return matched;
+  return ownOf(card, matched);
+};
+const ownOf = (card, matched) => {
+  const own = card?.isTrigger && card.ability && matched.length > 1 ? matched.filter(a => a === card.ability || (a.raw && a.raw === card.ability.raw)) : [];
+  return own.length ? own : matched;
 };
 
 const resolveLookPick = (state, shape, side, sourceName) => {
@@ -589,7 +607,12 @@ export const resolveAutomaticCastChoice = (state, ctx = {}) => {
       if (freeCounterMisses(view, candidateId, planned)) continue;
       const checked = validateAiAction(view, planned);
       if (!checked.ok) continue;
-      const cast = fromView(applyAiAction(view, checked.action, ctx).state, request.controller);
+      const applied = applyAiAction(view, checked.action, ctx).state, told = (view.logHistory || []).length;
+      // The view's log calls the caster "AI": the table reads its own name. What
+      // the request itself has to say (`findCast`) was written at the table.
+      const said = Object.values(request.findCast || {});
+      const logHistory = (applied.logHistory || []).map((line, i) => (i < told || said.includes(line) ? line : swapLogLine(line, request.controller, 'ai')));
+      const cast = fromView({ ...applied, logHistory }, request.controller);
       if (!cast.pendingResolutionCast || cast.pendingResolutionCast.cardIds.length < request.cardIds.length) {
         next = cast; progressed = true; break;
       }
@@ -601,7 +624,7 @@ export const resolveAutomaticCastChoice = (state, ctx = {}) => {
 
 export const legalTargetsForSpec = (state, spec, source, controller) => {
   if (!spec) return [];
-  if (['graveyard','players','damageTargets'].includes(spec.zone)) return zoneTargetCandidates(state,spec,controller);
+  if (['graveyard','players','damageTargets','spellOrPermanent'].includes(spec.zone)) return zoneTargetCandidates(state,spec,controller);
   if (spec.zone === 'stack' && spec.counterFilter) return zoneTargetCandidates(state,spec,controller);
   if (spec.zone === 'stack') {
     return (state.stack || [])
@@ -623,8 +646,21 @@ export const legalTargetsForSpec = (state, spec, source, controller) => {
   // targeting restriction and not just a printed one.
   const statics = computeStatics(state);
   return sides.flatMap(side => (state[zoneKey(side, 'Battlefield')] || [])
-    .filter(c => spec.legal(c, statics, state) && canTarget(source, controller, c, side, statics)));
+    .filter(c => spec.legal(c, statics, state, controller, source) && canTarget(source, controller, c, side, statics)));
 };
+
+/**
+ * CR 601.2b, 603.3c, 700.2a — the modes that can't be chosen, because a target
+ * they need is not there (Ravenous Sailback with no artifact or enchantment
+ * anywhere, Rakdos Charm with no artifact). Asked of permanents, graveyard
+ * cards and spells (Fangkeeper's Familiar): "any target" is a player too.
+ */
+export const modesWithoutTarget = (state, modes, specs, source, controller) => modes.flatMap((m, i) => {
+  if (/\bany target\b|\btarget (?:player|opponent)\b|\bup to\b/i.test(m.text)) return [];
+  return (specs?.[i]?.slots || [specs?.[i]]).some(spec => spec && !spec.optional && spec.min !== 0 && spec.max !== 'X' &&
+    (['battlefield', 'graveyard'].includes(spec.zone || 'battlefield') || spec.zone === 'stack' && spec.counterFilter) &&
+    legalTargetsForSpec(state, spec, source, controller).length < (Number(spec.min) || 1)) ? [i] : [];
+});
 
 /**
  * EDHREC cluster 519 — an engine seat aims a modal ability's mode by the aim
@@ -866,6 +902,9 @@ const chosenSeatFor = (state, item, controller, { purpose, among, sourceCardName
     if (isEliminated(state, stamped)) return { refused: `${labelFor(stamped)} has left the game`, departed: stamped };
     return { seat: stamped };
   }
+  // The player it was aimed at as it was cast or activated (CR 601.2c, 602.2b).
+  const aimed = stamp === 'chosenSeat' ? announcedSeat(state, item) : null;
+  if (aimed) return { seat: aimed };
   if (openChoiceIsFor(state, item)) return { state };
   const live = liveSeats(state);
   // Wave-4 fix (§0.4 R14) — the CHOOSER's own liveness, not only the chosen
@@ -1125,7 +1164,7 @@ const keepSacrificeShapeOf = (request) => {
     ...(Number.isFinite(src?.sacrifice) ? { sacrifice: src.sacrifice } : { keep: src?.keep ?? 0 }),
     // EDHREC cluster 136 — Kefka's transform after the edict: TRANSFORM
     // riders only, at most four; anything else a request carries is dropped.
-    ...(Array.isArray(src?.after) && src.after.length <= 4 && src.after.every(m => isTransformRider(m) || isOwnDrawRider(m) || isOwnTokenRider(m)) ? { after: src.after } : {}),
+    ...(Array.isArray(src?.after) && src.after.length <= 4 && src.after.every(isEdictRider) ? { after: src.after } : {}),
     // EDHREC cluster 139 — Rise of the Witch-king's return after the edict.
     ...(validReturnAfter(src?.returnAfter) ? { returnAfter: validReturnAfter(src.returnAfter) } : {}),
     // EDHREC cluster 480 — Shadowgrange Archfiend's life, for a seat at the table.
@@ -1161,7 +1200,7 @@ export const completeTwoSeatKeepSacrifice = (state, req, pickedIds, ctx = {}) =>
   // 0.6.7 M2 — Archfiend's picks what stays; "sacrifices a creature of their
   // choice" picks what goes, and reading one as the other sacrifices the board.
   const doomed = Number.isFinite(req.sacrifice) ? pool.filter(c => picked.has(c.instanceId)) : pool.filter(c => !picked.has(c.instanceId));
-  const after = Array.isArray(req.payload?.after) && req.payload.after.length <= 4 && req.payload.after.every(m => isTransformRider(m) || isOwnDrawRider(m) || isOwnTokenRider(m)) ? req.payload.after : [];
+  const after = Array.isArray(req.payload?.after) && req.payload.after.length <= 4 && req.payload.after.every(isEdictRider) ? req.payload.after : [];
   // EDHREC cluster 139 — the return after the edict reads what its controller sacrificed.
   const spellController = isSeatId(req.payload?.controller) ? req.payload.controller : 'player';
   const muts = [...(doomed.length ? edictWithReturn(doomed.map(c => ({ cardId: c.instanceId })), { after, returnAfter: req.payload?.returnAfter }, spellController, req.sourceCardName)
@@ -1414,7 +1453,7 @@ const keepSacrificeSettle = ({ shape, sourceCardName, controller, ctx, pop }) =>
  * the rung itself with the counts clamped to the parked seat's pool and the
  * PRINTED shape riding `payload` for the seats still to answer.
  */
-const walkKeepSacrifice = ({ state, card, controller, ctx, shape, sourceCardName, audiences, popStack, label, emptyLabel = label }) => {
+const walkKeepSacrifice = ({ state, card, controller, ctx, shape, sourceCardName, audiences, popStack, label, emptyLabel = label, begun = false }) => {
   if (audiences.length === 0) {
     const popped = popStack(state);
     return {
@@ -1439,12 +1478,13 @@ const walkKeepSacrifice = ({ state, card, controller, ctx, shape, sourceCardName
   // applier as `resolvingCard`. A trigger or ability carries none.
   const spell = (!card.isAbility && !card.isTrigger) ? card : null;
   const payload = { shape, ...(spell ? { resolvingCard: spell } : {}) };
-  if (!hasContinuation(walked.request)) {
+  if (!hasContinuation(walked.request) && !begun) {
     // A trigger's two-seat request stays byte for byte what it always was.
     return { handled: true, requests: [spell ? { ...walked.request, payload: { ...(walked.request.payload || {}), ...payload } } : walked.request] };
   }
   const asked = walked.request;
-  const { pool } = keepSacrificeFor(walked.state, asked.audience, shape);
+  const seat = asked.audience ?? audiences.find(one => seatIsHuman(walked.state, one));
+  const { pool } = keepSacrificeFor(walked.state, seat, shape);
   const keep = Number.isFinite(asked.sacrifice) ? null : Math.min(asked.keep ?? 0, pool.length);
   const sacrifice = Number.isFinite(asked.sacrifice) ? Math.min(asked.sacrifice, pool.length) : null;
   const popped = popStack(walked.state);
@@ -1452,7 +1492,9 @@ const walkKeepSacrifice = ({ state, card, controller, ctx, shape, sourceCardName
     handled: true,
     state: {
       ...popped,
-      pendingKeepSacrifice: { ...asked, keep, sacrifice, payload: spell ? { ...(asked.payload || {}), ...payload } : { shape } },
+      // `begun`: part of the resolution has already happened (the life those players
+      // lost), so the request waits on that state and never on the one before it.
+      pendingKeepSacrifice: { ...asked, ...(begun && seat ? { who: seat } : {}), keep, sacrifice, payload: spell || begun ? { ...(asked.payload || {}), ...payload } : { shape } },
       logHistory: [...popped.logHistory,
         Number.isFinite(sacrifice)
           ? `[${label}] "${card.name}" resolves — choose ${sacrifice} ${shape.filter}(s) to SACRIFICE.`
@@ -1569,6 +1611,15 @@ const villainousServesSeat = (state, shape, controller, seat) =>
   !!villainousCompileOption(state, shape.optA, { facing: seat, controller }) &&
   (!seatIsHuman(state, seat) || !!villainousCompileOption(state, shape.optB, { facing: seat, controller }));
 
+// An option that is impossible can't be chosen (CR 608.2d): a counter is not
+// taken off a permanent that has none.
+const possibleOptions = (choice, state, source) => {
+  const none = atom => atom.kind === 'removeOwnCounter' && !((normalizeCounters(findPermanent(state, source?.instanceId)?.card)[atom.counterType] || 0) > 0);
+  const open = choice.options.map((_, i) => i).filter(i => !choice.options[i].some(none));
+  return open.length === choice.options.length || !open.length ? choice
+    : { ...choice, options: open.map(i => choice.options[i]), ...(choice.labels ? { labels: open.map(i => choice.labels[i]) } : {}) };
+};
+
 /**
  * The walk's two callbacks, shared by the rung and the resumer.
  *
@@ -1668,6 +1719,13 @@ const selfImpulseLog = (shape, amount) => {
   if (shape.duration === 'unbounded') return `exiles the top ${amount} of their library; those cards may be ${verb} for as long as they remain exiled.`;
   return `exiles the top ${amount} of their library; those cards may be ${verb} until ${until}.`;
 };
+
+// "You may exile that many cards from the top of your library" (Virtue of
+// Courage; Harnesser of Storms): a person is asked before any card is seen.
+const asksImpulse = (ability, state, controller, amount) => amount > 0 && seatIsHuman(state, controller) &&
+  !!ability.effects.find(e => e.kind === 'exileTopSelf')?.optional;
+const impulseQuestion = (original, amount, mutations) => ({ handled: true, requests: [{ type: 'chooseOne', who: 'player', sourceCardName: original.name,
+  labels: [`Exile the top ${amount === 1 ? 'card' : `${amount} cards`} of your library`, 'Exile nothing'], min: 1, max: 1, optionMutations: [mutations, []] }] });
 
 const SEARCH_SLOT_LABELS = {
   battlefield: 'To Battlefield',
@@ -1815,7 +1873,7 @@ const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai', owner = s
     }
   }
   logs.push(`${labelFor(owner)} shuffles their library.`);
-  return finishAiSearch(updated, item, logs, ctx, spec.afterSearchEffects);
+  return finishAiSearch(updated, item, logs, { ...ctx, ...(picks.length === 1 ? { foundId: picks[0].instanceId } : {}) }, spec.afterSearchEffects);
 };
 
 /** The searching card itself then goes where a resolved spell normally goes. */
@@ -1883,9 +1941,15 @@ const allTargetsInvalid = (state, item) => {
     return targets.length > 0 && targets.every(t => !modalRecordLegal(state,
       modeSlotSpec(specs[t.mode], targets.filter(o => o.mode === t.mode).indexOf(t)), item.card, item.controller, t));
   }
+  if (Array.isArray(item.targetGroups) && !item.card?.isAbility && !item.card?.isTrigger && spellSlots(item.card)) {
+    const specs = groupedTargetSpecs(item.card);
+    return item.targetGroups.length > 0 && !item.targetGroups.some(g => groupedTargetLegal(state, specs, item.controller, item.targetGroups, g));
+  }
   const ids = item.targetCardIds && item.targetCardIds.length > 0
     ? item.targetCardIds
     : (item.targetCardId ? [item.targetCardId] : []);
+  // A counted number of graveyard cards was looked at where it is read (Victimize).
+  if (!item.card?.isAbility && !item.card?.isTrigger && graveyardVariableSpec(item.card)?.counted) return false;
   if (ids.length === 0) return isAura(item.card) && !item.card.isAbility && !item.card.isTrigger && enchantScope(item.card) !== 'player';
   // EDHREC cluster 152 — Gilded Drake's "This ability still resolves if its
   // target becomes illegal": its own arm resolves it either way.
@@ -1912,12 +1976,16 @@ const allTargetsInvalid = (state, item) => {
       (s.instanceId === id || s.card?.instanceId === id));
   return ids.every(id => {
     if (onStack(id)) return false; // counterspell targets live on the stack
-    if (compiledSpellTargetSpec(item.card)?.zone === 'players') return !legalPlayerTargets(state, item.controller, item.card).includes(id);
+    if (carriedReturn(item.card?.ability)) return false; // a graveyard card: its rung looks
+    { const seats = compiledSpellTargetSpec(item.card);
+      if (seats?.zone === 'players') return !legalPlayerTargets(state, item.controller, item.card).includes(id) || (!!seats.opponentOnly && id === item.controller); }
     // EDHREC cluster 266 — a spell's damage aimed at any target
     // (Electrodominance's creature, planeswalker or player): legal while the
     // damage zone still offers it to its controller.
     const damageSpec = !item.card?.isAbility && !item.card?.isTrigger ? compiledSpellTargetSpec(item.card) : null;
-    if (damageSpec?.zone === 'damageTargets') return !zoneTargetLegal(state, { ...damageSpec, sourceCard: item.card }, item.controller, id);
+    const cardSpec = damageSpec || (item.card?.isAbility && item.card.ability ? triggerTargetSpec(item.card.ability, item.card.originalCard || null) : null);
+    if (cardSpec?.zone === 'graveyard') return !zoneTargetLegal(state, { ...cardSpec, sourceCard: item.card.originalCard || item.card }, item.controller, id);
+    if (cardSpec?.zone === 'damageTargets') return !zoneTargetLegal(state, { ...cardSpec, sourceCard: item.card.originalCard || item.card }, item.controller, id);
     // EDHREC cluster 120 — a trigger or ability aimed at a PLAYER (Endurance's
     // "up to one target player") names a seat, never a permanent: legal while
     // that seat may still be targeted.
@@ -1980,11 +2048,12 @@ const allTargetsInvalid = (state, item) => {
     const statics = computeStatics(state);
     if(isAura(item.card)&&!item.card.isAbility&&!item.card.isTrigger&&enchantScope(item.card)!=='player'&&
       (found.card.phasedOut||!canEnchant(item.card,found.card,statics,{state,auraController:item.controller,hostController:found.seat})))return true;
+    // … with the X it was cast or activated for ("with mana value X", CR 608.2b).
     const spec = item.card?.ability && !sequencedTargetSpecs(item.card.ability)
-      ? triggerTargetSpec(item.card.ability, source)
+      ? item.card.isAbility ? aimWithX(triggerTargetSpec(item.card.ability, source), source, item.xValue ?? paidCostX(item.card.ability, item.costPaid)) : triggerTargetSpec(item.card.ability, source)
       : !item.card?.isAbility && !item.card?.isTrigger && !item.chosenModes
-        ? compiledSpellTargetSpec(item.card) || getEffectTargetSpec(item.card) : null;
-    if (spec && spec.zone !== 'stack' && (!spec.legal(found.card, statics) ||
+        ? aimWithX(compiledSpellTargetSpec(item.card) || getEffectTargetSpec(item.card), source, item.card?.xValue) : null;
+    if (spec && spec.zone !== 'stack' && (!spec.legal(found.card, statics, state, item.controller, source) ||
         ((spec.ownSideOnly || spec.side === 'own') && found.seat !== item.controller) ||
         (spec.opponentOnly && found.seat === item.controller) ||
         (spec.targetSeat && found.seat !== spec.targetSeat))) return true;
@@ -2013,6 +2082,15 @@ const allTargetsInvalid = (state, item) => {
  * wraps a synthetic ability card with `manaCost: ''`, so reading colours off the
  * item lets every protection through.
  */
+// "Counter target spell. Create X …, where X is that spell's mana value": the
+// spell aimed at is what X is read from (CR 608.2h).
+const sizedByCounteredSpell = (state, ability, targetId) => {
+  const effects = ability?.effects || [];
+  if (!effects.some(e => e.kind === 'counterSpell') || !effects.some(e => e.xFrom?.kind === 'subjectMv')) return {};
+  const aimed = (state.stack || []).find(i => i.instanceId === targetId)?.card;
+  return aimed ? { subject: aimed } : {};
+};
+
 /**
  * 0.6.4 J3b — how much damage a served "any target" clause actually deals.
  *
@@ -2080,7 +2158,12 @@ const anyTargetDamageAmount = (shape, state, controller, item = null) => {
   return null;
 };
 
-const anyTargetDamageOptions = (state, { source, controller, amount, targetingSource = source, playersAndWalkers = false, sourceSide = controller, excludeType = null, opponentsOnly = false, excludeId = null }) => {
+// CR 601.2c — the target was named as the spell was cast: the option that deals
+// the damage to it, so nobody is asked again.
+const announcedOption = (options, item) => item.targetCardId
+  ? options.find(o => o.muts.some(m => (m.type === 'DAMAGE_CREATURE' ? m.cardId : m.type === 'CHANGE_LIFE' && m.isDamage ? m.target : null) === item.targetCardId)) || null : null;
+
+const anyTargetDamageOptions = (state, { source, controller, amount, targetingSource = source, playersAndWalkers = false, sourceSide = controller, excludeType = null, opponentsOnly = false, excludeId = null, opponentFaces = false }) => {
   // 3E — every LIVE opponent's face leads the menu, in turn order after the
   // controller; in a pod each face is labelled by its persona short and its
   // log name is the seat's token. At one opponent the label, the `who` and
@@ -2139,7 +2222,7 @@ const anyTargetDamageOptions = (state, { source, controller, amount, targetingSo
       muts: [{ type: 'DAMAGE_CREATURE', cardId: c.instanceId, amount, sourceName: source?.name,
         sourceCard: srcSnap, sourceSide }]
     })),
-    ...(faceOk(controller) && !opponentsOnly ? [{
+    ...(faceOk(controller) && !opponentsOnly && !opponentFaces ? [{
       label: `Deal ${amount} to yourself`,
       face: 'self', who: 'itself',
       muts: [{ type: 'CHANGE_LIFE', target: controller, amount: -amount,
@@ -2198,6 +2281,22 @@ const stackSpellCandidates = (state, spec, excludeId) =>
   (state.stack || []).filter(s => s.instanceId !== excludeId && isSpellEntry(s) &&
     (!spec || spec.legal(s.card)));
 
+/**
+ * The paragraphs of a spell in the order written (CR 608.2c): what follows a
+ * discard waits while its player still chooses the card ("Target player
+ * discards a card. / Draw a card.", Unhinge aimed at oneself). Only a person
+ * is asked; for a computer seat the discard is done by then.
+ */
+const afterDiscard = paragraphs => {
+  let waits = null;
+  return paragraphs.flatMap(mutations => {
+    const out = waits ? mutations.map(m => ({ afterDiscardOf: waits, ...m })) : mutations;
+    const seats = [...new Set(mutations.filter(m => m.type === 'DISCARD').map(m => m.controller))];
+    if (!waits && seats.length === 1) [waits] = seats;
+    return out;
+  });
+};
+
 /** The one-click retarget plan for a copy of `spellItem`, or null. */
 const copyRetargetPlan = (state, spellItem, copier) => {
   const card = spellItem?.card;
@@ -2223,12 +2322,12 @@ const copyRetargetPlan = (state, spellItem, copier) => {
   const registry = compiled ? null : getEffectTargetSpec(card);
   const spec = compiled || (registry ? {
     legal: registry.legal, hint: registry.hint, zone: 'battlefield',
-    ownSideOnly: registry.side === 'own', opponentOnly: false
+    ownSideOnly: registry.side === 'own' || !!registry.ownSideOnly, opponentOnly: !!registry.opponentOnly
   } : null);
   if (!spec || spec.zone !== 'battlefield') return null;
   const statics = computeStatics(state);
   const sideOf = (id) => seatOfPermanent(state, id) || 'ai';
-  const candidates = everywhere.filter(c => !c.phasedOut && spec.legal(c, computeStatics(state)) &&
+  const candidates = everywhere.filter(c => !c.phasedOut && spec.legal(c, computeStatics(state), state, copier, card) &&
     !(spec.ownSideOnly && sideOf(c.instanceId) !== copier) &&
     !(spec.opponentOnly && sideOf(c.instanceId) === copier) &&
     canTarget(card, copier, c, sideOf(c.instanceId), statics));
@@ -2252,15 +2351,44 @@ const aiCopyNewTarget = (state, spellItem, copier, plan) => {
 const resolveCopySpell = ({ state, item, ability, spellItem, controller, ctx, popStack, card, sourceCard, label }) => {
   const plan = copyRetargetPlan(state, spellItem, controller);
   const atom = soleCopySpell(ability);
+  // Each copy may be aimed at something else (CR 707.10c): more than one (Thousand-Year Storm, the additional
+  // copy of Twinning Staff) are aimed one after the other, by the copy rung below.
+  const made = atom?.mayRetarget && isSpellEntry(spellItem) ? toMutations(ability, { controller, sourceCard, state, targetId: spellItem.instanceId,
+    copyStackItemId: spellItem.instanceId, eventPayload: item.triggerContext?.payload }).find(m => m.type === 'COPY_SPELL') : null;
+  const several = !!plan && !!made && (Number(made.times) || 1) + twinningExtraCopies(state, controller).count > 1;
+  // "You MAY copy that spell. You may choose new targets for the copy." (Swarm
+  // Intelligence): the person is asked both at once, or to decline; an engine
+  // seat copies.
+  if (atom?.optional && card?.isTrigger && !item.copyAccepted && seatIsHuman(state, controller)) {
+    const others = atom.mayRetarget && plan && !several ? plan.candidates.filter(c => c.instanceId !== plan.originalTargetId) : [];
+    const spellName = spellItem.card.name;
+    const labels = [others.length ? `Copy "${spellName}" and keep its target` : `Copy "${spellName}"`,
+      ...others.map(c => `Copy "${spellName}" with "${c.name}" (${labelFor(seatOfPermanent(state, c.instanceId) || controller)}) as its new target`), 'Decline'];
+    return { handled: true, state: { ...state, pendingResolutionChoice: { type: 'resolutionChoice', kind: 'options',
+      controller, who: controller, audience: controller, sourceCardName: sourceCard.name, choiceLabel: 'copy',
+      choiceNote: String(ability.effectText || ability.raw || '').replace(/^./, c => c.toUpperCase()),
+      labels, min: 1, max: 1, resumeKey: 'mayCopySpell', remainingSeats: [], answers: [],
+      payload: { itemId: item.instanceId, sourceName: sourceCard.name, targetIds: [null, ...others.map(c => c.instanceId)] } } } };
+  }
   // EDHREC cluster 272 — a copy whose new target the one-click board plan
   // cannot express (an "any target" spell such as Nalfeshnee's copied
   // Lightning Bolt, a player among the answers) is put by the copy rung
   // instead (copyTriggerResolution.js): the human is asked each copy's
   // targets, an engine seat aims them by its policy, and Twinning Staff's
   // extra copies are counted as COPY_SPELL counts them.
-  if (atom?.mayRetarget && !atom.times && !plan && card?.isTrigger && isSpellEntry(spellItem) &&
-      !isPermanentCard(spellItem.card) && copyTargetSlots(spellItem).length > 0) {
-    const stamped = { ...item, card: { ...item.card, copyInstruction: { kind: 'nextCast', count: 1 + twinningExtraCopies(state, controller).count, original: spellItem } } };
+  // CR 707.10c — the same holds for a copy a spell or an activated ability
+  // makes (Reverberate, Narset's Reversal, Fork) and for a counted one
+  // (Thousand-Year Storm): how many, the copy's colour and the return of the
+  // original are read from the mutation those make without the question.
+  // A computer seat aims the copy of a spell anew only when the original is
+  // aimed at itself or something it controls, the policy of `aiCopyNewTarget`.
+  // Several copies it aims by the same policy, when it can tell a harm from a gift.
+  const slots = made && (several || !plan && !isPermanentCard(spellItem.card)) ? copyTargetSlots(spellItem) : [];
+  const aimed = several ? seatIsHuman(state, controller) || aimedPolarity(compiledSpellEffects(spellItem.card).flatMap(a => a.effects || [])) !== POLARITY.UNKNOWN
+    : card?.isTrigger && !atom?.times || seatIsHuman(state, controller) || slots.some(({ id }) => id === controller || seatOfPermanent(state, id) === controller);
+  if (slots.length > 0 && aimed) {
+    const stamped = { ...item, card: { ...item.card, copyInstruction: { kind: 'nextCast', count: made.times || 1, original: spellItem,
+      ...Object.fromEntries(['copyColors', 'returnToHand', 'notLegendary', 'permanentRider'].filter(k => made[k]).map(k => [k, made[k]])) } } };
     return resolveCopyInstruction({ ...state, stack: state.stack.map(i => i.instanceId === item.instanceId ? stamped : i),
       logHistory: [...state.logHistory, label] }, stamped, ctx);
   }
@@ -2302,6 +2430,20 @@ const resolveCopySpell = ({ state, item, ability, spellItem, controller, ctx, po
   return { handled: true, state: next };
 };
 
+registerResumer('mayCopySpell', (request, ctx) => ({ decide: () => null,
+  settle: (state, answers) => {
+    const index = answers.at(-1)?.answer, { itemId, sourceName, targetIds = [] } = request.payload || {};
+    if (!Number.isInteger(index) || index < 0 || index > targetIds.length) return { ...state, pendingResolutionChoice: request };
+    const item = (state.stack || []).find(i => i.instanceId === itemId);
+    if (!item) return state;
+    if (index === targetIds.length) return onceNotDone({ ...state, stack: state.stack.filter(i => i.instanceId !== itemId),
+      logHistory: [...state.logHistory, `[Trigger] "${sourceName}": ${labelFor(item.controller)} makes no copy.`] },
+    item.card.originalCard?.instanceId, item.card.ability);
+    const accepted = { ...item, copyAccepted: true, ...(targetIds[index] ? { copyNewTargetId: targetIds[index] } : {}) };
+    return resolveScriptedItem({ ...state, stack: state.stack.map(i => i.instanceId === itemId ? accepted : i) }, accepted,
+      { ...ctx, skipTargeting: true }).state || state;
+  } }));
+
 const resolveEachImpulse = (state, item, shape, ctx) => {
   const controller = item.controller;
   const selections = liveSeats(state).map(side => {
@@ -2317,10 +2459,23 @@ const resolveEachImpulse = (state, item, shape, ctx) => {
   return { handled: true, state: seatIsAi(next, controller) ? resolveAutomaticCastChoice(next, ctx) : next };
 };
 
+// "… exiles the top X cards of their library. You may cast any number of
+// spells with mana value X or less from among them without paying their mana
+// costs" (Villainous Wealth; Kotis): cast as this resolves (CR 608.2g); what
+// is not cast stays in exile.
+const castFreeFromTop = (state, item, from, x, line, ctx) => {
+  const { controller } = item;
+  const top = (state[zoneKey(from, 'Library')] || []).slice(0, x).map(c => c.instanceId);
+  const exiled = applyMutations({ ...state, logHistory: [...state.logHistory, line] }, [{ type: 'EXILE_TOP', from, amount: x }], controller, ctx);
+  const taken = seatsOf(exiled).flatMap(seat => exiled[zoneKey(seat, 'Exile')] || []).filter(c => top.includes(c.instanceId));
+  const next = beginExiledResolutionCast(exiled, item, taken, { multiple: true, maxManaValueExclusive: x + 1 });
+  return { handled: true, state: seatIsAi(next, controller) ? resolveAutomaticCastChoice(next, ctx) : next };
+};
+
 // The printed-audience edict ("Each player / Each opponent sacrifices …") of a
 // spell, an activated ability or one chosen MODE (EDHREC cluster 130), walked
 // seat by seat; null when the printing names no such audience.
-const keepSacrificeSpellArm = ({ state, card, controller, ctx, popStack, ksAbility, after = [], item = null }) => {
+const keepSacrificeSpellArm = ({ state, card, controller, ctx, popStack, ksAbility, after = [], item = null, begun = false }) => {
   const ks = soleKeepSacrifice(ksAbility);
   if (!ks) return null;
   const printed = String(ks.raw || ksAbility.effectText || '').trim().toLowerCase();
@@ -2332,9 +2487,11 @@ const keepSacrificeSpellArm = ({ state, card, controller, ctx, popStack, ksAbili
       : /^each opponent\b/.test(printed) ? opponentsOf(state, controller) : null;
   if (!printedAudience) return null;
   return walkKeepSacrifice({
-    state, card, controller, ctx, shape: { ...ks, filter: ks.filter || 'creature', ...(after.length ? { after } : {}), ...(ks.returnAfter ? { controller } : {}) },
+    state, card, controller, ctx, shape: { ...ks, filter: ks.filter || 'creature', ...(after.length ? { after } : {}), ...(ks.returnAfter ? { controller } : {}),
+      // "Sacrifices X lands": the X the spell or ability was paid with (CR 107.3a, Tectonic Break).
+      ...(ks.sacrificeFrom === 'entryX' ? { sacrifice: Math.max(0, Number(card.isAbility ? item?.xValue : card.xValue) || 0) } : {}) },
     sourceCardName: (card.originalCard || card).name, popStack,
-    label: card.isAbility ? 'Ability/Trigger' : 'Spell',
+    label: card.isAbility ? 'Ability/Trigger' : 'Spell', begun,
     audiences: printedAudience.filter(s => isSeatId(s) && !isEliminated(state, s))
   });
 };
@@ -2353,7 +2510,48 @@ const exileDryRunCounts = (state, mutations, controller, ctx) => {
   return counts;
 };
 
+const resolveScriptedNow = (state, item, rawCtx) => {
+  let result = null;
+  const settled = aimAfterSpell(state, item.card, open => {
+    result = resolveItemNow(open, item, rawCtx);
+    return result.state || open;
+  });
+  return result.state ? { ...result, state: settled } : result;
+};
+// CR 903.9b — where this would put a person's commander into a hand or a
+// library, they are asked first; the item waits on the stack for the answer
+// (engine/commanderHome.js).
 export const resolveScriptedItem = (state, item, rawCtx = {}) => {
+  const { commanderAnswers = [], ...ctx } = rawCtx;
+  return askAboutCommanders(commanderAnswers, () => resolveScriptedNow(state, item, ctx), (asked, result) =>
+    !result?.handled || !result.state || result.requests || result.splicePending || hasOpenRequest(state) ||
+      !(state.stack || []).some(i => i.instanceId === item.instanceId) ? null
+      : { handled: true, state: { ...state, pendingResolutionChoice: commanderHomeRequest(asked, item.controller, (item.card?.originalCard || item.card)?.name,
+        { itemId: item.instanceId, skipTargeting: !!ctx.skipTargeting, known: commanderAnswers }) } });
+};
+// The answer: the item resolves once more, now knowing it — an engine seat's
+// on that seat's own view, as the table resolves it.
+registerResumer('commanderHome', (request, ctx) => ({ decide: () => 1, settle: (state, answers) => {
+  // Without an answer its owner has left the game: a commander that is gone keeps nobody waiting.
+  const data = request.payload, given = answers.at(-1), known = given ? withCommanderAnswer(data, given.answer) : data.known || [];
+  if (!known) return { ...state, pendingResolutionChoice: request };
+  if (data.asked) {
+    const { slotKey, request: asked, answer } = data.asked;
+    const resumed = resumeRequest({ ...state, [slotKey]: asked }, asked, answer, { ...ctx, commanderAnswers: known });
+    return resumed.request ? { ...resumed.state, [slotKey]: resumed.request } : resumed.state;
+  }
+  const seat = (state.stack || []).find(i => i.instanceId === data.itemId)?.controller;
+  if (!seat) return state;
+  const onView = seat !== 'ai' && seatIsAi(state, seat), table = onView ? viewFor(state, seat) : state;
+  const result = resolveScriptedItem(table, table.stack.find(i => i.instanceId === data.itemId), { ...ctx, skipTargeting: data.skipTargeting, commanderAnswers: known });
+  if (!result.handled || !result.state || result.requests) return state;
+  if (!onView) return result.state;
+  // The view's log calls its seat "AI": the table reads its own name.
+  const told = (table.logHistory || []).length, logHistory = (result.state.logHistory || []).map((line, i) => (i < told ? line : swapLogLine(line, seat, 'ai')));
+  return fromView({ ...result.state, logHistory }, seat);
+} }));
+const rollsDice = rememberRules(text => parseEffectAtoms(text).some(e => e.kind === 'rollDice'));
+const resolveItemNow = (state, item, rawCtx = {}) => {
   if(state.pendingZoneTarget||state.pendingManaAllocation)return {handled:true,state};
   const popStack = (fromState) => ({
     ...fromState,
@@ -2361,6 +2559,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   });
   const controller = item.controller;
   const card = item.card;
+  // Every rung below asks the card which abilities the event matched; of
+  // several, this item is the ONE it is stamped with (CR 603.3): Phlage's
+  // "sacrifice it unless it escaped" dealt the damage of its other ability.
+  const matchTriggeredAbilities = (...asked) => ownOf(card, heardAbilities(...asked));
   // 0.7.9 X6 — flashback's exile-on-resolution rides the STACK ITEM (never the
   // card object, which is how a stamp outlives its zone and becomes a re-cast
   // loop). Folding it into ctx here means every `applyMutations` call below
@@ -2423,6 +2625,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     ...(item.triggerContext?.payload || {}),
     state, controller, subjectController: item.triggerContext?.subjectController
   })) return declineWith(`[Trigger] "${card.originalCard?.name || card.name}": its condition is no longer true — nothing happens.`);
+  // The same of a condition that is read with its effect, asked before any
+  // rung or script carries the effect out (CR 603.4).
+  if (!item.countered && card?.isTrigger && card.originalCard && item.triggerContext?.eventType) {
+    const heard = card.ability ? [card.ability] : compileAbilities(card.originalCard).filter(a => a.kind === 'triggered' && triggerEventsOf(a.trigger).includes(item.triggerContext.eventType));
+    if (heard.length && heard.every(a => !leadingIfHolds(a, card.originalCard, state, controller)))
+      return declineWith(`[Trigger] "${card.originalCard.name}": its condition is no longer true — nothing happens.`);
+  }
 
   // Countered spells fizzle straight to the graveyard
   if (item.countered) {
@@ -2436,6 +2645,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       },[],controller,{...ctx,resolvingCard:null})
     };
   }
+
+  // A trigger whose phrase nobody reads whole: whether it triggered at all is
+  // the judge's to say, or the player's by hand. No rung below may take its
+  // effect for a yes.
+  if (card?.ability?.unreadTrigger) return { handled: false, state };
 
   // EDHREC cluster 559 — Splice (CR 702.47): resolve host effects then each
   // spliced card's effects in order, with combined CR 608.2b fizzle checks and
@@ -2496,8 +2710,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const line = `[${isSpell ? 'Spell' : card.isTrigger ? 'Trigger' : 'Ability'}] "${name}": ${seats.length ? seats.map(labelFor).join(', ') : 'no players'}${mill ? ` (each mills ${mill} for the monarch)` : ''}${many.creatureTokens ? ` — ${creatures} creature${creatures === 1 ? '' : 's'}` : ''}.`;
       if (seats.length && many.each.some(e => e.kind === 'sacrifice')) {
         const struck = applyMutations({ ...state, logHistory: [...state.logHistory, line] }, [...pre, ...per], controller, { ...ctx, resolvingCard: null });
-        return walkKeepSacrifice({ state: struck, card, controller, ctx, shape: { kind: 'keepSacrifice', sacrifice: 1, filter: 'creature', after, raw: many.raw },
-          sourceCardName: name, audiences: seats, popStack, label: 'Ability/Trigger' });
+        return walkKeepSacrifice({ state: struck, card, controller, ctx, shape: { kind: 'keepSacrifice', sacrifice: 1, filter: 'creature', ...(many.each.find(e => e.greatest) ? { greatest: 'power' } : {}), after, raw: many.raw },
+          sourceCardName: name, audiences: seats, popStack, label: 'Ability/Trigger', begun: true });
       }
       if (many.drawnCounters) {
         // A counter, then one for each card those players drew this way (the turn's draw ledger).
@@ -2516,6 +2730,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       ...(card.originalCard ? { originalCard: { ...card.originalCard, nthOrdinal: ordinal } } : {}) } };
     const swapIn = (from, it) => ({ ...from, stack: (from.stack || []).map(i => i.instanceId === item.instanceId ? it : i) });
     const next = swapIn(applyNthResolutionStamp(state, mutation), chosenItem);
+    if (!chosenItem.card.ability.effects.length) return { handled: true, state: applyMutations({ ...popStack(next), logHistory: [...next.logHistory, nthResolutionLine(mutation)] }, [], controller,
+      { ...rawCtx, resolvingCard: { ...card, controller, controllerSide: controller } }) };
     const result = resolveScriptedItem({ ...next, logHistory: [...next.logHistory, nthResolutionLine(mutation)] }, chosenItem, rawCtx);
     // A question asked first (the human's colour) carries the count with its answers.
     if (result.handled && !result.state && result.requests) return { ...result, requests: result.requests.map(r => carryNthResolutionStamp(r, mutation)) };
@@ -2653,9 +2869,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // EDHREC cluster 433 — and "that land" / "that artifact": the tapped permanent, while it is the same object.
   // EDHREC cluster 543 — and an emblem's watcher of its controller's artifacts (Tezzeret, Betrayer of Flesh).
   // EDHREC cluster 558 — and an Aura's watcher of what it enchants (Relic Putrescence).
-  if(card.isTrigger&&item.tappedName&&(observedTapType(card.ability)||manaTapWatcher(card.ability)||emblemTapType(card.ability)||attachedTapType(card.ability)||attachedManaTapType(card.ability))){
+  // "You may put a quest counter on this enchantment" (Quest for Renewal) is
+  // asked below, as for any other trigger.
+  if(card.isTrigger&&item.tappedName&&!item.triggerContext&&!counterChoiceShape(card.ability)&&(observedTapType(card.ability)||manaTapWatcher(card.ability)||emblemTapType(card.ability)||attachedTapType(card.ability)||attachedManaTapType(card.ability))){
     const tapped=item.tappedSubjectId?findPermanent(state,item.tappedSubjectId)?.card:null;
     const subject=tapped&&(tapped.enteredAt??null)===(item.tappedSubjectEnteredAt??null)?tapped:null;
+    // "You may gain 1 life" (Judge of Currents): its controller is asked.
+    const may=seatIsHuman(state,controller)&&soleMayGateShape(card.ability);
+    if(may)return {handled:true,requests:[{type:'mayGate',sourceCardName:card.originalCard.name,sourceCard:card.originalCard,effectText:card.ability.effectText||card.ability.raw||'',
+      preMutations:toMutations({effects:may.pre},{state,controller,sourceCard:card.originalCard,...(subject?{subject}:{})}),mayEffects:may.may,subject}]};
     const spec=triggerTargetSpec(card.ability,card.originalCard);
     let targetId=item.targetCardIds?.[0]||item.targetCardId||null;
     if(spec){
@@ -2744,6 +2966,21 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // EDHREC cluster 115 — a modal spell whose one chosen mode copies a target
   // stack object (Return the Favor's spree) resolves through the copy rung as
   // if that mode were its ability; the mode's target is the item's first.
+  // Several modes of a spree with such a mode, one after another (spreeInSteps).
+  if (!card.isAbility && !card.isTrigger && item.chosenModes?.length > 1) {
+    const modal = soleModalClause(card), steps = spreeInSteps(modal), aimOf = i => (item.modeTargets || []).find(t => t.mode === i)?.targetId ?? null;
+    if (steps === 'copyAndChange') {
+      const aimed = { ...item, targetCardId: aimOf(1) };
+      return resolveChangeTarget({ state: { ...state, stack: state.stack.map(i => i === item || i.instanceId === item.instanceId ? aimed : i) },
+        item: aimed, card, controller, ctx, popStack, shape: changeTargetForItem(aimed) });
+    }
+    const last = modal ? modal.modes.length - 1 : -1;
+    if (steps === 'thenTax' && item.chosenModes.includes(last)) {
+      const rest = item.chosenModes.filter(i => i !== last).sort((a, b) => a - b);
+      return resolveCounterUnlessPay({ state, item: { ...item, targetCardId: aimOf(last) }, card, controller, ctx, popStack, tax: soleCounterUnlessPay([modal.modes[last]]),
+        before: modalMutations(modal, rest, { controller, sourceCard: card, state }, Object.fromEntries(rest.map(i => [i, aimOf(i)]))) });
+    }
+  }
   {
     const modal = !card.isAbility && !card.isTrigger && item.chosenModes?.length === 1 ? soleModalClause(card) : null;
     const mode = modal?.modes?.[item.chosenModes[0]];
@@ -2758,7 +2995,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const tax = soleCounterUnlessPay([mode]);
       if (tax) return resolveCounterUnlessPay({ state, item: { ...item, targetCardId: modeTarget }, card, controller, ctx, popStack, tax });
       if (soleKeepSacrifice(mode)) {
-        const walked = keepSacrificeSpellArm({ state, card, controller, ctx, popStack, ksAbility: { ...mode, effectText: mode.text } });
+        const walked = keepSacrificeSpellArm({ state, card, controller, ctx, popStack, ksAbility: { ...mode, effectText: mode.text }, item: { ...item, targetCardId: modeTarget } });
         if (walked) return walked;
       }
       // EDHREC cluster 339 — a sacrifice-gate mode (Witherbloom Charm) asks
@@ -2779,7 +3016,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       ? modal.modes[0].effects[0] : null;
     if (renewal) return resolveHandRenewal(state, item, { ...renewal, thenModes: [...new Set(item.chosenModes)].filter(i => i !== 0).sort((a, b) => a - b) }, ctx);
   }
-  if(card.isTrigger&&card.keywordReturn?.kind==='undying')return resolveUndying(state,item,ctx);
+  if(card.isTrigger&&['undying','persist'].includes(card.keywordReturn?.kind))return resolveUndying(state,item,ctx);
   if(card.isTrigger&&card.keywordReturn?.kind==='earthbend')return resolveEarthbendReturn(state,item,ctx);
   if(card.isTrigger&&card.blitzDraw)return resolveBlitzDraw(state,item,ctx);
   // EDHREC cluster 223 — soulbond's pairing.
@@ -2794,6 +3031,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // EDHREC cluster 210 — manifest dread's look-and-choose (engine/manifest.js).
   const dread=(card.ability?[card.ability]:compiledSpellEffects(card)).find(a=>a.effects?.length===1&&a.effects[0].kind==='manifestDread')?.effects[0];
   if(dread)return resolveManifestDread(state,item,dread,ctx);
+  // "Counter target spell. Its controller manifests dread." (Fear of Impostors): whose spell it was looks and chooses, countered or not.
+  if(counterThenDread(card.ability)){
+    const theirs=(state.stack||[]).find(i=>i.instanceId===item.targetCardId)?.controller;
+    const countered=applyMutations(state,toMutations({...card.ability,effects:[card.ability.effects[0]]},{controller:item.controller,sourceCard:card.originalCard||card,targetId:item.targetCardId,state}),item.controller,{...ctx,resolvingCard:card});
+    if(theirs)return resolveManifestDread(countered,{...item,controller:theirs},{times:1},ctx);
+  }
   const millReanimate=soleMillReanimate(card.ability?[card.ability]:compiledSpellEffects(card));
   if(millReanimate)return resolveMillReanimate(state,item,millReanimate,ctx);
   // EDHREC cluster 549 — the target opponent's creature card of their choice,
@@ -2932,6 +3175,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // EDHREC cluster 541 — a tap cost paid as the trigger resolves (Thousand Moons Smithy).
   if(card.isTrigger&&soleTapGate(card.ability))return resolveTapGate(state,item,ctx);
   if(revealedHandShape(card.ability))return resolveRevealedHand(state,item,ctx);
+  if(card.isAbility&&graveyardXShape(card.ability))return resolveGraveyardX(state,item,ctx);
   if(graveyardReturnShape(zoneAbility)&&((card.isTrigger||card.isAbility)||compiledSpellEffects(card).length===1))
     return resolveGraveyardReturn(state,item,ctx,zoneAbility);
   if(card.isTrigger&&soleDamageScryX(card.ability)){
@@ -2986,6 +3230,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // EDHREC cluster 432 — Eerie Ultimatum: the cards with different names, chosen as it resolves.
   if (!card.isTrigger && !card.isAbility && compiledSpellEffects(card).length === 1 && compiledSpellEffects(card)[0].effects?.[0]?.kind === 'distinctReturn')
     return resolveDistinctReturn(state, item, ctx);
+  // Lich-Knights' Conquest: the sacrifice, then as many cards back.
+  { const back = !card.isTrigger && !card.isAbility && compiledSpellEffects(card).length === 1 ? soleExchangeReturn(compiledSpellEffects(card)[0]) : null;
+    if (back) return resolveExchangeReturn(state, item, back, ctx); }
+  { const either = card.isTrigger ? soleCardOrDoor(card.ability) : null; if (either) return resolveCardOrDoor(state, item, either, ctx); }
   // EDHREC cluster 539 — votes, and choices every player makes (engine/polls.js):
   // a spell's poll, or a trigger's (Master of Ceremonies, Tivit).
   { const spells = !card.isTrigger && !card.isAbility ? compiledSpellEffects(card) : [];
@@ -3033,8 +3281,19 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if (!card.isAbility && !card.isTrigger && compiledSpellEffects(card).some(a => a.effects?.length === 1 && a.effects[0].kind === 'undyingFlamesDamage')) {
     return resolveUndyingFlames(state, item, ctx);
   }
-  if(card.isAbility&&item.announcedDamageTarget||card.isTrigger&&item.zoneTargetAnnounced&&triggeredFlatDamageTargetSpec(zoneAbility)||
-    !card.isAbility&&!card.isTrigger&&item.targetCardId&&compiledSpellTargetSpec(card)?.spellDamageTarget){
+  // A trigger's "target player or planeswalker", aimed as it went on the stack.
+  const walkerAim=card.isTrigger&&item.zoneTargetAnnounced&&triggeredWalkerDamageSpec(zoneAbility,card.originalCard);
+  if(walkerAim){
+    const target=findPermanent(state,item.targetCardId);
+    if(!zoneTargetLegal(state,walkerAim,controller,item.targetCardId)||target&&Object.hasOwn(item,'targetEnteredAt')&&(target.card.enteredAt??null)!==item.targetEnteredAt)
+      return declineWith(`"${card.name}" has no legal damage target and does not resolve.`);
+    return {handled:true,state:applyMutations(popStack(state),toMutations(zoneAbility,{controller,targetId:item.targetCardId,sourceCard:card.originalCard||card,subject:item.triggerContext?.subjectLastKnown||item.triggerContext?.subject||null,state}),controller,{...ctx,resolvingCard:card})};
+  }
+  if(card.isAbility&&item.announcedDamageTarget&&!triggerTargetSpec(zoneAbility)?.printed||card.isTrigger&&item.zoneTargetAnnounced&&triggeredFlatDamageTargetSpec(zoneAbility)||
+    // What a further paragraph does ("Zap deals 1 damage to any target. / Draw a card.") is done in the order
+    // written (CR 608.2c): the compiled spell rung takes both. Only "Learn." is asked here.
+    !card.isAbility&&!card.isTrigger&&item.targetCardId&&compiledSpellTargetSpec(card)?.spellDamageTarget&&
+      compiledSpellEffects(card).slice(1).every(a=>a.effects?.length===1&&a.effects[0].kind==='learn')){
     const live=findPermanent(state,card.originalCard?.instanceId);
     const sameObject=live&&live.card.enteredAt===card.originalCard?.enteredAt;
     const source=sameObject?live.card:card.originalCard||card,sourceSide=sameObject?live.seat:controller;
@@ -3046,6 +3305,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if(!zoneTargetLegal(state,spec,controller,item.targetCardId)||target&&Object.hasOwn(item,'targetEnteredAt')&&
       (target.card.enteredAt??null)!==item.targetEnteredAt)return declineWith(`"${card.name}" has no legal damage target and does not resolve.`);
     const shape=walker?{amount:Number(zoneAbility.effects[0].amount),riders:[]}:soleAnyTargetDamage(zoneAbility);
+    if(shape?.before)state=applyMutations(state,toMutations({effects:shape.before},{controller,sourceCard:source,state}),controller,{...ctx,resolvingCard:null});
     const amount=anyTargetDamageAmount(shape,state,controller,item);
     if(amount===null)return {handled:false};
     const hit=findPermanent(state,item.targetCardId);
@@ -3067,10 +3327,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const excess=Math.max(0,amount-room);
       if(excess>0)excessTokens=toMutations({effects:[{...shape.excessTokens,amount:excess}]},{controller,sourceCard:source,state});
     }
-    // EDHREC cluster 554 — and a spell's trailing "Learn." (Igneous Inspiration), after the damage.
-    const after=!card.isAbility&&!card.isTrigger?compiledSpellEffects(card).slice(1):[];
-    const learn=after.length&&after.every(a=>a.effects?.length===1&&a.effects[0].kind==='learn')?toMutations({effects:after.flatMap(a=>a.effects)},{controller,sourceCard:source,state}):[];
-    return {handled:true,state:applyMutations(popStack(state),[...(amount>0?[damage,...riders,...excessTokens]:[]),...learn],controller,{...ctx,resolvingCard:card})};
+    // EDHREC cluster 554 — and a spell's further paragraphs ("Learn.", Igneous
+    // Inspiration; "Draw a card.", Zap), after the damage (CR 608.2c).
+    const after=!card.isAbility&&!card.isTrigger?compiledSpellEffects(card).slice(1).flatMap(a=>toMutations(a,{controller,sourceCard:source,state,targetId:item.targetCardId,costPaid:item.costPaid||null,xValue:card.xValue})):[];
+    return {handled:true,state:applyMutations(popStack(state),[...(amount>0?[damage,...riders,...excessTokens]:[]),...after],controller,{...ctx,resolvingCard:card})};
   }
   const entryDamage = entryDamageTargetSpec(zoneAbility,item.triggerContext?.sourceLastKnown||card.originalCard);
   if (card.isTrigger && entryDamage) {
@@ -3093,7 +3353,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     return resolveSacrificeOrDamage(state,item,zoneAbility,ctx);
   if (card.isTrigger && zoneAbility?.effects?.length===1 && zoneAbility.effects[0].kind==='purification')
     return resolvePurification(state,item,ctx);
-  const playerMillSpec = playerMillTargetSpec(zoneAbility) || playerBoardPumpSpec(zoneAbility);
+  // A spell that does something else in a further paragraph ("Target player
+  // mills two cards. / Draw a card.") is the compiled spell rung's, which does
+  // both in the order written (CR 608.2c).
+  const playerMillSpec = !card.ability && compiledSpellEffects(card).length > 1 ? null
+    : playerMillTargetSpec(zoneAbility) || playerBoardPumpSpec(zoneAbility);
   if (playerMillSpec) {
     if (!zoneTargetLegal(state, playerMillSpec, controller, item.targetCardId)) return declineWith(`"${card.name}" has no legal player target and does not resolve.`);
     // EDHREC — the paid record rides along (Altar of Dementia's "cards equal
@@ -3104,11 +3368,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       ...(item.xValue !== undefined && item.xValue !== null ? { xValue: item.xValue } : {})
     }),controller,{...ctx,resolvingCard:card})};
   }
-  const stackSpec = card.isTrigger && counterTargetSpec(zoneAbility, item.instanceId);
+  const stackSpec = card.isTrigger && !zoneAbility?.effects?.some(e => e.kind === 'unparsed') && counterTargetSpec(zoneAbility, item.instanceId);
   if (stackSpec) {
     if (!zoneTargetLegal(state, stackSpec, controller, item.targetCardId)) return declineWith(`"${card.name}" has no legal stack target and does not resolve.`);
     return { handled:true, state:applyMutations(popStack(state), toMutations(zoneAbility, {
-      controller, targetId:item.targetCardId, sourceCard:card.originalCard, state
+      controller, targetId:item.targetCardId, sourceCard:card.originalCard, state, ...sizedByCounteredSpell(state, zoneAbility, item.targetCardId)
     }), controller, { ...ctx, resolvingCard:card }) };
   }
   const loot = card.isTrigger && optionalLootShape(zoneAbility);
@@ -3194,18 +3458,29 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // colour is the controller's question, asked of the human through the
   // chooseOne channel with the exile already applied, answered for a practice
   // seat by the colour its own cards want most.
+  // "Return target spell or permanent to its owner's hand" (Venser, Shaper
+  // Savant): the object announced, while it still is one (CR 608.2b). A copy
+  // of a spell ceases to exist (CR 707.10a).
+  const eitherBack = card.isTrigger ? spellOrPermanentBounceSpec(zoneAbility, item.instanceId, card.originalCard) : null;
+  if (eitherBack) {
+    const target = zoneTargetCandidates(state, eitherBack, controller).find(c => c.instanceId === item.targetCardId);
+    if (!target) return declineWith(`[Fizzle] "${card.originalCard?.name || card.name}": its chosen target is no longer legal.`);
+    return { handled: true, state: applyMutations(popStack(state), [target.onStack ? { type: 'RETURN_STACK_ITEM_TO_HAND', stackItemId: target.instanceId }
+      : { type: 'MOVE_CARD', cardId: target.instanceId, to: 'hand' }], controller, { ...ctx, resolvingCard: card }) };
+  }
   const graveyardExile = graveyardExileRiderShape(zoneAbility);
   if (graveyardExile && (card.isAbility || card.isTrigger || (isRealCard && compiledSpellEffects(card).length === 1))) {
     const spec = graveyardTargetSpec(zoneAbility);
     const original = card.originalCard || card;
     // EDHREC cluster 400 — "up to one" with none chosen: the riders that do
     // not read the exiled card still happen (Hazel's Brewmaster's Food).
-    const unread = graveyardExile.riders.filter(r => r.kind === 'token' || r.kind === 'life');
-    if (!item.targetCardId && graveyardExile.exile.targetMin === 0 && unread.length) {
+    const unread = [...graveyardExile.before, ...graveyardExile.riders.filter(r => r.kind === 'token' || r.kind === 'life' || r.kind === 'counter')];
+    if (!item.targetCardId && spec.min === 0 && unread.length) {
       const popped = popStack(state);
       return { handled: true, state: applyMutations({ ...popped, logHistory: [...popped.logHistory, `[Resolve] "${original.name}": no card chosen — nothing is exiled.`] },
         toMutations({ effects: unread }, { controller, sourceCard: original, state, targetId: null }), controller, { ...ctx, resolvingCard: isRealCard ? card : null }) };
     }
+    if (!item.targetCardId && spec.min === 0) return declineWith(`[Trigger] "${original.name}": no card chosen — nothing is exiled.`);
     if (!zoneTargetLegal(state, spec, controller, item.targetCardId)) {
       return declineWith(`[Fizzle] "${original.name}" no longer has a legal ${spec.hint} to exile.${graveNote}`);
     }
@@ -3219,16 +3494,16 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const snapshot = item.triggerContext?.sourceLastKnown || card.originalCard || card;
     const live = (card.isAbility || card.isTrigger) ? findPermanent(state, snapshot?.instanceId)?.card : null;
     const sameObject = !!live && (live.enteredAt ?? null) === (snapshot?.enteredAt ?? null);
-    const mctx = { controller, sourceCard: sameObject ? live : snapshot, state, targetId: null };
+    const mctx = { controller, sourceCard: sameObject ? live : snapshot, state, targetId: null, subjectController: victimSeat };
     // EDHREC cluster 416 — a source that reads the cards "exiled with" it links
     // this exile to itself (Hazel's Brewmaster, Agatha's Soul Cauldron).
     const linked = sameObject && linksExile(live) ? { exiledBy: exiledByStamp(live) } : {};
     const reflexives = [];
-    const muts = [{ type: 'MOVE_CARD', cardId: victim.instanceId, to: 'exile', ...linked },
+    const muts = [...(graveyardExile.before.length ? toMutations({ effects: graveyardExile.before }, mctx) : []), { type: 'MOVE_CARD', cardId: victim.instanceId, to: 'exile', ...linked },
       // EDHREC cluster 323 — "You may play that card for as long as it remains exiled" (Savvy Trader).
       ...(graveyardExile.exile.castWindow ? [{ type: 'GRANT_EXILED_CAST', cardId: victim.instanceId, controller, sourceName: original.name, ...graveyardExile.exile.castWindow }] : [])];
     const lines = [`[Resolve] "${original.name}": ${labelFor(controller)} exiles "${victim.name}" from ${possessive(victimSeat)} graveyard.`];
-    let anyColor = 0;
+    let anyColor = 0, colors = null, oneHeld = false;
     for (const rider of graveyardExile.riders) {
       if (rider.kind === 'mana' && rider.anyColor) { anyColor += Number(rider.anyColor) || 1; continue; }
       // EDHREC cluster 546 — "If no cards are in that graveyard, flip this
@@ -3241,12 +3516,25 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         continue;
       }
       if (rider.kind === 'conditional') {
-        const holds = new RegExp(`\\b${rider.condition.type}\\b`, 'i').test(victim.typeLine || '');
-        if (!holds) { lines.push(`[Resolve] "${original.name}": "${victim.name}" was not a ${rider.condition.type} card — nothing more happens.`); continue; }
+        // "Permanent card" is no word of the type line (CR 110.4a): Lion Sash.
+        const holds = rider.condition.type === 'permanent' ? isPermanentCard(victim) : new RegExp(`\\b${rider.condition.type}\\b`, 'i').test(victim.typeLine || '');
+        // "Otherwise" is neither this nor any type asked before it (Misfortune Teller).
+        const branch = holds ? rider.then : !oneHeld && rider.otherwise || [];
+        oneHeld ||= holds;
+        if (!branch.length) { lines.push(`[Resolve] "${original.name}": "${victim.name}" was not a ${rider.condition.type} card — nothing more happens.`); continue; }
         // EDHREC cluster 416 — a reflexive trigger: on the stack after the exile, its target announced.
         if (rider.reflexive) { reflexives.push(rider); continue; }
-        const thenEffects = sameObject || !(card.isAbility || card.isTrigger) ? rider.then : rider.then.filter(t => t.kind !== 'counter');
+        // "Add {R} or {G}" (Klothys, God of Destiny): one of those, its controller's choice.
+        const mana = branch.find(t => t.kind === 'mana');
+        if (mana) { anyColor += 1; colors = mana.choice.map(c => c[1]); }
+        const thenEffects = branch.filter(t => t !== mana && (t.kind !== 'counter' || sameObject || !(card.isAbility || card.isTrigger)));
         muts.push(...toMutations({ effects: thenEffects }, mctx));
+        continue;
+      }
+      // "It gains haste until your next turn" behind a copy is the token (Offspring's Revenge), not the exiled card.
+      if (rider.kind === 'grantItUntilNextTurn') {
+        const made = muts.at(-1);
+        if (made?.type === 'CREATE_TOKEN') made.nextTurnKeywords = rider.keywords;
         continue;
       }
       // EDHREC cluster 533 — "Then exile all other Nightmare tokens" (Abyssal Harvester) is read behind its copy.
@@ -3254,7 +3542,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     }
     if (anyColor > 0) {
       const COLOR_NAMES = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
-      const options = Object.entries(COLOR_NAMES).map(([sym, name]) => ({
+      const options = Object.entries(COLOR_NAMES).filter(([sym]) => !colors || colors.includes(sym)).map(([sym, name]) => ({
         label: `Add ${anyColor}×{${sym}} (${name})`, muts: [{ type: 'ADD_MANA', controller, mana: { [sym]: anyColor } }] }));
       if (seatIsHuman(state, controller)) {
         // chooseOne raised only from a trigger rung or an ability wrapper,
@@ -3267,7 +3555,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           preMutations: [{ type: 'LOG_MESSAGE', message: lines[0] }, ...muts]
         }] };
       }
-      const pick = preferredManaColor(state, controller);
+      const wanted = preferredManaColor(state, controller), pick = !colors || colors.includes(wanted) ? wanted : colors[0];
       muts.push({ type: 'ADD_MANA', controller, mana: { [pick]: anyColor } });
       lines.push(`[Resolve] "${original.name}": ${labelFor(controller)} adds ${anyColor}×{${pick}}.`);
     }
@@ -3438,7 +3726,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const seat=seatsOf(state).find(s=>(state[zoneKey(s,'Graveyard')]||[]).some(c=>c.instanceId===record.cardId&&(record.graveyardObjectId==null||c.graveyardObjectId===record.graveyardObjectId)));
       if(!seat)return declineWith(`"${card.name}" cannot find that card in a graveyard — it already left.`);
       return {handled:true,state:applyMutations({...popStack(state),logHistory:[...state.logHistory,
-        `[Delayed] "${record.sourceName}" returns to its owner's hand at the beginning of the end step.`]},
+        `[Delayed] "${state[zoneKey(seat,'Graveyard')].find(c=>c.instanceId===record.cardId).name}" returns to its owner's hand at the beginning of the end step.`]},
         [{type:'MOVE_CARD',cardId:record.cardId,to:'hand'}],controller,ctx)};
     }
     // EDHREC cluster 62 — Eerie Interlude's return: the card still in exile
@@ -3499,12 +3787,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const seat=seatsOf(state).find(s=>(state[zoneKey(s,'Exile')]||[]).some(c=>c.instanceId===record.cardId));
       const target=seat?(state[zoneKey(seat,'Exile')]||[]).find(c=>c.instanceId===record.cardId):null;
       if(!target)return declineWith(`"${card.name}" cannot find that card in exile — it already left.`);
-      const owner=record.owner||ownerOf(target,seat);
+      const owner=record.underYourControl?record.controller:record.owner||ownerOf(target,seat);
       const returned=applyMutations({...popStack(state),logHistory:[...state.logHistory,
         `[Blink] "${target.name}" returns to the battlefield under ${labelFor(owner)}'s control at the beginning of the end step ("${record.sourceName}").`]},
         [{type:'MOVE_CARD',cardId:target.instanceId,to:'battlefield',controller:owner,...(record.tapped?{tapped:true}:{}),
           // EDHREC cluster 240 — Parting Gust returns it with a +1/+1 counter.
-          ...(record.entryCounters?{entryCounters:{...record.entryCounters}}:{})}],owner,ctx);
+          ...(record.entryCounters?{entryCounters:{...record.entryCounters}}:{}),...(record.creatureCounters?{creatureCounters:record.creatureCounters}:{})}],owner,ctx);
       // EDHREC cluster 400 — Phelia: "If it entered under your control, put a
       // +1/+1 counter on Phelia" — the same Phelia, still on the battlefield.
       const counted=record.sourceCounters;
@@ -3524,7 +3812,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (record.action === 'hand') {
       if (!target) return declineWith(`"${card.name}" has no matching permanent to return — it already left the battlefield.`);
       return { handled: true, state: applyMutations({ ...popStack(state), logHistory: [...state.logHistory,
-        `[${record.putId ? 'Return' : 'Dash'}] "${target.name}" returns to its owner's hand at the beginning of the end step.`] },
+        `[${record.dashId ? 'Dash' : 'Return'}] "${target.name}" returns to its owner's hand at the beginning of the end step.`] },
         [{ type: 'MOVE_CARD', cardId: target.instanceId, to: 'hand' }], controller, ctx) };
     }
     // EDHREC cluster 353 — Hellkite Courser's commander goes back to its
@@ -3698,7 +3986,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   const tokenTarget=card.isTrigger && playerTokenTarget(card.ability);
   if(tokenTarget){
     if(!zoneTargetLegal(state,tokenTarget,controller,item.targetCardId))return declineWith(`[Fizzle] "${card.name}" has no legal player target.`);
-    const mutations=toMutations({effects:[card.ability.effects[0].token]},{state,controller:item.targetCardId,sourceCard:card.originalCard});
+    const given=card.ability.effects[0];
+    const mutations=given.kind==='tokenCopyOfSelf' ? toMutations({effects:[given]},{state,controller,targetId:item.targetCardId,sourceCard:card.originalCard,sourceLastKnown:item.triggerContext?.sourceLastKnown})
+      : toMutations({effects:[given.token]},{state,controller:item.targetCardId,sourceCard:card.originalCard});
     // EDHREC cluster 546 — and what follows the tokens for the trigger's own
     // controller (Emeritus of Truce's count, read once they are made).
     const rider=playerTokenRider(card.ability);
@@ -3748,6 +4038,21 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     ],controller,{...ctx,resolvingCard:card})};
   }
 
+  // Several targets, each its own printed "target" (spellSlots.js): what the
+  // spell does to each of those that are still legal, in the printed order.
+  { const slots = !card.isTrigger && !card.isAbility ? spellSlots(card) : null;
+    if (slots) {
+      const groups = item.targetGroups;
+      if (!Array.isArray(groups)) return declineWith(`[Fizzle] "${card.name}" has no announced target selection.`);
+      const specs = groupedTargetSpecs(card);
+      const targets = specs.map((_, k) => groups.find(g => g.group === k && groupedTargetLegal(state, specs, controller, groups, g))?.targetId ?? null);
+      const gift = giftMutations(state, card, controller);
+      const mutations = flagSpellDamage([...gift.mutations, ...slotMutations(slots, targets, { controller, sourceCard: card, state, costPaid: item.costPaid || null,
+        castFrom: item.castFrom ?? null, castDuringOwnMain: !!item.castDuringOwnMain })], card.instanceId);
+      const next = applyMutations({ ...popStack(state), logHistory: [...state.logHistory, ...gift.logs] }, mutations, controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: { ...next, logHistory: [...next.logHistory, `[Spell] "${card.name}" resolves from its own text.`] } };
+    } }
+
   // EDHREC cluster 279 — Deflecting Palm's source of its controller's choice.
   { const shield = !card.isTrigger && !card.isAbility && soleChosenSourceShield(compiledSpellEffects(card));
     if (shield) return resolveChosenSourceShield(state, item, shield, ctx); }
@@ -3762,8 +4067,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // EDHREC cluster 276 — a per-opponent target is still controlled by the
     // opponent it was chosen for ("that player controls"), or it is illegal.
     // EDHREC cluster 400 — a player is the same player still (Drakuseth's
-    // any target): the refs follow permanents, and a seat's ref is not swapped
-    // with the seats when an engine seat's view is mirrored back.
+    // any target): the refs follow permanents.
     const legalIds = chosenIds.filter(id => fixedTargetLegal(state, card.originalCard || card, controller, id, fixedTargets) &&
       (!item.fixedTargetRefs || (fixedTargets.anyTarget && liveSeats(state).includes(id)) || item.fixedTargetRefs.some(ref => ref.cardId === id && (findPermanent(state,id)?.card.enteredAt ?? null) === ref.enteredAt &&
         (!ref.seat || findPermanent(state,id)?.seat === ref.seat))));
@@ -3813,15 +4117,17 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // ledger, and each controller whose permanent was put into a graveyard
     // this way makes that many tokens (an indestructible or regenerated
     // target is not; a destroyed token was; Rest in Peace's exile was not).
-    if (fixedTargets.action === 'destroy' && fixedTargets.perCasualtyToken) {
+    // Curse of the Swine exiles instead, and counts what reached exile.
+    if (['destroy', 'exile'].includes(fixedTargets.action) && fixedTargets.perCasualtyToken) {
+      const exiling = fixedTargets.action === 'exile';
       const source = card.originalCard || card, key = `${card.instanceId || source.instanceId}:casualties`;
       const unit = toMutations({ effects: [{ ...fixedTargets.perCasualtyToken, amount: 1 }] }, { controller, sourceCard: source, state });
       return { handled: true, state: applyGifted(popStack(state), ids.length ? [
-        { type: 'DESTROY_ALL', filter: { cardIds: ids }, casualtyKey: key },
+        ...(exiling ? ids.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'exile', casualtyKey: key })) : [{ type: 'DESTROY_ALL', filter: { cardIds: ids }, casualtyKey: key }]),
         { type: 'COUNT_SIZED', perSeat: true, controller, sourceCard: { instanceId: source.instanceId, name: source.name },
-          xFrom: { kind: 'casualties', key, zone: 'graveyard', types: ['permanent'] },
+          xFrom: { kind: 'casualties', key, zone: exiling ? 'exile' : 'graveyard', types: ['permanent'] },
           parts: unit.map(mutation => ({ mutation, scale: { amount: 1 } })) }
-      ] : [{ type: 'LOG_MESSAGE', message: `"${source.name}" resolves with no targets — nothing is destroyed.` }], controller, { ...ctx, resolvingCard: card }) };
+      ] : [{ type: 'LOG_MESSAGE', message: `"${source.name}" resolves with no targets — nothing is ${exiling ? 'exiled' : 'destroyed'}.` }], controller, { ...ctx, resolvingCard: card }) };
     }
     // EDHREC cluster 250 — a support spell's untargeted rest, read as it happens (after the counters).
     // EDHREC cluster 276 — and a per-opponent steal's ("The Ring tempts you.").
@@ -3885,15 +4191,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // EDHREC cluster 521 — a spell leaves the stack without being countered
       // (its copy ceases to exist, CR 707.10a), for its owner's library — the
       // spell's controller is only the hint ownerOf falls back on; a token
-      // reaches the library and ceases to exist (CR 111.7). A commander goes to
-      // the command zone instead (CR 903.9b), Chaos Warp's declared policy:
-      // this engine cannot recover a commander from a library.
+      // reaches the library and ceases to exist (CR 111.7).
       if (fixedTargets.action === 'tuck') return done([{ type: 'LOG_MESSAGE', message: `"${source.name}" puts ${named} into ${ids.length === 1 ? 'its owner\'s library' : 'their owners\' libraries'} ${['', 'on top', 'second from the top', 'third from the top', 'fourth from the top', 'fifth from the top'][fixedTargets.depth] || 'from the top'}.` },
-        ...ids.flatMap(cardId => {
-          const target = findPermanent(state, cardId)?.card || spellOf(cardId)?.card;
-          return target?.isCommander ? [{ type: 'LOG_MESSAGE', message: `"${target.name}" goes to the Command Zone instead of the library (CR 903.9b).` }, { type: 'MOVE_CARD', cardId, to: 'commandZone', insteadOf: 'library', position: fixedTargets.depth - 1 }]
-            : [{ type: 'MOVE_CARD', cardId, to: 'library', position: fixedTargets.depth - 1, ...(spellOf(cardId) ? { controller: spellOf(cardId).controller } : {}) }];
-        })]);
+        ...ids.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'library', position: fixedTargets.depth - 1, ...(spellOf(cardId) ? { controller: spellOf(cardId).controller } : {}) }))]);
       const haste = (fixedTargets.keywords || []).includes('haste'), others = (fixedTargets.keywords || []).filter(k => k !== 'haste');
       return done([
         ...ids.map(cardId => ({ type: 'GAIN_CONTROL', cardId, controller, ...(fixedTargets.duration ? { duration: fixedTargets.duration } : {}),
@@ -3908,7 +4208,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       : fixedTargets.action==='grantKeywords' ? [{type:'GRANT_TEMP',cardIds:ids,flags:fixedTargets.keywords}]
       : fixedTargets.action==='grantAttackToken' ? [{type:'GRANT_TEMP',cardIds:ids,triggeredAbilities:[{kind:'attackToken',sourceName:card.name}]}]
       // EDHREC cluster 181 — Step Through: each to its owner's hand.
-      : fixedTargets.action==='bounce' ? ids.map(cardId=>({type:'MOVE_CARD',cardId,to:'hand'}))
+      : fixedTargets.action==='bounce' ? ids.map(cardId=>toHand(state,cardId))
       // EDHREC cluster 245 — Elder Deep-Fiend taps them; Twisted Riddlekeeper
       // puts a stun counter on each as well.
       // EDHREC cluster 334 — an untap of several targets.
@@ -3935,7 +4235,26 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // "Any number" includes none, so an empty return is not a fizzle — which
   // is why this sits ABOVE the generic fizzle check: its targets are
   // graveyard cards that check would read as all gone.
-  if (isRealCard && graveyardVariableSpec(card)) {
+  // An exact number of them, X or printed (Death Denied): those still there
+  // go where the text says; with none left the spell does nothing (CR 608.2b).
+  { const counted = isRealCard ? graveyardVariableSpec(card) : null;
+    if (counted?.counted) {
+      const announced = [...new Set(item.targetCardIds || [])], here = graveyardVariableCandidates(state, card, controller).map(c => c.instanceId);
+      const ids = announced.filter(id => here.includes(id));
+      if (!ids.length && (announced.length || counted.count !== 'X')) return declineWith(`[Fizzle] "${card.name}" resolves with no legal targets and does nothing.`);
+      if (counted.destination) {
+        const departure = /^Sacrifice those creatures at the beginning of the next end step\.?$/i.test(counted.rest) ? { putRiders: { departure: 'sacrifice', sourceName: card.name } } : {};
+        const gift = giftMutations(state, card, controller);
+        return { handled: true, state: applyMutations({ ...popStack(state), logHistory: [...state.logHistory, ...gift.logs] }, [...gift.mutations,
+          { type: 'LOG_MESSAGE', message: `"${card.name}": ${labelFor(controller)} returns ${ids.map(id => `"${(state[zoneKey(controller, 'Graveyard')] || []).find(c => c.instanceId === id)?.name}"`).join(', ') || 'nothing'} from their graveyard.` },
+          ...ids.map(cardId => ({ type: 'MOVE_CARD', cardId, to: counted.destination, controller, ...(counted.tapped ? { tapped: true } : {}), ...departure })),
+          ...(departure.putRiders || !counted.rest ? [] : compileAbilities(card).filter(a => a.kind === 'spell').flatMap(a => a.effects.filter(e => counted.rest.includes(String(e.raw || '').replace(/\.$/, '')))
+            .flatMap(e => toMutations({ kind: 'spell', effects: [e], raw: e.raw }, { controller, sourceCard: card, state, xValue: card.xValue }))))
+        ], controller, { ...ctx, resolvingCard: card }) };
+      }
+      item = { ...item, targetCardIds: ids, targetCardId: ids[0] };
+    } }
+  if (isRealCard && graveyardVariableSpec(card) && !graveyardVariableSpec(card).counted) {
     const x = Math.max(0, Number(card.xValue) || 0);
     const announced = [...new Set(item.targetCardIds?.length ? item.targetCardIds : (item.targetCardId ? [item.targetCardId] : []))];
     const candidates = graveyardVariableCandidates(state, card, controller, x);
@@ -4356,6 +4675,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         : { type: 'CHANGE_LIFE', target: item.targetCardId, amount: -amount, isDamage: true, sourceCard: card, sourceSide: controller }] : [];
     }
     const drawn = pre.length ? applyMutations(state, pre, controller, ctx) : state;
+    if (handCast.handAtLeast && (drawn[zoneKey(controller, 'Hand')] || []).length < handCast.handAtLeast)
+      return { handled: true, state: applyMutations(popStack(drawn), [], controller, { ...ctx, resolvingCard: card }) };
     // EDHREC cluster 264 — Buster Sword's "less than or equal to that
     // damage": the firing event's amount.
     const limit = handCast.maxManaValue === 'attackers'
@@ -4416,8 +4737,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   }
   if (card.isTrigger && (card.ability?.interveningIf?.kind === 'isMonarch' ||
       (card.ability?.effects?.length === 1 && card.ability.effects[0].kind === 'becomeMonarch'))) {
-    return { handled: true, state: applyMutations(popStack(state),
-      toMutations(card.ability, { state, controller, sourceCard: card.originalCard }), controller, { ...ctx, resolvingCard: card }) };
+    const muts = toMutations(card.ability, { state, controller, sourceCard: card.originalCard });
+    // One that asks for something first is a choice below (Grave Venerations: "return up to one target creature card").
+    if (muts.length || !soleMayGateShape(card.ability)) return { handled: true, state: applyMutations(popStack(state), muts, controller, { ...ctx, resolvingCard: card }) };
   }
   if (card.isTrigger && (card.ability?.goadedAttack || card.ability?.playerAttack === 'opponent')) {
     const trigger = item.triggerContext;
@@ -4448,56 +4770,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // permanent of an overloaded Damn or Vandalblast.
   const entry = card.isOverloaded && overloadEffects(card) ? null : matchEffect(card);
   if (entry) {
-    // 0.7.19 — an entry that resolves a TRIGGER wrapper by TARGET must get
-    // the target ASKED, not resolve with null. Reported live: Y'shtola's
-    // end-step blink logged "no target to blink" on a board full of legal
-    // creatures, because this rung sits ABOVE the Tabletop ask-flow and
-    // consumed the wrapper before the flow could arm. Opt-in per entry
-    // (`asksTriggerTarget`) so no other entry's resolution order moves.
-    let askItem = item;
-    if (card.isTrigger && entry.asksTriggerTarget) {
-      const spec = getEffectTargetSpec(card);
-      if (spec) {
-        const original = card.originalCard || card;
-        const everywhere = allOf(state, 'Battlefield');
-        const sideOfId = (id) => seatOfPermanent(state, id) || 'ai';
-        let targetId = item.targetCardIds?.[0] || item.targetCardId || null;
-        if (targetId) {
-          const target = everywhere.find(c => c.instanceId === targetId);
-          if (!target || !spec.legal(target, computeStatics(state)) ||
-              (spec.side === 'own' && sideOfId(targetId) !== controller) ||
-              !canTarget(original, controller, target, sideOfId(targetId), computeStatics(state))) {
-            targetId = null;
-          }
-        }
-        if (!targetId && seatIsAi(state, controller)) {
-          const pool = spec.side === 'own'
-            ? state[zoneKey(controller, 'Battlefield')] || []
-            : everywhere;
-          const trigStatics = computeStatics(state);
-          const pick = pool.find(c => spec.legal(c, computeStatics(state)) &&
-            canTarget(original, controller, c, sideOfId(c.instanceId), trigStatics));
-          if (pick) targetId = pick.instanceId;
-        }
-        if (!targetId && seatIsHuman(state, controller) && !ctx.skipTargeting) {
-          // The Tabletop ask-flow owns the question: it arms click-to-target,
-          // stamps targetCardId on the item, and re-enters this rung. Esc
-          // arrives as ctx.skipTargeting and falls through to an honest
-          // no-target resolution.
-          return { handled: false };
-        }
-        if (targetId && targetId !== (item.targetCardIds?.[0] || item.targetCardId)) {
-          askItem = { ...item, targetCardId: targetId };
-        }
-      }
-    }
     // Probe without mutating: requests mean the UI must gather input first
-    const result = entry.resolve({ state, item: askItem, controller, ctx });
+    const result = entry.resolve({ state, item, controller, ctx });
     if (result.requests && result.requests.length > 0) {
       return { handled: true, requests: result.requests };
     }
     const popped = popStack(state);
-    const next = applyMutations(popped, result.mutations || [], controller, {
+    // A promised gift comes before the spell's other effects (CR 702.174).
+    const gift = card.isTrigger || card.isAbility ? { mutations: [], logs: [] } : giftMutations(state, card, controller);
+    const next = applyMutations({ ...popped, logHistory: [...popped.logHistory, ...gift.logs] }, [...gift.mutations, ...(result.mutations || [])], controller, {
       ...ctx,
       resolvingCard: card
     });
@@ -4592,7 +4873,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       return legal.includes(named) ? named : !named && seatIsAi(state, controller) ? opponentsByPreference(state, controller, 'wipe').find(seat => legal.includes(seat)) || null : null;
     })();
     if (edictSeat && !item.targetCardId) item = { ...item, targetCardId: edictSeat };
-    const targetedAbility = edictSeat ? null : abilities.find(a => triggerTargetSpec(a) &&
+    const targetedAbility = edictSeat ? null : abilities.find(a => triggerTargetSpec(a) && !carriedReturn(a) && !payGateAim(a) &&
       !(a.effects || []).some(e => e.kind === 'unparsed' || e.kind === 'chooseOne') &&
       !(soleSearchSpec([a])?.riderEffects || []).some(e => e.kind === 'blinkOwned') &&
       // EDHREC cluster 550 — "target player may put <name> into their hand
@@ -4662,7 +4943,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         const everywhere = allOf(state, 'Battlefield');
         const target = everywhere.find(c => c.instanceId === targetId);
         const tSide = seatOfPermanent(state, targetId) || 'ai';
-        if (!target || !spec.legal(target, computeStatics(state)) || (spec.targetSeat && spec.targetSeat !== tSide) ||
+        if (!target || !spec.legal(target, computeStatics(state), state, controller, original) || (spec.targetSeat && spec.targetSeat !== tSide) ||
             (spec.ownSideOnly && tSide !== controller) || (spec.opponentOnly && tSide === controller) ||
             !canTarget(original, controller, target, tSide, computeStatics(state))) {
           return declineWith(`[Fizzle] "${original.name}": its chosen target is no longer legal.`);
@@ -4681,9 +4962,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         // 3E — every live opponent's field, the one `chooseOpponent` names
         // for a wipe-shaped purpose (largest board) scanned first.
         // EDHREC cluster 220 — a gift of counters (modular) is only ever the seat's own.
+        // A gift ("target Spirit gains hexproof", Rattlechains; "target creature
+        // gets +2/+2") goes to the seat's own first and anything else to an
+        // opponent's; a target that must be chosen (CR 603.3d) is found on the
+        // other side when the preferred one has none.
+        const foes = opponentsByPreference(state, controller, 'wipe'), mustAim = !spec.optional && spec.min !== 0;
         const pickSides = spec.targetSeat ? [spec.targetSeat] : spec.ownSideOnly || spec.prefersOwn ? [controller]
-          : /attacking/.test(spec.hint || '') ? [controller, ...opponentsByPreference(state, controller, 'wipe')]
-            : opponentsByPreference(state, controller, 'wipe');
+          : spec.opponentOnly ? foes
+          : /attacking/.test(spec.hint || '') || aimedPolarity(targetedAbility.effects) === POLARITY.GIFT ? [controller, ...(mustAim || /attacking/.test(spec.hint || '') ? foes : [])]
+            : [...foes, ...(mustAim ? [controller] : [])];
         const trigStatics = computeStatics(state);
         // EDHREC cluster 141 — damage aimed by the policy (Chandra's
         // Incinerator's "that much"): the most valuable permanent it kills on
@@ -4706,18 +4993,22 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
               (spellManaValue({ ...c, xValue: 0 }) * 2 + (Number(st.power) || 0) + (Number(st.toughness) || 0)); };
           targetId = [...legalTargetsForSpec(state, spec, original, controller)].sort((a, b) => worth(b) - worth(a))[0]?.instanceId || null;
         }
-        for (const pickSide of spec.copyAnywhere ? [] : pickSides) {
+        // EDHREC cluster 266 — a blink (Thassa, Deep-Dwelling) takes the
+        // creature whose entry fires again, or none (engine/blinkChoice.js).
+        const blinks = (targetedAbility.effects || []).some(e => e.kind === 'blinkTarget');
+        if (blinks) {
+          const legal = legalTargetsForSpec(state, spec, original, controller), mine = c => seatOfPermanent(state, c.instanceId) === controller;
+          targetId = chooseBlinkTarget({ own: legal.filter(mine), theirs: legal.filter(c => !mine(c)), mustChoose: !spec.optional && spec.min !== 0 })?.instanceId || null;
+        }
+        for (const pickSide of spec.copyAnywhere || blinks ? [] : pickSides) {
           const pickField = state[zoneKey(pickSide, 'Battlefield')] || [];
-          const legal = pickField.filter(c => spec.legal(c, trigStatics) && canTarget(original, controller, c, pickSide, trigStatics));
+          const legal = pickField.filter(c => spec.legal(c, trigStatics, state, controller, original) && canTarget(original, controller, c, pickSide, trigStatics));
           // EDHREC cluster 146 — an ability that may double its target's
           // counters (Scythecat Cub) grows the creature carrying the most.
           // EDHREC cluster 237 — and one that doubles them outright (Ornery Tumblewagg).
           const doubles = (targetedAbility.nthBranches || []).some(b => (b.effects || []).some(e => e.kind === 'doubleCounters' && e.scope === 'thatTarget')) ||
             (targetedAbility.effects || []).some(e => e.kind === 'doubleCounters' && e.target);
           const plus = c => normalizeCounters(c)['+1/+1'] || 0;
-          // EDHREC cluster 266 — a blink (Thassa, Deep-Dwelling) takes the
-          // creature whose entry fires again, or none.
-          if ((targetedAbility.effects || []).some(e => e.kind === 'blinkTarget')) { targetId = bestBlinkTarget(legal)?.instanceId || null; break; }
           // EDHREC cluster 301 — an untap takes a tapped creature (Fear of Missing Out).
           if ((targetedAbility.effects || []).some(e => e.kind === 'tapTarget' && e.untap)) { targetId = (legal.find(c => c.tapped) || legal[0])?.instanceId || null; break; }
           // EDHREC cluster 546 — Stensian Sanguinist: the seat's attacking
@@ -4737,10 +5028,16 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           const pick = Number.isFinite(dmgAmount) && legal.length > 1
             ? [...legal].sort((a, b) => Number(kills(b)) - Number(kills(a)) || spellManaValue({ ...b, xValue: 0 }) - spellManaValue({ ...a, xValue: 0 }))[0]
             : doubles && legal.length > 1 ? [...legal].sort((a, b) => plus(b) - plus(a))[0]
-            : legal[0];
+            : spec.prefers && legal.find(spec.prefers) || legal[0];
           if (pick) { targetId = pick.instanceId; break; }
         }
       }
+      // A target that is no choice (CR 603.3d): with nothing on the side the
+      // seat wants, it is the cheapest legal one elsewhere — Thickest in the
+      // Thicket's counters land on an opponent's creature when no other is there.
+      if (!targetId && seatIsAi(state, controller) && !spec.optional && spec.min !== 0 && (spec.zone || 'battlefield') === 'battlefield' &&
+          !/\b(?:may|up to)\b/i.test(targetedAbility.effectText || targetedAbility.raw || ''))
+        targetId = [...legalTargetsForSpec(state, spec, original, controller)].sort((a, b) => spellManaValue({ ...a, xValue: 0 }) - spellManaValue({ ...b, xValue: 0 }))[0]?.instanceId || null;
       // EDHREC cluster 548 — "up to one target" with nothing to target still
       // resolves its other instructions (Dowsing Device's transform): no
       // target is chosen, and nobody is asked for one.
@@ -4755,8 +5052,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         // ctx.skipTargeting, which for an optional target means declined).
         return { handled: false };
       }
+      // "Destroy target land. Its controller may search …" (Sandworm), "Earthbend 2.
+      // Then search your library …" (Earthbender Ascension): the
+      // aimed trigger is the search rung's, below, which takes its target.
+      const thenSearches = targetId && soleSearchSpec([targetedAbility]);
+      if (thenSearches) item = { ...item, targetCardId: targetId };
       // EDHREC cluster 266 — "up to one" (min 0) resolves with no target too.
-      if (targetId || spec.optional || spec.min === 0) {
+      else if (targetId || spec.optional || spec.min === 0) {
         // 0.7.19 — costPaid rides along for symmetry with the compiled-ability
         // rung below; a trigger item carries none today (harmless null).
         // EDHREC cluster 141 — and the event's facts ("that much damage to
@@ -4769,13 +5071,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         const line = targetId
           ? `[Trigger] "${original.name}": ${targetedAbility.effectText || targetedAbility.raw}`
           : restResolves ? `[Trigger] "${original.name}": no legal target — ${targetedAbility.effectText || targetedAbility.raw}`
+          : spec.min === 0 && targetedAbility.effects.length > 1 ? `[Trigger] "${original.name}": no target chosen — ${targetedAbility.effectText || targetedAbility.raw}`
           : `[Trigger] "${original.name}": no target chosen — the optional effect is declined.`;
         const next = applyMutations(
           { ...popped, logHistory: [...popped.logHistory, line] },
           muts, controller, { ...ctx, resolvingCard: card });
         return { handled: true, state: next };
-      }
-      return { handled: false };
+      } else return { handled: false };
     }
   }
 
@@ -4847,7 +5149,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const unpreventable = xUnpreventable(card);
       const options = anyTargetDamageOptions(state, { source: card, controller, amount: anyAmount }).map(o => !unpreventable ? o
         : { ...o, muts: o.muts.map(m => m.type === 'DAMAGE_CREATURE' || (m.type === 'CHANGE_LIFE' && m.isDamage) ? { ...m, unpreventable: true } : m) });
-      if (seatIsHuman(state, controller)) {
+      const aimed = announcedOption(options, item);
+      if (!aimed && seatIsHuman(state, controller)) {
         return {
           handled: true,
           requests: [{
@@ -4858,7 +5161,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         };
       }
       const popped = popStack(state);
-      const anyPick = aiAnyTargetPick(options, state, controller);
+      const anyPick = aimed || aiAnyTargetPick(options, state, controller);
       const next = applyMutations(
         { ...popped, logHistory: [...popped.logHistory, anyPick
           ? `[Stack Resolve] "${card.name}": ${labelFor(controller)} deals ${anyAmount} to ${anyPick.who}.`
@@ -5041,7 +5344,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const live = (popped[fieldKey] || []).find(c => c.instanceId === sourceCard.instanceId &&
       (sourceCard.enteredAt == null || (c.enteredAt ?? null) === (sourceCard.enteredAt ?? null)));
     // EDHREC cluster 389 — or a discard (Solitary Confinement).
-    const costLabel = shape.discard ? `discard ${shape.discard === 1 ? 'a card' : `${shape.discard} cards`}` : `pay ${shape.manaCost}`;
+    const costLabel = shape.discard ? `discard ${shape.discard === 1 ? 'a card' : `${shape.discard} cards`}` : shape.energy ? `pay ${shape.energy} {E}` : `pay ${shape.manaCost}`;
     if (!live) {
       return { handled: true, state: { ...popped, logHistory: [...popped.logHistory,
         `[Upkeep] "${sourceCard.name}": no longer on the battlefield under ${labelFor(controller)}'s control — nothing to sacrifice, nothing to pay.`] } };
@@ -5052,11 +5355,18 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         handled: true,
         requests: [{
           type: 'payGate', sourceCardName: sourceCard.name, sourceCard,
-          manaCost: shape.manaCost || null, discard: shape.discard || null, costLabel,
+          manaCost: shape.manaCost || null, discard: shape.discard || null, energy: shape.energy || null, costLabel,
           preMutations: [], thenEffects: [], subject: null,
           declineMutations: sacrifice, declineLabel: `Sacrifice ${sourceCard.name}`
         }]
       };
+    }
+    // An engine seat pays the energy it has, as it pays the mana below.
+    if (shape.energy) {
+      const pays = (playerCountersOf(state, controller).energy || 0) >= shape.energy;
+      return { handled: true, state: applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, `[Upkeep] "${sourceCard.name}": ${labelFor(controller)} ${pays ? `pays ${shape.energy} {E} — it stays` : `cannot ${costLabel} — sacrificed`}.`] },
+        pays ? [{ type: 'PAY_ENERGY', controller, amount: shape.energy }] : sacrifice, controller, { ...ctx, resolvingCard: card }) };
     }
     // An engine seat discards while it has the cards (the enchantment is why it is in play).
     if (shape.discard) {
@@ -5170,8 +5480,17 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (gateAbility) {
       const shape = solePayGateShape(gateAbility);
       const sourceCard = card.originalCard || card;
-      const mctx = { controller, sourceCard, targetId: null, state, subject };
-      const preMutations = shape.pre.length > 0 ? toMutations({ effects: shape.pre }, mctx) : [];
+      // The payoff's target, chosen as the trigger was put on the stack (payGateAim).
+      const aim = payGateAim(gateAbility), aimedAt = aim ? item.targetCardIds?.[0] || item.targetCardId || null : null;
+      const aimSpec = aim ? { zone: 'battlefield', ...triggerTargetSpec(gateAbility, sourceCard), sourceCard } : null;
+      if (aim && !aimedAt && aimSpec?.min !== 0) return declineWith(`[Trigger] "${sourceCard.name}": no target was chosen — it does nothing.`);
+      // It may still be hexproof, gone, or another object by now: then nothing is paid (CR 608.2b).
+      if (aimedAt && (!zoneTargetLegal(state, aimSpec, controller, aimedAt) ||
+        aimSpec.zone !== 'players' && Object.hasOwn(item, 'targetEnteredAt') && (findPermanent(state, aimedAt)?.card.enteredAt ?? null) !== (item.targetEnteredAt ?? null)))
+        return declineWith(`[Fizzle] "${card.name}" has no legal target.`);
+      const mctx = { controller, sourceCard, targetId: aimedAt, ...(isSeatId(aimedAt) ? { chosenSeat: aimedAt } : {}), state, subject };
+      // What the spell does to its target comes before the question (Vengeful Possession).
+      const preMutations = shape.pre.length > 0 ? toMutations({ effects: shape.pre }, shape.preAim ? { ...mctx, targetId: item.targetCardId || null } : mctx) : [];
 
       // EDHREC cluster 557 — a waterbend gate's artifacts and creatures may help pay.
       const gateCost = shape.gate.manaCost ? withWaterbend(parseManaCost(shape.gate.manaCost), shape.gate.waterbend) : null;
@@ -5195,11 +5514,17 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // EDHREC cluster 339 — a search payoff (Formidable Speaker): the
       // controller's own choice once the cost is paid, a policy pick for an
       // engine seat (SEARCH_LIBRARY_POLICY's `ask`).
-      const payoffMutations = shape.thenSearch ? [{ ...policySearchMutation(controller, shape.thenSearch, sourceCard.name), ask: true }] : [];
+      const returned = shape.thenReturn ? graveyardReturnMove(state, item, shape.thenReturn) : [];
+      // CR 608.2b — its one target has left the graveyard: nothing is paid.
+      if (shape.thenReturn && !returned.length) return declineWith(`[Fizzle] "${card.name}" has no legal target.`);
+      const payoffMutations = aim ? toMutations({ ...aim }, mctx) : shape.thenReturn ? returned : shape.thenSearch ? [{ ...policySearchMutation(controller, shape.thenSearch, sourceCard.name), ask: true }] : [];
       const searchFinds = () => !shape.thenSearch || (state[zoneKey(controller, 'Library')] || [])
         .some(c => matchesSearchFilter(c, shape.thenSearch.filter, computeStatics(state)));
       // A source that has left, or lacks the counters, cannot pay: no question.
-      const unpayable = (shape.gate.sacrificeSelf && !liveSource) || (removal && !(liveSource && (Number(liveSource.counters?.[removal.counterType]) || 0) >= removal.amount));
+      // Nor can a hand with too few cards for the discard (CR 608.2d), unless
+      // what comes first may still fill it.
+      const unpayable = (shape.gate.discard && !preMutations.length && (state[zoneKey(controller, 'Hand')] || []).length < shape.gate.discard) ||
+        (shape.gate.sacrificeSelf && !liveSource) || (removal && !(liveSource && (Number(liveSource.counters?.[removal.counterType]) || 0) >= removal.amount));
 
       if (seatIsHuman(state, controller) && !unpayable) {
         return {
@@ -5222,7 +5547,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             removeCounters: removal,
             costLabel,
             preMutations,
-            thenEffects: shape.then,
+            thenEffects: aim ? [] : shape.then,
             payoffMutations,
             subject,
             // EDHREC cluster 557 — a waterbend gate and its decline arm.
@@ -5240,7 +5565,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const fieldKey = zoneKey(controller, 'Battlefield');
       let updated = popped;
       let paid = false;
-      if (gateCost) {
+      // An engine seat pays for nothing that would hit its own side, or help another's.
+      const aimedSeat = aimedAt && (isSeatId(aimedAt) ? aimedAt : seatOfPermanent(state, aimedAt)), leaning = aim ? aimedPolarity(aim.effects) : null;
+      const giftToAnother = !aim && (item.triggerContext?.subjectController || controller) !== controller &&
+        shape.then?.length > 0 && shape.then.every(e => e.kind === 'tokenCopyOfSubject' && e.who === 'subjectController');
+      const backfires = giftToAnother || !!aimedSeat && (aimedSeat === controller ? leaning === POLARITY.HARM : leaning === POLARITY.GIFT);
+      if (backfires) paid = false;
+      else if (gateCost) {
         const payment = solveManaPayment(gateCost, state[poolKey], state[fieldKey] || [], 0,
           { battlefield: state[fieldKey] || [], staticsMap: computeStatics(state),
             allowTokenSelfSac: true });   // 0.7.3 S5 — second pass only
@@ -5283,7 +5614,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         paid = (state[zoneKey(controller, 'Hand')] || []).length < draws && (state[zoneKey(controller, 'Library')] || []).length > draws;
       } else if (shape.gate.sacrificeSelf) {
         // Sanctum of Ugin: the land goes only for a find.
-        paid = !!liveSource && !!shape.thenSearch && searchFinds();
+        // Wasp of the Bitter End: for an opponent's creature worth as much.
+        const prey = aim && aimedAt ? findPermanent(state, aimedAt) : null;
+        paid = !!liveSource && (prey ? prey.seat !== controller && (Number(prey.card.cmc) || 0) >= (Number(liveSource.cmc) || 0) : !!shape.thenSearch && searchFinds());
       } else if (removal) {
         // Ingenious Prodigy: the counters it has, never its last toughness.
         paid = !!liveSource && (Number(liveSource.counters?.[removal.counterType]) || 0) >= removal.amount &&
@@ -5300,7 +5633,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if (paid && shape.gate.discardHand && hand.length) muts.push({ type: 'DISCARD', controller, amount: hand.length });
       if (paid && shape.gate.sacrificeSelf) muts.push({ type: 'MOVE_CARD', cardId: liveSource.instanceId, to: 'graveyard', controller, sacrifice: true });
       if (paid && removal) muts.push({ type: 'REMOVE_COUNTER', cardId: liveSource.instanceId, counterType: removal.counterType, amount: removal.amount });
-      if (paid) muts.push(...toMutations({ effects: shape.then }, mctx), ...payoffMutations);
+      if (paid) muts.push(...(aim ? [] : toMutations({ effects: shape.then }, mctx)), ...payoffMutations);
       else muts.push(...otherwiseMutations);
       const line = paid
         ? `[Pay-gate] "${sourceCard.name}": ${labelFor(controller)} pays (${costLabel}).`
@@ -5401,14 +5734,21 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // trigger that is not combat's (Kederekt Parasite's drawer); a combat
       // event names its hit player in the payload, which the audience reads.
       const tc = item.triggerContext;
-      const actor = tc?.subjectController && !OTHER_PLAYER_EVENTS.has(tc.eventType) && tc.payload?.defender == null && tc.payload?.damaged == null
+      // "Whenever a Sliver deals combat damage to a player, its controller may …" (Synapse Sliver, Edric, Spymaster of
+      // Trest; Fecundity): that player gets it and is the one who decides (CR 608.2d).
+      const theirs = liveSeats(state).includes(tc?.subjectController) && (shape.may.length > 0 && shape.may.every(e => e.who === 'subjectController' && !e.dealtPlayer) ||
+        /^(?:its|that (?:creature|permanent)['’]s) controller may\b/i.test(mgAbility.effectText || ''));
+      const decider = theirs ? tc.subjectController : controller;
+      // "… have this creature deal 1 damage to that source's controller" (Flameblade Angel): who controls what dealt the damage.
+      const ofSource = shape.may.some(e => /^that source['’]s controller$/i.test(e.target || ''));
+      const actor = tc?.subjectController && (theirs || ofSource || !OTHER_PLAYER_EVENTS.has(tc.eventType) && tc.payload?.defender == null && tc.payload?.damaged == null)
         ? { subjectController: tc.subjectController } : {};
       const mctx = { controller, sourceCard: original, targetId: null, state,
         subject: subject0, ...eventFactsOf(item.triggerContext, mgAbility), ...actor };
       const preMutations = shape.pre.length > 0 ? toMutations({ effects: shape.pre }, mctx) : [];
       // EDHREC cluster 141 — the event's number is a draw amount like any other.
-      if(shape.may.some(e=>e.kind==='draw'&&(Number.isFinite(e.amount)?!canChooseDraw(state,controller,e.amount):
-        e.amount==='thatMany'&&Number.isFinite(mctx.eventAmount)&&!canChooseDraw(state,controller,mctx.eventAmount))))
+      if(shape.may.some(e=>e.kind==='draw'&&(Number.isFinite(e.amount)?!canChooseDraw(state,decider,e.amount):
+        e.amount==='thatMany'&&Number.isFinite(mctx.eventAmount)&&!canChooseDraw(state,decider,mctx.eventAmount))))
         return {handled:true,state:applyMutations({...popStack(state),logHistory:[...state.logHistory,
           `[Draw limit] "${original.name}": the optional draw cannot be chosen.`]},preMutations,controller,{...ctx,resolvingCard:card})};
       // EDHREC cluster 482 — a may that is all "then if …" (Primal Amulet's
@@ -5430,7 +5770,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // and the completion handler opens the pick — the 0.7.4 T2 rider shape.
       const pickerAtom = shape.may.find(e => MAY_GATE_PICKER_KINDS.includes(e.kind)) || null;
 
-      if (seatIsHuman(state, controller)) {
+      if (seatIsHuman(state, decider)) {
         return {
           handled: true,
           requests: [{
@@ -5440,6 +5780,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             effectText,
             preMutations,
             mayEffects: shape.may,
+            ...(mgAbility.onceDone ? { onceAbility: { id: mgAbility.id, onceDone: true } } : {}),
             ...(pickerAtom ? { pickerAtom } : {}),
             subject: subject0,
             // EDHREC cluster 108/141 — the event's facts, for "that many": the
@@ -5494,17 +5835,17 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // self-targets (step 1B) a THIRD seat's own life loss still arrives as
       // 'AI' and is not read as self here — correct at N=2, healed at the
       // wave-1 merge, never by a second collapse in this file.
-      const ownField = state[zoneKey(controller, 'Battlefield')] || [];
+      const ownField = state[zoneKey(decider, 'Battlefield')] || [];
       const enragePays = (m) => m.type === 'DAMAGE_CREATURE' &&
         ownField.some(c => c.instanceId === m.cardId &&
           /when(?:ever)?\s.{0,40}(?:is\s)?dealt\s\S{0,10}\s?damage/i.test(c.rulesText || ''));
       const harmsSelf = muts.some(m =>
         (m.type === 'DAMAGE_CREATURE' && !enragePays(m) && ownField.some(c => c.instanceId === m.cardId)) ||
-        (m.type === 'CHANGE_LIFE' && asSeat(m.target, null) === controller && (m.amount || 0) < 0) ||
+        (m.type === 'CHANGE_LIFE' && asSeat(m.target, null) === decider && (m.amount || 0) < 0) ||
         // EDHREC cluster 141 — a draw its library cannot pay decks it
         // (Starwinder's "that many" off a big hit).
-        (m.type === 'DRAW_CARDS' && asSeat(m.controller, controller) === controller &&
-          (m.amount || 0) > (state[zoneKey(controller, 'Library')] || []).length) ||
+        (m.type === 'DRAW_CARDS' && asSeat(m.controller, controller) === decider &&
+          (m.amount || 0) > (state[zoneKey(decider, 'Library')] || []).length) ||
         // an untargeted counter counters the item below this trigger; with
         // nothing below, or the AI's own spell below, taking it is a blunder
         (m.type === 'COUNTER_STACK_ITEM' && !m.stackItemId && (!itemBelow || itemBelow.controller === controller)));
@@ -5519,10 +5860,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const declined = harmsSelf || swapsDown || ownAirbend;
       const popped = popStack(state);
       const line = declined
-        ? `[May] "${original.name}": ${labelFor(controller)} declines — ${effectText}`
-        : `[May] "${original.name}": ${labelFor(controller)} takes it — ${effectText}`;
+        ? `[May] "${original.name}": ${labelFor(decider)} declines — ${effectText}`
+        : `[May] "${original.name}": ${labelFor(decider)} takes it — ${effectText}`;
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, line] },
+        { ...(declined ? onceNotDone(popped, original.instanceId, mgAbility) : popped), logHistory: [...popped.logHistory, line] },
         declined ? preMutations : [...preMutations, ...muts],
         controller, { ...ctx, resolvingCard: card });
       if (declined || mayTail.length === 0) return { handled: true, state: next };
@@ -5555,15 +5896,22 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // sole opponent is the only reading a two-seat printing ever had.
     const stamped = asSeat(item.triggerContext.subjectController, null);
     const opponents = opponentsOf(state, controller);
-    const stepOwner = (stamped && stamped !== controller) ? stamped : (opponents[0] || null);
+    // After "deals combat damage to a player" it is the player who was dealt
+    // the damage (Demon of Loathing), any seat of the table.
+    const hit = item.triggerContext.eventType === 'combatDamageToPlayer' ? asSeat(item.triggerContext.payload?.defender, null) : null;
+    const stepOwner = hit || ((stamped && stamped !== controller) ? stamped : (opponents[0] || null));
     const abilities = card.ability ? [card.ability] : matchTriggeredAbilities(card.originalCard, item.triggerContext.eventType, {
       controller, subjectController:item.triggerContext.subjectController,
       subject:item.triggerContext.subject || card.originalCard, state, ...item.triggerContext.payload
     });
     // EDHREC cluster 475 — or its own sacrifice, then a draw (Thalia and The Gitrog Monster).
     const thenDraw = abilities.map(a => ownSacrificeThenDrawShape(a)).find(Boolean) || null;
-    const ksAbility = abilities.find(a => soleKeepSacrifice(a)) || (thenDraw ? { ...abilities.find(a => ownSacrificeThenDrawShape(a)), effects: [thenDraw.ks] } : null);
+    const thenReturn = abilities.map(edictThenReturnShape).find(Boolean) || null;
+    const ksAbility = abilities.find(a => soleKeepSacrifice(a)) || (thenDraw ? { ...abilities.find(a => ownSacrificeThenDrawShape(a)), effects: [thenDraw.ks] } : null) ||
+      (thenReturn ? { ...thenReturn.back, effects: [thenReturn.ks] } : null);
     if (ksAbility) {
+      // CR 608.2b — its one target has left the graveyard: nobody sacrifices.
+      if (thenReturn && item.targetCardId && !graveyardReturnMove(state, item, thenReturn.back).length) return declineWith(`[Fizzle] "${card.name}" has no legal target.`);
       // EDHREC cluster 153 — "sacrifice that many permanents" (Phyrexian
       // Negator): the number the event carried (the damage it was dealt).
       const printedKs = soleKeepSacrifice(ksAbility);
@@ -5577,6 +5925,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // `creature`: Earth-Cult Elemental says `permanent`.
       const shape = { ...ks, filter: ks.filter || 'creature', ...(ks.another && card.originalCard?.instanceId ? { exceptId: card.originalCard.instanceId } : {}),
         ...(thenDraw && !abilities.some(a => soleKeepSacrifice(a)) ? { after: toMutations({ effects: thenDraw.post }, { controller, sourceCard: card.originalCard, state }) } : {}),
+        ...(thenReturn && !abilities.some(a => soleKeepSacrifice(a)) ? { after: graveyardReturnMove(state, item, thenReturn.back) } : {}),
         // EDHREC cluster 480 — whose life the sacrificed power is.
         ...(ks.gainGreatestPower ? { controller } : {}) };
       const sourceCardName = card.originalCard.name;
@@ -5696,7 +6045,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       ksAbility = { ...compiledSpellEffects(card)[0], effects: [thenToken.edict] };
       after = toMutations({ effects: thenToken.post }, { controller, sourceCard: card, state });
     }
-    const walked = ksAbility ? keepSacrificeSpellArm({ state: edictState, card, controller, ctx, popStack, ksAbility, after, item }) : null;
+    const walked = ksAbility ? keepSacrificeSpellArm({ state: edictState, card, controller, ctx, popStack, ksAbility, after, item, begun: edictState !== state }) : null;
     if (walked) return walked;
   }
 
@@ -5807,7 +6156,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const pseudo = subj ? { ...subj, instanceId: subj.instanceId || '__e7b_subject__' } : original;
     // Deck D — the event's payload rides the re-match too: Flayer's "enters
     // from your graveyard" reads the origin the etb event stamped.
-    const e7bAbilities = matchTriggeredAbilities(original, item.triggerContext.eventType, {
+    const e7bAbilities = card.ability?.reflexive ? [card.ability] : matchTriggeredAbilities(original, item.triggerContext.eventType, {
       controller, subjectController: item.triggerContext.subjectController || controller, subject: pseudo, state,
       ...(item.triggerContext.payload || {})
     });
@@ -5819,7 +6168,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       .find(x => x.atom &&
         (x.atom.kind === 'damageSubjectPower' || x.atom.kind === 'targetPlayerDrawLose' ||
           // 0.6.4 J3 — flat "any target" damage: Outpost Siege, Sanguinary Priest.
-          (x.atom.kind === 'damage' && soleAnyTargetDamage(x.a)) ||
+          (x.atom.kind === 'damage' && (soleAnyTargetDamage(x.a) || offeredWalkerDamage(x.a))) ||
           // 0.6.8 N2 — "add one mana of any color" (Lotus Cobra's landfall).
           (x.atom.kind === 'mana' && soleAnyColorMana(x.a))) &&
         // The SAME served-shape answer the report uses — a zone-qualified
@@ -5864,7 +6213,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // 0.6.4 J3 — flat "any target" damage on a trigger. The source is the
       // card itself ("this enchantment deals 1 damage"), unlike the
       // subject-power shape below.
-      const flatAny = atom.kind === 'damage' ? soleAnyTargetDamage(e7bPick.a) : null;
+      const flatAny = atom.kind === 'damage' ? soleAnyTargetDamage(e7bPick.a) || offeredWalkerDamage(e7bPick.a) : null;
       if (flatAny) {
         // EDHREC cluster 141 — the event's number reads off the item.
         const anyAmount = anyTargetDamageAmount(flatAny, state, controller, item);
@@ -5888,7 +6237,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         const dealer = flatAny.sourceIsSubject ? (dealerLive?.card || item.triggerContext.subjectLastKnown || item.triggerContext.subject || original) : original;
         const options = anyTargetDamageOptions(state, {
           source: dealer, targetingSource: original, sourceSide: dealerLive?.seat || (flatAny.sourceIsSubject ? item.triggerContext.subjectController : null) || controller,
-          controller, amount: anyAmount, excludeType: flatAny.excludeType || null, opponentsOnly: !!flatAny.opponentsOnly
+          controller, amount: anyAmount, excludeType: flatAny.excludeType || null, opponentsOnly: !!flatAny.opponentsOnly,
+          playersAndWalkers: !!flatAny.playersAndWalkers, opponentFaces: !!flatAny.opponentFaces
         }).map(o => riderMuts.length ? { ...o, muts: [...o.muts, ...riderMuts] } : o);
         // EDHREC cluster 144 — "you may have this land deal 3 damage to any
         // target" (Valakut): a may offers the human a way out, and the
@@ -5923,7 +6273,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         const host = aura?.attachedTo ? findPermanent(state, aura.attachedTo)?.card : null;
         const liveSubject = atom.sourceEnchanted ? host : findPermanent(state, subj?.instanceId)?.card;
         const amount = liveSubject ? effectiveStats(state, liveSubject).power
-          : atom.sourceEnchanted ? 0 : item.triggerContext.payload?.subjectPower ?? parseInt(subj?.power, 10);
+          : atom.sourceEnchanted ? 0 : item.triggerContext.payload?.subjectPower ?? subj?.lastKnownPower ?? parseInt(subj?.power, 10);
         if (!Number.isFinite(amount) || amount <= 0) {
           const popped = popStack(state);
           const next = applyMutations(
@@ -6075,7 +6425,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // 3E — "target player": the controller's choice among every live
       // opponent (`handPeek`: the fullest hand for an AI; the human is asked).
       const peek = chosenSeatFor(state, item, controller, {
-        purpose: 'handPeek', among: opponentsOf(state, controller), sourceCardName: original.name,
+        // "Target player" is a person's own hand too (CR 115.1): a discard and a draw.
+        purpose: 'handPeek', among: seatIsHuman(state, controller) ? liveSeats(state) : opponentsOf(state, controller), sourceCardName: original.name,
         prompt: `"${original.name}" — choose a player whose hand to look at`
       });
       if (peek.state) return { handled: true, state: peek.state };
@@ -6172,7 +6523,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const milled = ctlLib.slice(0, millN);
       const mv = milled.reduce((s, c) => s + (c.cmc || 0), 0);
       const drawMuts = [{ type: 'DRAW_CARDS', controller, amount: shape.draw }];
-      const punishMuts = [
+      // A person's own scry before it is only a question so far, and may change
+      // which cards are milled: then the mill itself adds up what it took.
+      const punishMuts = pre.length && seatIsHuman(state, controller) ? [{ type: 'MILL', controller, amount: millN, manaValueLost: { seat: opponent } }] : [
         { type: 'MILL', controller, amount: millN },
         ...(mv > 0 ? [{ type: 'CHANGE_LIFE', target: opponent, amount: -mv }] : [])
       ];
@@ -6599,7 +6952,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const sourceCard = card.originalCard || card;
       const tapped = plRepeat ? plRepeat.tapped : plShape.tapped;
       const pre = plShape?.pre?.length
-        ? toMutations({ effects: plShape.pre }, { controller, sourceCard, targetId: null, state })
+        ? toMutations({ effects: plShape.pre }, { controller, sourceCard, targetId: plShape.aimed ? item.targetCardId ?? null : null, state })
         : [];
       // EDHREC cluster 546 — what follows the put, taken or declined (Budoka
       // Gardener's flip at ten lands): a count the applier reads afterwards.
@@ -6874,7 +7227,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // the library. Resolution-time pick (the house precedent for
   // off-battlefield "targets").
   if (card.isAbility && card.rulesText) {
-    const atoms = parseEffectAtoms(card.rulesText);
+    // "Activate only during your turn, …" was asked as it was used (CR 602.5b); it is no part of what it does.
+    const atoms = parseEffectAtoms(card.rulesText).filter(a => !/^activation(?:Condition|Timing|Limit)$/.test(a.kind));
 
     // 0.6.4 J3 — an ACTIVATED ability that deals flat damage to "any target"
     // (Shivan Hellkite, `{1}{R}: This creature deals 1 damage to any target`).
@@ -6938,7 +7292,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const matches = (c) => graveWindow.filterTypes.some(t => t === 'nonland permanent' ? PERMANENT.test(c.typeLine || '') && !/\bland\b/i.test(c.typeLine || '')
         : t === 'permanent' ? PERMANENT.test(c.typeLine || '') : String(c.typeLine || '').toLowerCase().includes(t));
       // EDHREC cluster 437 — and its creature type (Zul Ashur's Zombie).
-      const candidates = (state[gyKey] || []).filter(c => matches(c) && (!graveWindow.subtypes ||
+      const aimed = announcedGraveCard(state, item);
+      const candidates = aimed ? [aimed] : (state[gyKey] || []).filter(c => matches(c) && (!graveWindow.subtypes ||
         graveWindow.subtypes.some(s => creatureTypeNames(c).some(t => t.toLowerCase() === s.toLowerCase()))));
       const what = `${graveWindow.subtypes ? `${graveWindow.subtypes.join(' or ')} ` : ''}${graveWindow.filterTypes.join(' or ')}`;
       if (candidates.length === 0) {
@@ -6957,8 +7312,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           { ...popped, logHistory: [...popped.logHistory, `[Ability] "${source.name}": ${labelFor(controller)} has already cast a spell this turn — no cast window opens.`] },
           [], controller, { ...ctx, resolvingCard: card }) };
       }
+      // "You may cast that card" names no time: while the ability resolves, at the card's own cost (CR 608.2g).
+      if (graveWindow.lockCastsAfter && aimed) {
+        const begun = beginGraveyardResolutionCast(state, item, [aimed], { ownCost: true, lockAfter: source.name });
+        return { handled: true, state: seatIsAi(state, controller) ? resolveAutomaticCastChoice(begun, ctx) : begun };
+      }
       const action = graveWindow.lockCastsAfter ? 'grantCastWindowOnce' : 'grantCastWindow';
-      if (seatIsHuman(state, controller)) {
+      if (seatIsHuman(state, controller) && !aimed) {
         return {
           handled: true,
           requests: [{
@@ -6997,7 +7357,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const typeOk = gyCopy.filter === 'permanent'
         ? isPermanentCard
         : (c) => String(c.typeLine || '').toLowerCase().includes(gyCopy.filter);
-      const candidates = (state[gyKey] || []).filter(typeOk);
+      const aimed = announcedGraveCard(state, item), candidates = aimed ? [aimed] : (state[gyKey] || []).filter(typeOk);
       const untilNote = gyCopy.untilEndOfTurn ? ' until end of turn' : '';
       if (candidates.length === 0) {
         const popped = popStack(state);
@@ -7006,7 +7366,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           [], controller, { ...ctx, resolvingCard: card });
         return { handled: true, state: next };
       }
-      if (seatIsHuman(state, controller)) {
+      if (seatIsHuman(state, controller) && !aimed) {
         return {
           handled: true,
           requests: [{
@@ -7033,7 +7393,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const filter = atoms[0].filter || 'card';
       const gyKey = zoneKey(controller, 'Graveyard');
       const isMatch = (c) => filter === 'card' || filter.toLowerCase().split(/\s+or\s+/).some(word => (c.typeLine || '').toLowerCase().includes(word));
-      const candidates = (state[gyKey] || []).filter(isMatch);
+      const aimed = announcedGraveCard(state, item), candidates = aimed ? [aimed] : (state[gyKey] || []).filter(isMatch);
       if (candidates.length === 0) {
         const popped = popStack(state);
         const next = applyMutations(
@@ -7041,7 +7401,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           [], controller, { ...ctx, resolvingCard: card });
         return { handled: true, state: next };
       }
-      if (seatIsHuman(state, controller)) {
+      if (seatIsHuman(state, controller) && !aimed) {
         return {
           handled: true,
           requests: [{
@@ -7083,7 +7443,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // Spear of Leonidas) matches only with its creature as the subject.
     const abilities = card.isTrigger
       ? [...(card.ability ? [card.ability] : []), ...matchTriggeredAbilities(original, item.triggerContext.eventType, {
-        controller, subjectController: controller, subject: original, state
+        controller, subjectController: controller, subject: item.triggerContext.subject || original, state
       })]
       : [card.ability];
     const modal = abilities.map(modalAbilityClause).find(Boolean);
@@ -7124,15 +7484,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           const spec = specs[needsTarget];
           const candidates = legalTargetsForSpec(state, spec, original, controller);
           if (candidates.length === 0) {
-            const popped = popStack(state);
-            return {
-              handled: true,
-              state: {
-                ...popped,
-                logHistory: [...popped.logHistory,
-                  `[Trigger] "${original.name}": no legal ${spec.hint} for the chosen mode — it does nothing.`]
-              }
-            };
+            // That mode does nothing; the others chosen with it still do (CR 608.2c).
+            const rest = item.chosenModes.filter(i => i !== needsTarget), skipped = { ...state, logHistory: [...state.logHistory,
+              `[Trigger] "${original.name}": no legal ${spec.hint} for the chosen mode — it does nothing.`] };
+            return { handled: true, state: rest.length ? applyModalAbility(skipped, modal, rest, {}, original, controller, ctx, card, popStack, modalEventCtx(item)) : popStack(skipped) };
           }
           if (seatIsHuman(state, controller) && !ctx.skipTargeting) return { handled: false };
           if (seatIsAi(state, controller)) {
@@ -7149,14 +7504,21 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
 
       // Step 1: choose the modes.
       if (max > 0 && seatIsHuman(state, controller)) {
+        const unavailable = modesWithoutTarget(state, modal.modes, specs, original, controller);
+        const open = modal.modes.length - unavailable.length;
+        if (!open) {
+          const popped = popStack(state);
+          return { handled: true, state: { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": no mode has a legal target — nothing happens.`] } };
+        }
         return {
           handled: true,
           requests: [{
             type: 'modal',
             forAbility: true,
             sourceCardName: original.name,
-            min, max,
-            modes: modal.modes.map(m => m.text)
+            min: Math.min(min, open), max: Math.min(max, open),
+            modes: modal.modes.map(m => m.text),
+            ...(unavailable.length ? { unavailable } : {})
           }]
         };
       }
@@ -7218,7 +7580,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // '"X" attacks. Triggered ability of …'), which parses no atoms, so the
     // roll is asked of the ORIGINAL card's compiled trigger for THIS event —
     // and only this event, so a dice card's unrelated trigger never rolls.
-    const rollsHere = parseEffectAtoms(card.rulesText).some(e => e.kind === 'rollDice')
+    const rollsHere = rollsDice(card)
+      || (card.isTrigger && (card.ability?.effects || []).some(e => e.kind === 'rollDice'))
       || (card.isTrigger && !!card.originalCard && !!item.triggerContext?.eventType &&
         matchTriggeredAbilities(card.originalCard, item.triggerContext.eventType,
           { controller, subject: card.originalCard, subjectController: controller, state })
@@ -7266,6 +7629,14 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         return { handled: true, state: { ...walked.state,
           pendingKeepSacrifice: { ...asked, sacrifice: Math.min(shape.sacrifice, pool.length),
             payload: { shape } } } };
+      }
+      if (row?.effects[0]?.kind === 'copySpell') {
+        // "Copy that spell. You may choose new targets for the copy."
+        const spellItem = findStackSpell(next, item.triggerContext?.payload?.stackInstanceId, item.instanceId);
+        if (!isSpellEntry(spellItem)) return { handled: true, state: { ...next, logHistory: [...next.logHistory,
+          `[Trigger] "${label}": the spell it would copy is no longer on the stack — it does nothing.`] } };
+        const stamped = { ...item, card: { ...card, copyInstruction: { kind: 'nextCast', count: 1, original: spellItem } } };
+        return resolveCopyInstruction({ ...next, stack: [...next.stack, stamped] }, stamped, ctx);
       }
       if (row && row.selfImpulse) {
         // 0.7.3 S4 — the tagged impulse row goes through the same builder the
@@ -7335,14 +7706,14 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           if (targetId) {
             const t = everywhere.find(c => c.instanceId === targetId);
             const tSide = seatOfPermanent(state, targetId) || 'ai';
-            if (!t || !spec.legal(t, computeStatics(state)) || !canTarget(original, controller, t, tSide, computeStatics(state))) targetId = null;
+            if (!t || !spec.legal(t, computeStatics(state), state, controller, original) || !canTarget(original, controller, t, tSide, computeStatics(state))) targetId = null;
           }
           if (!targetId && seatIsAi(state, controller)) {
             // 3E — every live opponent's field, the policy's first.
             const st = computeStatics(state);
             for (const oppSide of opponentsByPreference(state, controller, 'wipe')) {
               const oppField = state[zoneKey(oppSide, 'Battlefield')] || [];
-              const pick = oppField.find(c => spec.legal(c, computeStatics(state)) && canTarget(original, controller, c, oppSide, st));
+              const pick = oppField.find(c => spec.legal(c, computeStatics(state), state, controller, original) && canTarget(original, controller, c, oppSide, st));
               if (pick) { targetId = pick.instanceId; break; }
             }
           }
@@ -7412,6 +7783,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
 
       if(kinds[0]==='resultTokens')muts.push(...toMutations({effects:[{...inline.consumers[0].spec,amount:result}]},
         {state,controller,sourceCard:original}));
+      if (kinds[0] === 'resultDraw') muts.push(...toMutations({ effects: [{ kind: 'draw', amount: result, who: 'you' }, ...inline.consumers.slice(1)] },
+        { state, controller, sourceCard: original }));
 
       // EDHREC cluster 529 — "When you do, …, where X is the result": the
       // reflexive ability goes on the stack with the roll written in, and its
@@ -7693,16 +8066,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if (dmg.refused) return declineWith(`[Trigger] "${original.name}": ${dmg.refused} — nothing is exiled.`);
       const damaged = dmg.seat;
       const x = Math.max(0, parseInt(item.triggerContext.payload?.damage, 10) || 0);
+      if (x > 0) return castFreeFromTop(state, item, damaged, x, `[Trigger] "${original.name}": ${x} combat damage was dealt.`, ctx);
       const popped = popStack(state);
-      const muts = x === 0
-        ? [{ type: 'LOG_MESSAGE', message: `[Trigger] "${original.name}": no damage was dealt — nothing is exiled.` }]
-        : [{
-          type: 'EXILE_TOP', from: damaged, amount: x,
-          castPermission: { by: controller, maxMv: x, free: true, sourceName: original.name }
-        }];
       const next = applyMutations(
         { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${x} combat damage was dealt.`] },
-        muts, controller, { ...ctx, resolvingCard: card });
+        [{ type: 'LOG_MESSAGE', message: `[Trigger] "${original.name}": no damage was dealt — nothing is exiled.` }], controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
   }
@@ -7741,6 +8109,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (dpAbility) {
       const shape = soleSelfImpulse(dpAbility);
       const x = Math.max(0, parseInt(item.triggerContext.payload?.damage, 10) || 0);
+      if (asksImpulse(dpAbility, state, controller, x)) return impulseQuestion(original, x, [selfImpulseMutation(shape, state, controller, original.name, x)]);
       const popped = popStack(state);
       const next = applyMutations(
         {
@@ -8115,20 +8484,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (cwPick.state) return { handled: true, state: cwPick.state };
     if (cwPick.refused) return declineWith(`[Ability] "${original.name}": ${cwPick.refused} — nothing happens.`);
     const opponent = cwPick.seat;
-    const popped = popStack(state);
-    const next = applyMutations(
-      { ...popped, logHistory: [...popped.logHistory, `[Ability] "${original.name}": ${labelFor(opponent)} digs for an instant or sorcery.`] },
-      [{
-        type: 'EXILE_UNTIL', from: opponent, matchTypes: ['instant', 'sorcery'],
-        castPermission: {
-          by: controller, maxMv: null, free: true, includeLands: false,
-          sourceName: original.name,
-          expiresAfterTurn: windowExpiry(state, controller, 'endOfTurn'),
-          onLapse: 'bottomLibrary'
-        }
-      }],
-      controller, { ...ctx, resolvingCard: card });
-    return { handled: true, state: next };
+    // CR 608.2g — the card is cast while the ability resolves or not at all,
+    // and what was not cast goes to the bottom of that library.
+    const next = resolveFindCast({ ...state, logHistory: [...state.logHistory, `[Ability] "${original.name}": ${labelFor(opponent)} digs for an instant or sorcery.`] },
+      item, { find: 'exileUntil', until: 'instantSorcery', owner: opponent }, ctx);
+    return { handled: true, state: next.pendingResolutionCast && seatIsAi(next, controller) ? resolveAutomaticCastChoice(next, ctx) : next };
   }
 
   if (card.isAbility && card.ability) {
@@ -8160,10 +8520,14 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // item's id) for the damage at its controller's next end step — the
       // one after this, when it resolves during their own end step.
       const amount = shape.countFrom ? Math.max(0, Number(resolveXAmount(shape.countFrom, { state, controller, sourceCard: original })) || 0) : shape.amount;
+      // What the permanent exiled is remembered for "cards exiled with" it, and for "until you exile another card with this enchantment" (Furious Rise).
+      const linked = ['unbounded', 'untilSourceExilesAnother'].includes(shape.duration);
       const burn = shape.delayed?.kind === 'delayedExiledBurn' && amount > 0 ? shape.delayed : null;
+      if (asksImpulse(ability, state, controller, amount) && !burn && !shape.extraLand && !shape.tail)
+        return impulseQuestion(original, amount, [selfImpulseMutation(shape, state, controller, original.name, amount, linked ? original.instanceId : null)]);
       const next = applyMutations(
         { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${selfImpulseLog(shape, amount)}`] },
-        [selfImpulseMutation(shape, state, controller, original.name, amount, burn ? item.instanceId : shape.duration === 'unbounded' ? original.instanceId : null),
+        [selfImpulseMutation(shape, state, controller, original.name, amount, burn ? item.instanceId : linked ? original.instanceId : null),
           ...(burn ? [{ type: 'SCHEDULE_DELAYED_DEPARTURE', record: { action: 'exiledWithBurn', ownEnd: true, controller, exiledWith: item.instanceId,
             sourceName: original.name, amount: burn.amount, source: { instanceId: original.instanceId, enteredAt: original.enteredAt ?? null, snapshot: original },
             ...(state.currentPhase === 'end' ? { after: endStepKeyOf(state, controller) } : {}) } }] : []),
@@ -8268,10 +8632,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
 
   // 0.6.0 E12a — the impulse exile (Villainous Wealth): the target
   // opponent exiles the top X of their library and the CASTER may cast the
-  // cheap ones for free, for as long as they remain exiled. X is the
-  // spell's own X, which only the stack item knows. The permission rides
-  // on the exiled cards themselves — the cast pipeline honours it later,
-  // so nothing here has to model "a spell you may cast eventually".
+  // cheap ones for free. X is the spell's own X, which only the stack item
+  // knows. No duration is printed, so they are cast now, as the spell
+  // resolves, or not at all (CR 608.2g).
   if (!card.isAbility && !card.isTrigger) {
     const impulseSpells = compiledSpellEffects(card);
     if (impulseSpells.length === 1 && soleImpulseExile(impulseSpells[0])?.xFrom === 'spellX') {
@@ -8284,16 +8647,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if (vwPick.state) return { handled: true, state: vwPick.state };
       if (vwPick.refused) return declineWith(`[Stack Resolve] "${card.name}": ${vwPick.refused} — nothing is exiled.`);
       const opponent = vwPick.seat;
+      if (x > 0) return castFreeFromTop(state, item, opponent, x, `[Stack Resolve] "${card.name}" resolves (X=${x}).`, ctx);
       const popped = popStack(state);
-      const muts = x === 0
-        ? [{ type: 'LOG_MESSAGE', message: `"${card.name}" resolves with X=0 — nothing is exiled.` }]
-        : [{
-          type: 'EXILE_TOP', from: opponent, amount: x,
-          castPermission: { by: controller, maxMv: x, free: true, sourceName: card.name }
-        }];
       const next = applyMutations(
         { ...popped, logHistory: [...popped.logHistory, `[Stack Resolve] "${card.name}" resolves (X=${x}).`] },
-        muts, controller, { ...ctx, resolvingCard: card });
+        [{ type: 'LOG_MESSAGE', message: `"${card.name}" resolves with X=0 — nothing is exiled.` }], controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
   }
@@ -8415,7 +8773,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             let target = null;
             for (const oppSide of oppSides) {
               target = (state[zoneKey(oppSide, 'Battlefield')] || []).find(c => !taken.has(c.instanceId) &&
-                spec.legal(c, computeStatics(state)) && canTarget(card, controller, c, oppSide, modalStatics)) || null;
+                spec.legal(c, computeStatics(state), state, controller, card) && canTarget(card, controller, c, oppSide, modalStatics)) || null;
               if (target) break;
             }
             if (!target) continue;
@@ -8467,7 +8825,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     let spec = soleSearchSpec(searchAbilities);
     // EDHREC cluster 314 — Demonic Counsel's delirium: the search printed as
     // "instead" replaces this one when its condition holds as it resolves.
-    if (spec?.insteadIf) spec = staticConditionHolds(spec.insteadIf.condition, state, controller) ? { ...spec, ...spec.insteadIf.spec, insteadIf: undefined } : spec;
+    if (spec?.insteadIf) { const { condition } = spec.insteadIf;
+      const holds = condition.atResolution ? evaluateCondition(state, condition, controller, card) : staticConditionHolds(condition, state, controller);
+      if (holds) spec = { ...spec, ...spec.insteadIf.spec, insteadIf: undefined }; }
+    if (spec?.onlyIfLandsAtMost !== undefined) {
+      const statics = computeStatics(state), lands = (state[zoneKey(controller, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bland\b/i.test(effectiveTypeLine(c, statics))).length;
+      if (lands > spec.onlyIfLandsAtMost) return declineWith(`"${card.name}": ${labelFor(controller)} controls ${lands} lands, more than ${spec.onlyIfLandsAtMost}, and searches for nothing.`);
+    }
     // EDHREC cluster 140 — "mana value equal to 1 plus the sacrificed
     // creature's mana value" (Birthing Pod, Neoform, Oswald): exact, off the
     // one paid record; no record is no search.
@@ -8475,6 +8839,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const paid = item.costPaid?.sacrificed, mv = Number(paid?.[0]?.manaValue ?? paid?.[0]?.cmc);
       if (spec.filter.mvFromSacrifice == null || paid?.length !== 1 || !Number.isFinite(mv)) return {handled:false};
       spec = {...spec,filter:{...spec.filter,mvExact:Math.max(0,mv + spec.filter.mvFromSacrifice)}};
+    }
+    // … and "shares a creature type with the sacrificed creature" (Pyre of Heroes): its types as it last
+    // existed (CR 608.2h). One without a creature type shares none, and no card is found.
+    if (spec?.filter?.sharesTypeWithSacrificed) {
+      const paid = item.costPaid?.sacrificed, types = paid?.length === 1 ? creatureTypeNames(paid[0]) : [];
+      spec = {...spec,filter:{...spec.filter,sharesTypeWithSacrificed:undefined,subtypes:types.length?types.map(t=>t.toLowerCase()):['no creature type']}};
     }
     // EDHREC cluster 494 — "less than Sisay's power": its power now, or as it
     // last existed; the cap one below it.
@@ -8492,7 +8862,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if (spec.filter.mvFromSacrifice != null && (paid?.length !== 1 || !Number.isFinite(paid[0].manaValue))) return {handled:false};
       spec = {...spec,filter:{...spec.filter,mvMax:spec.filter.mvFromSacrifice != null
         // EDHREC cluster 229 — an ability's X rides the stack item (Tezzeret the Seeker's −X).
-        ? Math.max(0,paid[0].manaValue + spec.filter.mvFromSacrifice) : Math.max(0,Number(card.isAbility ? item.xValue : card.xValue)||0)}};
+        ? Math.max(0,paid[0].manaValue + spec.filter.mvFromSacrifice) : Math.max(0,Number(card.isAbility ? item.xValue : card.isTrigger ? card.originalCard?.entryX ?? card.originalCard?.xValue : card.xValue)||0)}};
     }
     // EDHREC cluster 510 — the spell's own lands sacrificed before its search
     // (Planar Engineering, Scapeshift; engine/landSacrificeSearch.js): chosen
@@ -8523,6 +8893,20 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if (n <= 0) return declineWith(`"${card.name}": the greatest power among ${labelFor(controller)}'s creatures is 0 — nothing is found.`);
       spec = { ...spec, amount: n };
     }
+    // "Up to X basic land cards, where X is …" (Harvest Season), as the search
+    // resolves; of a source that has left, as it last was (CR 608.2h: Rampant
+    // Rejuvenator's power). Or the spell's own X (Diabolic Revelation). None
+    // finds nothing, and the library is shuffled all the same.
+    if (spec?.amount === 'X' && spec.xFrom?.kind !== 'handSize') {
+      const source = card.originalCard || card;
+      const n = spec.xFrom?.kind === 'spellX' ? Math.max(0, Number(card.isAbility ? item.xValue : card.isTrigger ? source.entryX : card.xValue) || 0)
+        : resolveXAmount(spec.xFrom, { state, controller, sourceCard: item.triggerContext?.sourceLastKnown || source, subject: item.triggerContext?.subject || null,
+          costPaid: item.costPaid || null, xValue: item.xValue ?? null });
+      if (!Number.isFinite(n)) return { handled: false };
+      if (n <= 0) return { handled: true, state: applyMutations(popStack(state), [{ type: 'LOG_MESSAGE', message: `"${card.name}": X is 0 — ${labelFor(controller)} finds nothing.` },
+        { type: 'LIBRARY_SEARCHED', controller }, { type: 'SHUFFLE_LIBRARY', controller }], controller, { ...ctx, resolvingCard: card }) };
+      spec = { ...spec, amount: Math.floor(n) };
+    }
     if (spec?.xFrom?.kind === 'handSize') {
       const handSize = (state[zoneKey(controller, 'Hand')] || []).length;
       spec = { ...spec, amount: handSize };
@@ -8531,7 +8915,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // guard: Finale of Devastation's pump reaches the creature the search is
     // about to fetch, and an empty board before the search is not a refusal.
     {
-      const guarded = (spec?.afterSearchEffects || []).filter(e => e.kind !== 'massPump');
+      const guarded = (spec?.afterSearchEffects || []).filter(e => e.kind !== 'massPump' && !searchFollowUp(e));
       if (guarded.length && toMutations({effects:guarded},{sourceCard:card,controller,state}).length === 0) return {handled:false};
     }
     if (spec) {
@@ -8600,8 +8984,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // land before the search happens.
       const riderEffects = spec.riderEffects || [];
       // EDHREC cluster 421 — a self-sacrifice names the permanent, not the
-      // ability on the stack (Defense of the Heart).
-      const selfSacrifice = (card.isTrigger || card.isAbility) && riderEffects.some(e => e.kind === 'sacrificeSelf');
+      // ability on the stack (Defense of the Heart); so does an emblem.
+      const selfSacrifice = (card.isTrigger || card.isAbility) && riderEffects.some(e => ['sacrificeSelf', 'quotedEmblem'].includes(e.kind));
       const riderOwn = riderEffects.length > 0
         ? toMutations({ effects: riderEffects }, { controller, sourceCard: selfSacrifice ? card.originalCard || card : card, targetId, state })
         : [];
@@ -8614,7 +8998,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // rider that failed; the removal riders still must have emitted.
       // EDHREC cluster 264 — nor is an "up to one" rider left without a target.
       // EDHREC cluster 421 — nor a self-sacrifice whose source is already gone.
-      if (riderEffects.some(e => e.kind !== 'massGrant' && e.kind !== 'sacrificeSelf' && !(e.targetMin === 0 && !targetId)) && riderOwn.length === 0) return { handled: false };
+      if (riderEffects.some(e => !searchRiderMayIdle(e, targetId)) && riderOwn.length === 0) return { handled: false };
       // EDHREC cluster 510 — the sacrificed lands go first.
       const riderMutations = [...landSacrifice, ...riderOwn];
 
@@ -8632,7 +9016,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           prompt: `"${sourceName}": choose the opponent who gains control of it.`
         });
         if (chosen.state) return { handled: true, state: chosen.state };
-        if (chosen.seat) afterSearchEffects = afterSearchEffects.map(e => e.kind === 'passControlToOpponent' ? { ...e, to: chosen.seat } : e);
+        if (chosen.seat) afterSearchEffects = afterSearchEffects.map(e => e.kind === 'passControlToOpponent' ? { ...e, chosenSeat: chosen.seat } : e);
       }
       spec = { ...spec, afterSearchEffects };
 
@@ -8670,7 +9054,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if (spec.who === 'each') {
         // EDHREC cluster 153 — "each opponent may search" (Boldwyr
         // Heavyweights): the controller's opponents only.
-        const seats = spec.scope === 'opponents' ? apnapOrder(state).filter(s => opponentsOf(state, controller).includes(s)) : apnapOrder(state);
+        const seats = spec.scope === 'opponents' ? apnapOrder(state).filter(s => opponentsOf(state, controller).includes(s))
+          // "That land's controller may search … You may search …" (Demolition Field).
+          : spec.scope === 'targetControllerAndYou' ? [...new Set([audienceFor('targetController', { controller, state, targetId, sourceCard: card }), controller].filter(Boolean))] : apnapOrder(state);
         // EDHREC cluster 319 — a human whose search an engine seat's Opposition
         // Agent controls searches by policy too (the applier exiles for it).
         const human = seats.find(s => seatIsHuman(state, s) && !(searchAgentOf(state, s) && !seatIsHuman(state, searchAgentOf(state, s).chooser))) || null;
@@ -8732,7 +9118,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (shape) {
       const name = card.originalCard?.name || card.name;
       const ids = keywordChoiceRecipients(state, item, shape.choice);
-      if (!ids) return { handled: true, state: { ...popStack(state), logHistory: [...state.logHistory, `"${name}" fizzles — its target is gone.`] } };
+      if (!ids) return { handled: true, state: applyMutations({ ...popStack(state), logHistory: [...state.logHistory, `"${name}" fizzles — its target is gone.`] },
+        [], controller, { ...ctx, resolvingCard: card, fizzled: true }) };
       const riders = shape.riders.length ? toMutations({ effects: shape.riders }, { controller, sourceCard: card.originalCard || card, state }) : [];
       const options = shape.choice.options.map(keyword => ({ keyword, mutations: [...keywordGrantMutations(ids, keyword, shape.choice, name), ...riders] }));
       if (seatIsHuman(state, controller)) return { handled: true, requests: [{ type: 'chooseOne', who: 'player', sourceCardName: name, choiceKind: 'keyword',
@@ -8750,7 +9137,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const name = card.originalCard?.name || card.name;
       const found = item.targetCardId ? findPermanent(state, item.targetCardId) : null;
       if (!found || found.card.phasedOut) {
-        return { handled: true, state: { ...popStack(state), logHistory: [...state.logHistory, `"${name}" fizzles — its target is gone.`] } };
+        return { handled: true, state: applyMutations({ ...popStack(state), logHistory: [...state.logHistory, `"${name}" fizzles — its target is gone.`] },
+          [], controller, { ...ctx, resolvingCard: card, fizzled: true }) };
       }
       const options = protectionColorOptions(state, controller, found.card, shape, { resolvingId: item.instanceId });
       if (seatIsHuman(state, controller)) {
@@ -8783,8 +9171,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // EDHREC — and an ACTIVATED ability whose whole effect is the reorder
   // (Sensei's Divining Top's {1}), on the same terms: the same request for a
   // human, the same printed order for an AI seat.
-  if (!card.isTrigger) {
-    const spec = card.isAbility ? soleReorderSpec(card.ability ? [card.ability] : []) : soleReorderSpec(compiledSpellEffects(card));
+  // …and a trigger that says the rest after it (Pondering Mage's "You may
+  // shuffle. Draw a card."); one that only orders cards has its own rung above.
+  {
+    const spec = card.isTrigger ? soleReorderSpec(card.ability ? [card.ability] : card.originalCard && item.triggerContext?.eventType
+      ? matchTriggeredAbilities(card.originalCard, item.triggerContext.eventType, { ...item.triggerContext, controller, state,
+        subjectController: item.triggerContext.subjectController || controller, subject: item.triggerContext.subject || card.originalCard }) : [])
+      : card.isAbility ? soleReorderSpec(card.ability ? [card.ability] : []) : soleReorderSpec(compiledSpellEffects(card));
     if (spec) {
       // "You MAY shuffle" is a second decision on the same prompt, so the
       // optional shuffle is held back rather than emitted: shuffling away the
@@ -8858,7 +9251,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (!withChoice && card.isAbility) withChoice = { ability: card.ability, choice: soleChoiceAtom(card.ability) };
 
     if (withChoice) {
-      const { ability, choice } = withChoice;
+      const { ability } = withChoice;
+      const choice = possibleOptions(withChoice.choice, state, source);
       // EDHREC cluster 386 — endure's "it" is the trigger's subject.
       const ctxFor = { controller, sourceCard: source, targetId: null, state, ...(choice.endure?.subject ? { subject: item.triggerContext?.subject || null } : {}) };
       const labels = choice.labels || choice.options.map((_, i) => `Option ${i + 1}`);
@@ -9040,6 +9434,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if (card.isTrigger && card.originalCard && (card.deferredByResolution || card.originalCard.copyAddedAbilities?.length || EVENT_CATALOG[item.triggerContext?.eventType]?.forceStack || card.ability?.combatDeathRoles || card.ability?.goadedAttack || grantsArtifactTypeWithCounters(card.originalCard) || stackedEffectRequired(card.ability) || card.ability?.modeSlice ||
       // EDHREC cluster 561 — linked haunt dies triggers (Graven Dominator, Belfry Spirit, Benediction of Moons).
       card.ability?.hauntedDies ||
+      // What "When you do" made, its targets chosen by now (CR 603.12).
+      card.ability?.reflexive ||
       // EDHREC cluster 354 — a granted prowess or mobilize.
       card.ability?.grantedKeyword)) {
     const trigger = item.triggerContext;
@@ -9068,7 +9464,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       !(card.ability.effects || []).some(e => e.kind === 'unparsed');
     if (goneBackReference) return { handled: true, state: applyMutations({ ...popStack(state), logHistory: [...state.logHistory,
       `[Trigger] "${card.originalCard?.name || card.name}": that creature is gone — nothing happens.`] }, [], controller, { ...ctx, resolvingCard: card }) };
-    if (mutations.length || stackedEffectRequired(card.ability) || departedMill || departedSubjectMill) return { handled: true,
+    // Nothing to do is an answer only from a text that is read whole (CR 608.2c). With a part nobody reads the
+    // caller has to hear of it, or the ability would vanish without a word ("Vision phases out").
+    const unread = card.ability?.confidence === 'unparsed' || (card.ability?.effects || []).some(e => e.kind === 'unparsed');
+    if (mutations.length || stackedEffectRequired(card.ability) && !unservedGate(card.ability) && !unread || departedMill || departedSubjectMill) return { handled: true,
       state: applyMutations(popStack(state), mutations, controller, { ...ctx, resolvingCard: card }) };
   }
 
@@ -9090,14 +9489,16 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // 0.8.1 — every target rides along for the X-target atoms (Curse of
       // the Swine); single-target atoms still read `targetId`.
       // EDHREC cluster 228 — a separate "dealt damage by ~" paragraph flags the spell's damage (Torch the Tower).
-      const mutations = flagSpellDamage([...gift.mutations, ...spellAbilities.flatMap(ability =>
+      const mutations = flagSpellDamage([...gift.mutations, ...afterDiscard(spellAbilities.map((ability, i) =>
         toMutations(ability, { controller, sourceCard: card, targetId, targetIds: item.targetCardIds || null, state,
+          mintedBefore: spellAbilities.slice(0, i).some(a => (a.effects || []).some(mintsToken)),
           // EDHREC cluster 140 — what the spell's additional cost took (Life's
           // Legacy's draw sized by the sacrificed creature's power).
           costPaid: item.costPaid || null,
           castBy:card.isCopy&&!item.castFrom?null:item.castBy??controller,
           // EDHREC cluster 65 — the cast facts a conditional spell reads.
-          castFrom: item.castFrom ?? null, castDuringOwnMain: !!item.castDuringOwnMain }))], card.instanceId);
+          castFrom: item.castFrom ?? null, castDuringOwnMain: !!item.castDuringOwnMain,
+          ...sizedByCounteredSpell(state, ability, targetId) })))], card.instanceId);
       if (mutations.length > 0) {
         const popped = { ...popStack(state), logHistory: [...state.logHistory, ...gift.logs] };
         const next = applyMutations(popped, mutations, controller, { ...ctx, resolvingCard: card });
@@ -9216,6 +9617,17 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
 
   // Unknown spell / trigger / ability: the caller decides (LLM enactor or
   // standard cleanup)
+  // "Put a +1/+1 counter on up to one target creature. It gains first strike": used with no target, the rest of
+  // the ability still happens, and nothing to a creature nobody named (CR 115.1, 608.2c).
+  if (card.isAbility && !item.targetCardId && !item.targetCardIds?.length && card.ability?.effects?.length) {
+    const spec = triggerTargetSpec(card.ability, card.originalCard);
+    // "Up to one target creature gets -2/-1 until your next turn." says nothing else.
+    const alone = /^(?:until [^,.]+, )?up to one (?:other )?target [^,.]+ (?:gets?|gains?|can't|attacks?|becomes)\b[^.]*\.?$/i.test(String(card.ability.effectText || '').trim());
+    const rest = spec?.min === 0 && spec.max === 1 ? alone ? [] : card.ability.effects.filter(e => !/\btarget\b/i.test(e.raw || e.target || '') && !/(?:It|skipNextUntap)$/.test(e.kind) && !/\b(?:it|its|that (?:creature|permanent|card|land|artifact|player))\b/i.test(e.raw || '')) : null;
+    const mutations = rest?.length ? toMutations({ ...card.ability, effects: rest }, { state, controller, sourceCard: card.originalCard, targetId: null, costPaid: item.costPaid, xValue: item.xValue }) : [];
+    if (rest && (!rest.length || mutations.length) && (alone || !card.ability.effects.some(e => e.kind === 'unparsed'))) return { handled: true, state: applyMutations({ ...popStack(state),
+      logHistory: [...state.logHistory, `[Ability] "${card.originalCard?.name || card.name}" was used with no target.`] }, mutations, controller, { ...ctx, resolvingCard: card }) };
+  }
   return { handled: false };
 };
 
@@ -9258,9 +9670,12 @@ registerSpliceAdvancer(advancePendingSplice);
 // EDHREC cluster 146 (review) — both count "the Nth time this ability has
 // resolved this turn" as the rungs do (engine/nthResolution.js).
 export const applyEnactorResolution = (state, item, accepted, ctx = {}) => {
-  const counted = countedOutsideRungs(state, item);
+  const { ability, originalCard } = item.card;
+  // A once-each-turn trigger the AI was asked about is spent when it did something.
+  const judged = ability?.unreadTrigger && ability.oncePerTurn && accepted.some(m => m.type !== 'LOG_MESSAGE');
+  const counted = countedOutsideRungs(judged ? stampOncePerTurn(state, originalCard, item.controller, [{ ...ability, unreadTrigger: undefined }]) : state, item);
   return applyMutations({ ...counted, stack: (counted.stack || []).filter(s => s.instanceId !== item.instanceId) },
-    accepted, item.controller, { ...ctx, resolvingCard: item.card, ...(item.exileOnResolve ? { exileOnResolve: true } : {}) });
+    accepted, item.controller, { ...ctx, resolvingCard: item.card, ...(item.exileOnResolve ? { exileOnResolve: true } : {}), ...(reboundsOnResolution(item) ? { rebound: true } : {}) });
 };
 
 // 0.101 — and what the player has to be told when that placement is all that
@@ -9316,13 +9731,17 @@ const defaultResolution = (rawState, item, ctx = {}) => {
     };
   }
   // EDHREC cluster 129 — an Adventure that resolves here goes on an adventure
-  // through the applier's disposal, like every other resolution.
-  if (isAdventureSpell(card)) return applyMutations(popped, [], controller, { ...ctx, resolvingCard: card });
+  // through the applier's disposal, like every other resolution (an Omen into the library).
+  if (isAdventureSpell(card) || isOmenSpell(card)) return applyMutations(popped, [], controller, { ...ctx, resolvingCard: card });
   // EDHREC cluster 133 — flashback (and every permission that exiles the
   // spell) is honoured here too: the applier's exile branch files it.
   if (item.exileOnResolve) return applyMutations(popped, [], controller, { ...ctx, resolvingCard: card, exileOnResolve: true });
   // EDHREC cluster 214 — buyback: the applier's disposal returns it to hand.
-  if (returnsByBuyback(card)) return applyMutations(popped, [], controller, { ...ctx, resolvingCard: card });
+  // A spell that found nothing to do has still resolved: cipher may encode it, rebound exiles it, epic
+  // starts (CR 702.99a, 702.88a, 702.50a).
+  const rebound = !ctx.fizzled && reboundsOnResolution(item);
+  if (returnsByBuyback(card) || rebound || (!ctx.fizzled && (printedCipher(card) || hasEpic(card))))
+    return applyMutations(popped, [], controller, { ...ctx, resolvingCard: card, ...(rebound ? { rebound: true } : {}) });
   const graveKey = zoneKey(ownerOf(card, controller), 'Graveyard');
   return {
     ...popped,

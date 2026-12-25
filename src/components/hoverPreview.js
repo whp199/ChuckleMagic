@@ -20,3 +20,9 @@ import { createContext, useContext } from 'react';
 
 export const HoverPreviewContext = createContext(null);
 export const useHoverPreview = () => useContext(HoverPreviewContext);
+
+/** The name another card gives this permanent (Witness Protection), for the note under its picture, which still shows the printed one. */
+export const nowCalled = (card, statics) => {
+  const name = statics?.get?.(card?.instanceId)?.givenName;
+  return name ? `“${name}”, ` : '';
+};

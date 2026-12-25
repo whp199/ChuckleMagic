@@ -7,7 +7,7 @@ import {isAura} from './auras';
 import {asSeat,allOf,seatsOf,isEliminated,seatIsHuman,zoneKey,labelFor} from './seats';
 import {collectReplacements,replaceTokenRecipes,tokenCopyReplacerOf} from './replacements';
 import {tokenCopySpec} from './tokens';
-import {turnOrdinal,endStepKeyOf} from './phases';
+import {turnOrdinal,endStepKeyOf,windowExpiry} from './phases';
 import {prepareBattlefieldBatch,enterBattlefield,finishEntryEvents,continueEntryInstructions,fireEnteredBatch} from './mutations';
 import {registerEntryTransaction,parkEntryTransaction,parkEntryCloneTransaction,entryTransactionContext} from './entryTransactions';
 import {registerResumer} from './resumers';
@@ -17,7 +17,7 @@ import {attackingDefenders,attackingAnswer,validAttackingDefender,defaultAttacki
 
 const countOf=recipe=>Math.max(0,Math.ceil(Number(recipe.amount??1)||0));
 const battlefieldKeys=state=>seatsOf(state).map(side=>zoneKey(side,'Battlefield'));
-const riders=['tapped','attacking','defender','chooseDefender','defaultDefender','atNextEndStep','delayedDeparture','grantedKeywords','temporaryKeywords','permanentKeywords','mustAttackSeat','blockingAttackerId'];
+const riders=['tapped','attacking','defender','chooseDefender','defaultDefender','atNextEndStep','delayedDeparture','grantedKeywords','temporaryKeywords','temporarySize','permanentKeywords','nextTurnKeywords','mustAttackSeat','blockingAttackerId'];
 const contextOf=ctx=>({...entryTransactionContext(ctx),castEntry:false});
 const transaction=(payload,controller,answerKey,ctx)=>({resumeKey:'tokenEntry',payload,controller,answerKey,
  context:contextOf(ctx),eligibleHosts:payload.eligibleHosts});
@@ -44,7 +44,7 @@ const draftToken=(recipe,tokensData,key)=>{
   ...Object.fromEntries(['colors','keywords','copyAddedAbilities','cardFaces','layout','transformingToken','transformFaceIndex','transformFront','loyalty','bestowed','bestowOriginal','embalmed','exileToHandOnLeave']
    .filter(field=>recipe[field]!==undefined).map(field=>[field,recipe[field]])),
   ...Object.fromEntries((recipe.grantedKeywords||[]).map(k=>[k,true])),
-  ...(recipe.temporaryKeywords?.length?{tempGrants:[...recipe.temporaryKeywords]}:{}),
+  ...(recipe.temporaryKeywords?.length?{tempGrants:[...recipe.temporaryKeywords]}:{}),...(recipe.temporarySize?{tempPower:recipe.temporarySize[0],tempToughness:recipe.temporarySize[1]}:{}),
   tapped:!!recipe.tapped,counters:0,summoningSickness:true,isToken:true};
 };
 
@@ -178,8 +178,10 @@ export const completeTokenCreation=(state,data,ctx={})=>{
   if(recipe.mustAttackSeat)card={...card,mustAttackThisTurn:true,mustAttackSeat:recipe.mustAttackSeat};
   card={...card,counters:Object.keys(card.counters||{}).length?card.counters:0,
    ...Object.fromEntries((recipe.grantedKeywords||[]).map(k=>[k,true])),
-   ...(recipe.temporaryKeywords?.length?{tempGrants:[...recipe.temporaryKeywords]}:{}),
-   ...(recipe.permanentKeywords?.length?{permanentKeywords:[...recipe.permanentKeywords]}:{})};
+   ...(recipe.temporaryKeywords?.length?{tempGrants:[...recipe.temporaryKeywords]}:{}),...(recipe.temporarySize?{tempPower:recipe.temporarySize[0],tempToughness:recipe.temporarySize[1]}:{}),
+   ...(recipe.permanentKeywords?.length?{permanentKeywords:[...recipe.permanentKeywords]}:{}),
+   // "It gains haste until your next turn": as GRANT_UNTIL_NEXT_TURN says it, on a token that is only now there.
+   ...(recipe.nextTurnKeywords?.length?{nextTurnGrants:recipe.nextTurnKeywords.map(keyword=>({keyword,seat:arrival.controller,expiresAtTurn:windowExpiry(next,arrival.controller,'endOfNextTurn')}))}:{})};
   if(['sacrifice','exile'].includes(recipe.atNextEndStep))card={...card,atNextEndStep:{action:recipe.atNextEndStep,after:endStepKeyOf(next,arrival.controller)}};
   if(recipe.delayedDeparture?.group){
    const rider=recipe.delayedDeparture,key=rider.groupId+':'+arrival.controller;

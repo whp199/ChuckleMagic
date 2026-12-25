@@ -220,13 +220,14 @@ describe('N5 fetch-land ability', () => {
     expect(r.state.stack).toHaveLength(0);
   });
 
-  it('true fetch: AI pays 1 life and the land enters untapped', () => {
+  // CR 602.2b — the life is a cost, paid as the ability was activated.
+  it('true fetch: the AI pays no life again as it resolves, and the land enters untapped', () => {
     const catacombs = land('Verdant Catacombs', { rulesText: '{T}, Pay 1 life, Sacrifice Verdant Catacombs: Search your library for a Swamp or Forest card, put it onto the battlefield, then shuffle.' });
     const item = abilityItem(catacombs, 'ai');
     const swamp = { instanceId: 'sw1', name: 'Swamp', typeLine: 'Basic Land — Swamp', rulesText: '' };
     const s = baseState({ stack: [item], aiLibrary: [swamp], aiLife: 30 });
     const r = resolveScriptedItem(s, item, {});
-    expect(r.state.aiLife).toBe(29);
+    expect(r.state.aiLife).toBe(30);
     expect(r.state.aiBattlefield[0].tapped).toBe(false);
   });
 });

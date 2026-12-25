@@ -19,6 +19,8 @@
 
 import { isUnreadItem, isLostItem } from './unreadEffects';
 import { isPermanentCard } from './mutations';
+import { quietTrigger, happensOnce, addNotice, isTold, noticeKey, untoldTriggerText } from './quietTriggers';
+import { allOf, zoneKey } from './seats';
 
 const isEffect = card => !!(card?.isTrigger || card?.isAbility);
 const sourceOf = item => item.card.originalCard || item.card;
@@ -32,9 +34,14 @@ export const publicName = (item) => {
 /** The lines of text the player has to work out: one ability's, or the whole spell's. */
 export const effectText = ({ card }) => String((isEffect(card) && (card.ability?.raw || card.ability?.effectText)) || card.rulesText || '').trim();
 
-const noticeText = (item, reason) => {
+/** Where the player finds a card now: their side of the table, a pile they can open, or nowhere. */
+const whereIs = (state, id) => (allOf(state, 'Battlefield').some(c => c.instanceId === id) ? 'battlefield'
+  : ['Graveyard', 'Exile'].find(zone => (state[zoneKey('player', zone)] || []).some(c => c.instanceId === id && !c.faceDown))?.toLowerCase() || null);
+
+const noticeText = (item, reason, state) => {
   const name = publicName(item);
   const effect = isEffect(item.card);
+  if (reason === 'noAi' && item.card.ability?.unreadTrigger) return untoldTriggerText(name, item.controller === 'player', whereIs(state, sourceOf(item).instanceId));
   if (reason === 'noAi') {
     if (effect) return `The game can't read this effect of ${name ? `"${name}"` : 'a face-down card'} yet, so it was skipped.`;
     return `The game can't read ${name ? `"${name}"` : 'a face-down card'} yet, so it did nothing.`;
@@ -43,9 +50,11 @@ const noticeText = (item, reason) => {
   return `The AI couldn't work out ${what}, so it ${effect ? 'was skipped' : 'did nothing'}. Undo puts it back on the stack.`;
 };
 
-// A trigger that fires every turn says so once a game; a spell, or an ability
-// the AI failed on after its cost was paid, is a loss of its own each time.
-const saidOnce = (item, reason) => isEffect(item.card) && (reason === 'noAi' || !!item.card.isTrigger);
+// A trigger that fires every turn says so once a game to each player for each
+// card; a spell, an ability the AI failed on after its cost was paid, or what
+// an unread card does as it dies or is cast, is a loss of its own each time.
+const saidOnce = (item, reason) => isEffect(item.card) && (reason === 'noAi' || !!item.card.isTrigger) &&
+  !(item.card.ability?.unreadTrigger && happensOnce(sourceOf(item), item.card.ability));
 
 /**
  * The state after the default resolution of `item`, with what the player has
@@ -63,18 +72,25 @@ export const noteUnresolved = (before, item, after, ctx = {}) => {
   }
   if (item.countered || (!isEffect(card) && isPermanentCard(card))) return after;
   if (!(reason === 'noAi' ? isUnreadItem : isLostItem)(before, item, ctx)) return after;
-  const text = noticeText(item, reason);
-  const key = `${reason}|${printedName(item)}|${effectText(item)}`;
-  const said = after.unreadNotices || [];
-  const told = saidOnce(item, reason) && said.some(notice => notice.key === key);
+  const text = noticeText(item, reason, after);
+  const key = noticeKey(printedName(item), effectText(item), reason);
+  const told = saidOnce(item, reason) && isTold(after, item.controller, key);
+  const mine = reason === 'noAi' && card.ability?.unreadTrigger && item.controller === 'player' && publicName(item);
   // The default resolution has its own line for an ability it can see is unread.
   const logged = /cannot read that ability's effect yet/.test(after.logHistory.at(-1) || '');
-  return {
-    ...after,
-    logHistory: logged ? after.logHistory : [...after.logHistory, text],
-    ...(told ? {} : { unreadNotices: [...said, { id: (said.at(-1)?.id || 0) + 1, key, text, turn: after.turnNumber ?? null }] })
-  };
+  const next = { ...(reason === 'noAi' ? quietTrigger(after, item.controller, sourceOf(item), card.ability) : after),
+    logHistory: logged ? after.logHistory : [...after.logHistory, text] };
+  return told ? next : addNotice(next, item.controller, key, text, mine ? { id: `${sourceOf(item).instanceId}|${card.ability.id}`, name: mine, text: effectText(item) } : null);
 };
+
+/**
+ * The player's own trigger that the engine cannot tell the moment of, done by
+ * hand when they say it happened: the by-hand panel opens for its text.
+ */
+export const triggerByHand = (state, card, ability) => (ability ? openTriggerByHand(state, { id: `${card.instanceId}|${ability.id}`, name: card.name, text: String(ability.raw || '') }) : state);
+/** The same from a notice, which keeps the text of a card that is gone. */
+export const openTriggerByHand = (state, task) => (state.byHand || state.engineFault || !task ? state
+  : { ...state, byHand: task, logHistory: [...state.logHistory, `[Manual] PLAYER says "${task.name}" triggers and does its effect by hand with the board controls.`] });
 
 /** Closes the by-hand panel. A new stack array wakes the loops that waited for it. */
 export const finishByHand = state => (state?.byHand ? { ...state, byHand: null, stack: [...(state.stack || [])] } : state);

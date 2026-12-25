@@ -20,6 +20,7 @@
 import { zoneKey, liveSeats, opponentsOf } from './seats';
 import { effectiveTypeLine } from './replacements';
 import { commanderIdentity } from './commandZone';
+import { rememberText } from './rememberedReads';
 
 const TYPES = ['W', 'U', 'B', 'R', 'G', 'C'];
 const LAND_WORDS = new Set(['land', 'plains', 'island', 'swamp', 'mountain', 'forest', 'cave', 'desert', 'gate', 'lair', 'locus', 'sphere', 'town']);
@@ -34,8 +35,9 @@ export const reflectedManaOf = (effect) => {
   return { colorsOnly: !/^type$/i.test(m[1]), words: [m[2], m[3]].filter(Boolean).map(w => w.toLowerCase()), opponents: /opponent/i.test(m[4]) };
 };
 
-const reflects = (card, record) => saysCouldProduce([card.rulesText, ...(record?.manaGrants || []),
-  ...[...(card.tempActivatedAbilities || []), ...(card.permanentActivatedAbilities || [])].map(grant => grant.ability?.raw)].join('\n'));
+const printsCouldProduce = rememberText(text => saysCouldProduce(text));
+const reflects = (card, record) => printsCouldProduce(card.rulesText || '') || !!record?.manaGrants?.some(saysCouldProduce) ||
+  [card.tempActivatedAbilities, card.permanentActivatedAbilities].some(list => list?.some(grant => saysCouldProduce(grant.ability?.raw)));
 
 /**
  * Every seat's lands, for the permanents that ask about them: the statics scan

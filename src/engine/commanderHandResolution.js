@@ -2,6 +2,7 @@ import {commanderHandCandidates} from './commanderHandShape';
 import {commanderEntry,updateCommander} from './commandZone';
 import {zoneKey,seatIsHuman,labelFor} from './seats';
 import {registerResumer} from './resumers';
+import {markCommanderHome} from './commanderHome';
 
 const finish=(state,itemId,cardId)=>{
  const item=state.stack.find(i=>i.instanceId===itemId);if(!item)return state;
@@ -10,7 +11,7 @@ const finish=(state,itemId,cardId)=>{
   `[Command zone] ${labelFor(item.controller)} puts "${card.name}" into their hand.`:
   `[Command zone] "${item.card.originalCard.name}": no commander is available to put into hand.`]};
  return card?{...next,[key]:updateCommander(state[key],card,{inZone:false}),
-  [zoneKey(item.controller,'Hand')]:[...(state[zoneKey(item.controller,'Hand')]||[]),{...card,owner:item.controller,isCommander:true}]}:next;
+  [zoneKey(item.controller,'Hand')]:[...(state[zoneKey(item.controller,'Hand')]||[]),markCommanderHome({...card,owner:item.controller,isCommander:true},'hand')]}:next;
 };
 registerResumer('commanderToHand',(req)=>({decide:()=>null,settle:(state,answers)=>finish(state,req.payload.itemId,answers.at(-1)?.answer?.[0])}));
 export const resolveCommanderToHand=(state,item)=>{

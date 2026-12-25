@@ -8,6 +8,14 @@ export const COLOR_LETTERS = { W: 'white', U: 'blue', B: 'black', R: 'red', G: '
 
 /** The set of colors a card is (lowercase words). */
 export const cardColors = (card, statics) => {
+  const colors = ownColors(card, statics);
+  // "… is a blue Wall in addition to its other colors and types" (Deep Freeze).
+  (typeof statics?.get === 'function' && statics.get(card?.instanceId)?.addedColors || []).forEach(word => colors.add(word));
+  // "… in addition to its other colors" (Rise from the Grave).
+  (card?.permanentAddedColors || []).forEach(l => { if (COLOR_LETTERS[l]) colors.add(COLOR_LETTERS[l]); });
+  return colors;
+};
+const ownColors = (card, statics) => {
   const colors = new Set();
   const override=typeof statics?.get==='function' ? statics.get(card?.instanceId)?.colorOverride : null;
   if(Array.isArray(override))return new Set(override);

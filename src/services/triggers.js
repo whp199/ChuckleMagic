@@ -12,75 +12,22 @@
 // caller without one gets the two-seat answer.
 //
 // Wave-3 3E (§9.3, §0.4 R13): "each opponent" (Zulaport Cutthroat) is EVERY
-// live opponent — one CHANGE_LIFE per opponent and exactly ONE gain; "target
-// player" (Blood Artist) is a registry effect that cannot ask, so it decides
-// by policy for every controller: the live opponent with the LOWEST life,
-// ties to the earlier seat in turn order after the controller — the `drain`
-// family's core, stated here rather than imported from engine/threat.js
-// because threat.js reads statics.js, which imports this module, and this
+// live opponent — one CHANGE_LIFE per opponent and exactly ONE gain. This
 // module stays a LEAF (seats.js imports nothing) for statics.js and the
-// compiler. The persona knobs do not reach a registry effect — a documented
-// limit (§14.2). The `(policy: lowest life)` suffix and the "each opponent"
-// wording appear only when more than one opponent is live; a two-seat table
-// reads today's lines byte for byte (§0.4 M14).
+// compiler. The "each opponent" wording appears only when more than one
+// opponent is live; a two-seat table reads today's lines byte for byte
+// (§0.4 M14). A registry effect cannot ask, so a trigger with a target or a
+// "you may" (Blood Artist, Aesi) has no entry here: CR 603.3d, 603.5.
 
-import { opponentsOf, labelFor, zoneKey } from '../engine/seats';
+import { opponentsOf, labelFor } from '../engine/seats';
 import { liveStationText } from '../engine/station';
 import { classGatedLines } from '../engine/classLevels';
 import { selfNamesOf } from '../engine/cardNames';
-
-/** The live opponent with the lowest life; ties to turn order after the controller. */
-const lowestLifeOpponent = (state, controller) => {
-  const opponents = opponentsOf(state, controller);
-  let best = null;
-  let bestLife = Infinity;
-  for (const seat of opponents) {
-    const life = Number.isFinite(state?.[zoneKey(seat, 'Life')]) ? state[zoneKey(seat, 'Life')] : 40;
-    if (life < bestLife) { best = seat; bestLife = life; }
-  }
-  return best;
-};
 
 const countLands = (battlefield) =>
   battlefield.filter(c => (c.typeLine || '').toLowerCase().includes('land')).length;
 
 export const TRIGGER_REGISTRY = [
-  {
-    name: 'Lathril, Blade of the Elves',
-    event: 'combatDamageToPlayer',
-    effect: ({ controller, damage, card }) => {
-      if (!damage || damage <= 0) return [];
-      return [
-        { type: 'LOG_MESSAGE', message: `[Trigger] ${card.name} dealt ${damage} combat damage: creating ${damage} 1/1 Elf Warrior token(s) for ${labelFor(controller)}.` },
-        { type: 'CREATE_TOKEN', controller, name: 'Elf Warrior', typeLine: 'Token Creature — Elf Warrior', power: 1, toughness: 1, amount: damage, rulesText: '1/1 green Elf Warrior creature token.' }
-      ];
-    }
-  },
-  {
-    name: 'Avenger of Zendikar',
-    event: 'etb',
-    effect: ({ battlefield, controller, card }) => {
-      const lands = countLands(battlefield);
-      if (lands === 0) return [];
-      return [
-        { type: 'LOG_MESSAGE', message: `[ETB] ${card.name}: creating ${lands} 0/1 Plant token(s) for ${labelFor(controller)}.` },
-        { type: 'CREATE_TOKEN', controller, name: 'Plant Token', typeLine: 'Token Creature — Plant', power: 0, toughness: 1, amount: lands, rulesText: '0/1 green Plant creature token.' }
-      ];
-    }
-  },
-  {
-    name: 'Avenger of Zendikar',
-    event: 'landfall',
-    effect: ({ battlefield, controller, copies }) => {
-      const plants = battlefield.filter(c =>
-        (c.name || '').toLowerCase().includes('plant') || (c.typeLine || '').toLowerCase().includes('plant'));
-      if (plants.length === 0) return [];
-      return [
-        { type: 'LOG_MESSAGE', message: `[Landfall] Avenger of Zendikar: +1/+1 counter${copies > 1 ? 's' : ''} on each of ${labelFor(controller)}'s ${plants.length} Plant(s).` },
-        ...plants.map(p => ({ type: 'ADD_COUNTER', cardId: p.instanceId, counterType: '+1/+1', amount: copies }))
-      ];
-    }
-  },
   {
     name: 'Scute Swarm',
     event: 'landfall',
@@ -104,15 +51,6 @@ export const TRIGGER_REGISTRY = [
       }
       return mutations;
     }
-  },
-  {
-    name: 'Aesi, Tyrant of Gyre Strait',
-    event: 'landfall',
-    effect: ({ controller, copies }) => [
-      { type: 'LOG_MESSAGE', message: `[Landfall] Aesi: ${labelFor(controller)} draws ${copies} card(s).` },
-      { type: 'DRAW_CARDS', controller, amount: copies }
-    ],
-    statics: { extraLands: 1 }
   },
   {
     name: 'Tatyova, Benthic Druid',
@@ -143,28 +81,6 @@ export const TRIGGER_REGISTRY = [
   // wrong twice over is worse than no override.
 
   // --- Death triggers (0.2.1 P2) ---
-  {
-    name: 'Blood Artist',
-    event: 'dies',
-    // 0.6.0 E11b review — "Whenever ~ or another CREATURE dies". The bus
-    // now reports every permanent's battlefield→graveyard move (it always
-    // did through DESTROY_ALL, which is how this fired off wiped
-    // artifacts), so the type gate has to be stated here.
-    when: ({ subject }) => (subject?.typeLine || '').toLowerCase().includes('creature'),
-    effect: ({ state, controller, subject }) => {
-      // "Target player" decided by policy (see the header): the lowest-life
-      // live opponent, named with the policy only when there was a choice.
-      const opponents = opponentsOf(state, controller);
-      const foe = lowestLifeOpponent(state, controller);
-      if (!foe) return [{ type: 'LOG_MESSAGE', message: `[Trigger] Blood Artist: "${subject?.name || 'a creature'}" died — no opponent to target.` }];
-      const who = opponents.length > 1 ? `${labelFor(foe)} loses 1 life (policy: lowest life)` : 'opponent loses 1 life';
-      return [
-        { type: 'LOG_MESSAGE', message: `[Trigger] Blood Artist: "${subject?.name || 'a creature'}" died — ${who}, ${labelFor(controller)} gains 1.` },
-        { type: 'CHANGE_LIFE', target: foe, amount: -1 },
-        { type: 'CHANGE_LIFE', target: controller, amount: 1 }
-      ];
-    }
-  },
   {
     name: 'Zulaport Cutthroat',
     event: 'dies',
@@ -228,24 +144,6 @@ export const TRIGGER_REGISTRY = [
       ]
     },
     effect: () => []
-  },
-  {
-    name: 'Smothering Tithe',
-    event: 'cast',
-    when: ({ controller, subjectController }) => subjectController !== controller,
-    intervention: {
-      cost: { generic: 2 },
-      prompt: ({ controller }) =>
-        `Smothering Tithe: pay {2}, or ${labelFor(controller)} creates a Treasure token.`,
-      onPay: () => [
-        { type: 'LOG_MESSAGE', message: '[Smothering Tithe] The tax is paid — no Treasure created.' }
-      ],
-      onDecline: ({ controller }) => [
-        { type: 'LOG_MESSAGE', message: `[Smothering Tithe] Tax declined — ${labelFor(controller)} creates a Treasure token.` },
-        { type: 'CREATE_TOKEN', controller, name: 'Treasure', typeLine: 'Token Artifact — Treasure', power: null, toughness: null, amount: 1, rulesText: '{T}, Sacrifice this artifact: Add one mana of any color.', custom: true }
-      ]
-    },
-    effect: () => []
   }
 ];
 
@@ -306,12 +204,7 @@ const EACH_PLAYER_EXTRA_LAND_RE = /\beach player may play an additional land on 
 export const eachPlayerExtraLandServed = (sentence) => EACH_PLAYER_EXTRA_LAND_RE.test(String(sentence || ''));
 const everyBattlefield = state => Object.keys(state || {}).filter(k => /^(?:player|ai\d*)Battlefield$/.test(k)).flatMap(k => state[k] || []);
 export const getExtraLandAllowance = (battlefield, state = null) =>
-  (battlefield || []).reduce((extra, card) => {
-    const entry = TRIGGER_REGISTRY.find(t => t.statics?.extraLands && matchesCard(t, card));
-    // A registry entry is an exact override; the printed sentence is read only
-    // where there is none, so Aesi is never counted twice.
-    return extra + (entry ? entry.statics.extraLands : extraLandsPerTurnOf(card));
-  }, 0) + (state ? everyBattlefield(state).filter(c => !c?.phasedOut && EACH_PLAYER_EXTRA_LAND_RE.test(String(c?.rulesText || ''))).length : 0);
+  (battlefield || []).reduce((extra, card) => extra + extraLandsPerTurnOf(card), 0) + (state ? everyBattlefield(state).filter(c => !c?.phasedOut && EACH_PLAYER_EXTRA_LAND_RE.test(String(c?.rulesText || ''))).length : 0);
 
 /**
  * 0.7.20 ZD — "You may play an additional land on each of your turns."
@@ -384,7 +277,22 @@ export const topCardRevealed = (battlefield) =>
  * A permanent that has lost its abilities untaps normally; the untap step
  * asks `hasLostAllAbilities` itself before asking these.
  */
-const STAYS_TAPPED_RE = /\bthis (?:artifact|creature|permanent|land|enchantment) doesn't untap during your untap step\b/i;
+const STAYS_TAPPED_RE = /\bthis (?:artifact|creature|permanent|land|enchantment) doesn't untap during your untap step\b(?! (?:if|unless|as long as)\b)/i;
+// "… if it has a depletion counter on it" (Land Cap), "… if it attacked during your last turn" (Goblin Rock Sled),
+// "… if an opponent controls two or more creatures" (Walking Dream): asked in that untap step, and it untaps otherwise.
+const STAYS_TAPPED_IF_RE = /^this (?:artifact|creature|permanent|land|enchantment) doesn't untap during your untap step if ([^."]+)\.?$/i;
+const tappedIfs = new Map();
+const staysTappedIf = line => {
+  if (!tappedIfs.has(line)) {
+    const words = line.trim().match(STAYS_TAPPED_IF_RE)?.[1] || '', counter = words.match(/^it has an? ([\w+/-]+) counter on it$/i);
+    tappedIfs.set(line, counter ? { kind: 'selfCounters', counterType: counter[1].toLowerCase(), min: 1 }
+      : /^it attacked during your last turn$/i.test(words) ? { kind: 'selfAttackedLastTurn' }
+        : /^an opponent controls two or more creatures$/i.test(words) ? { kind: 'opponentCreatures', min: 2 } : null);
+  }
+  return tappedIfs.get(line);
+};
+/** The conditions under which a permanent stays tapped in its controller's untap step. */
+export const staysTappedIfs = (card) => (/ untap step if /i.test(card?.rulesText || '') ? String(card.rulesText).split('\n').map(staysTappedIf).filter(Boolean) : []);
 const UNTAPS_ON_OTHERS_RE = /\buntap this (?:artifact|creature|permanent|land) during each other player's untap step\b/i;
 // EDHREC — Seedborn Muse / Murkfiend Liege's whole-board form: "Untap all
 // permanents you control during each other player's untap step." — and the
@@ -426,7 +334,7 @@ export const untapsAllColorsOf = (card) => {
   }
   return [];
 };
-export const staysTappedServed = (sentence) => STAYS_TAPPED_RE.test(String(sentence || ''));
+export const staysTappedServed = (sentence) => STAYS_TAPPED_RE.test(String(sentence || '')) || !!staysTappedIf(String(sentence || ''));
 // EDHREC cluster 553 — Bombur, Gentle Dreamer: "Bombur doesn't untap during
 // your untap step unless you have an enduring story." — the untap step asks
 // its controller's enduring story (engine/storied.js).
@@ -460,7 +368,9 @@ export const untapsDuringOthersUntap = (card) => UNTAPS_ON_OTHERS_RE.test(String
  */
 // EDHREC cluster 333 — and "attacks or blocks each combat if able" (Khârn the
 // Betrayer), whose block half engine/blockRequirements.js reads.
-const MUST_ATTACK_RE = /\b(?:this creature|[A-Z][\w' ,-]*?) attacks (?:or blocks )?each combat if able\b/;
+// "Enchanted creature gets +2/+2 and attacks each combat if able" asks it of
+// the creature the card is attached to (statics.js), not of the card.
+const MUST_ATTACK_RE = /\b(?:this creature|(?!(?:Enchanted|Equipped) creature\b)[A-Z][\w' ,-]*?) attacks (?:or blocks )?each combat if able\b/;
 const MUST_BLOCK_RE = /\b(?:this creature|[A-Z][\w' ,-]*?) (?:attacks or )?blocks each combat if able\b/;
 // EDHREC cluster 63 — "Other Goblin creatures you control attack each combat
 // if able" (Goblin Rabblemaster): a static about the OTHER creatures of a
@@ -471,10 +381,13 @@ const OTHERS_MUST_ATTACK_RE = /\bother ([A-Z][\w-]*) creatures you control attac
 // "can't be sacrificed, and can't attack its owner"); an unread sibling
 // leaves the sentence unclaimed rather than silently dropped.
 const MUST_ATTACK_SIBLINGS_RE = /^(?:,? (?:and )?can['’]t (?:be sacrificed|attack its owner))*\.?$/i;
+/** … and of the creature an Aura or Equipment is attached to (CR 508.1d). */
+export const HOST_MUST_ATTACK_RE = /^(?:enchanted|equipped) creature (?:[^."]*? and )?attacks each combat if able\.?$/i;
 export const mustAttackServed = (sentence) => {
   const text = String(sentence || '').trim();
   const m = MUST_ATTACK_RE.exec(text);
   if (m) return MUST_ATTACK_SIBLINGS_RE.test(text.slice(m.index + m[0].length));
+  if (/^\w+ creature attacks/i.test(text) && HOST_MUST_ATTACK_RE.test(text)) return true;
   return OTHERS_MUST_ATTACK_RE.test(text);
 };
 export const othersMustAttackTypeOf = (card) => { const m = String(card?.rulesText || '').replace(/\([^()]*\)/g, '').match(OTHERS_MUST_ATTACK_RE); return m ? m[1] : null; };
@@ -485,6 +398,8 @@ export const mustBlockEachCombat = (card) => MUST_BLOCK_RE.test(String(card?.rul
 /** Whether a card has a registry-known trigger for the given event. */
 export const hasRegisteredTrigger = (event, card) =>
   TRIGGER_REGISTRY.some(entry => entry.event === event && matchesCard(entry, card));
+/** The events the registry has an entry of this card for. */
+export const registeredEvents = (card) => TRIGGER_REGISTRY.filter(entry => matchesCard(entry, card)).map(entry => entry.event);
 
 /**
  * 0.7.6 V5 — may this entry fire because SOMETHING ELSE did the thing?
@@ -494,7 +409,7 @@ export const hasRegisteredTrigger = (event, card) =>
  * watching what just happened to somebody else" (the observer half). Only the
  * second is an OBSERVER, and the discriminator is already in the data: every
  * observer entry in this file declares a `when` filter that reasons about the
- * subject (Blood Artist, Zulaport, the four cast taxes), while every
+ * subject (Blood Artist, Zulaport, the cast taxes), while every
  * self-trigger entry has none (Avenger's etb, Lathril's combat damage).
  *
  * Without this split the observer loop fired a listener's OWN enters-trigger
@@ -524,7 +439,7 @@ export const getInterventionByName = (name) =>
 // 0.4.2 Y5 — compiling an intervention from oracle text
 // ---------------------------------------------------------------------------
 //
-// The three entries above are hand-written cards, which is what 0.3.0 set out
+// The entries above are hand-written cards, which is what 0.3.0 set out
 // to stop doing. The MACHINERY is already generic — `events.js` only wants
 // `{ cost, prompt, onPay, onDecline }` — so what was missing is a reader.
 //
@@ -631,13 +546,40 @@ const compileCopyIntervention = (card, text) => {
   };
 };
 
+// Smothering Tithe: "Whenever an opponent draws a card, that player may pay
+// {2}. If the player doesn't, you create a Treasure token." The same actor's
+// choice as a cast tax, on each card drawn (CR 121.2). The card itself is
+// nobody else's to know, so the request does not name it (`hidden`).
+const DRAW_TAX_RE =
+  /whenever an opponent draws a card, (?:that player|they) may pay \{(\d+)\}\. if (?:the player|that player|they) (?:doesn|don)['’]t, you ([^.\n]+)\./i;
+const compileDrawTax = (card, text) => {
+  const m = text.match(DRAW_TAX_RE);
+  if (!m) return null;
+  const cost = parseInt(m[1], 10), name = card?.name || 'This permanent', effect = parseInterventionEffect(m[2]);
+  if (!(cost > 0) || !effect) return null;
+  return {
+    event: 'draw',
+    when: ({ controller, subjectController }) => subjectController !== controller,
+    intervention: {
+      cost: { generic: cost },
+      hidden: true,
+      prompt: ({ controller }) => `${name}: pay {${cost}} for the card you drew, or ${labelFor(controller)} will ${effect.describe}.`,
+      onPay: () => [{ type: 'LOG_MESSAGE', message: `[${name}] The tax is paid.` }],
+      onDecline: ({ controller }) => [
+        { type: 'LOG_MESSAGE', message: `[${name}] Tax declined — ${labelFor(controller)} will ${effect.describe}.` },
+        ...effect.mutate(controller)
+      ]
+    }
+  };
+};
+
 // EDHREC cluster 412 — Kazuul, Tyrant of the Cliffs: "Whenever a creature an
 // opponent controls attacks, if you're the defending player, create a 3/3 red
 // Ogre creature token unless that creature's controller pays {3}." The same
 // actor's choice as a cast tax, on the attack event: the attacking creature's
 // controller pays, or the defending player gets the token.
 const ATTACK_TAX_RE =
-  /whenever a creature an opponent controls attacks, if you['’]re the defending player, create an? (\d+)\/(\d+) (white|blue|black|red|green) ([A-Z][a-z]+) creature token unless that creature['’]s controller pays \{(\d+)\}\.?/i;
+  /whenever a creature an opponent controls attacks, if you['’]re the defending player, create an? (\d+)\/(\d+) (white|blue|black|red|green) ([A-Z][a-z]+) creature token unless that creature['’]s controller pays \{(\d+)\}\.?\s*(?:\n|$)/i;
 const compileAttackTax = (card, text) => {
   const m = text.match(ATTACK_TAX_RE);
   if (!m) return null;
@@ -661,7 +603,7 @@ const compileAttackTax = (card, text) => {
 export const compileIntervention = (card) => {
   const text = String(card?.rulesText || '').replace(/\([^)]*\)/g, ' ');
   const m = text.match(INTERVENTION_RE);
-  if (!m) return compileCopyIntervention(card, text) || compileAttackTax(card, text);
+  if (!m) return compileCopyIntervention(card, text) || compileAttackTax(card, text) || compileDrawTax(card, text);
   const [, firstOnly, filterWord, effectRaw, costRaw] = m;
 
   const cost = parseInterventionCost(costRaw, card);

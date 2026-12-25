@@ -221,20 +221,14 @@ for(const seatIds of [['player','ai'],['player','ai','ai2','ai3']])test(`real ${
 
 const removalCard=()=>({...corpus.cards.find(c=>c.name==='Terminate'),instanceId:'cast-terminate',owner:'player'});
 
-test('a human-targeted removal card in the graveyard retains its JSON data without its cached predicate',async()=>{
- const state=base(),card=removalCard();
- // This is the real writer used when the human cast flow asks for a target.
+test('asking what a removal card may target leaves no mark on the card',async()=>{
+ const state=base(),card=removalCard(),printed=JSON.stringify(card);
+ // This is the real reader used when the human cast flow asks for a target.
  expect(getEffectTargetSpec(card).legal(body('host'))).toBe(true);
- expect(typeof card.__removalSpec.legal).toBe('function');
- const callback=vi.fn(()=>{throw new Error('Capture must not invoke a cached predicate.');});
- card.__removalSpec.legal=callback;
+ expect(Object.keys(card)).toEqual(Object.keys(removalCard()));
  state.playerGraveyard=[card];
- const expected=JSON.parse(JSON.stringify(state));
  const {state:restored}=await loadScenario(toScenario(state,{mode:'capture'}));
- expect(restored).toEqual(expected);
- expect(restored.playerGraveyard[0].__removalSpec).toEqual({verb:'destroy',hint:'destroy target creature'});
- expect(callback).not.toHaveBeenCalled();
- expect(card.__removalSpec.legal).toBe(callback);
+ expect(JSON.stringify(restored.playerGraveyard[0])).toBe(printed);
  expect(fetchCardDetails).not.toHaveBeenCalled();
 });
 
@@ -249,7 +243,6 @@ test('restored pending removal regenerates its target predicate before targeting
  expect(targetSpec.legal(host)).toBe(true);
  expect(targetSpec.legal({...host,typeLine:'Land'})).toBe(false);
  const {state:forResolution}=await loadScenario(document);
- expect(forResolution.stack[0].card.__removalSpec.legal).toBeUndefined();
  const result=resolveScriptedItem(forResolution,forResolution.stack[0]);
  expect(result.handled).toBe(true);
  expect(result.state.stack).toHaveLength(0);
@@ -259,30 +252,13 @@ test('restored pending removal regenerates its target predicate before targeting
  expect(fetchCardDetails).not.toHaveBeenCalled();
 });
 
-test('the callback exception applies to card snapshots as well as occupied cards',()=>{
- const state=base(),card=removalCard();getEffectTargetSpec(card);
- state.playerGraveyard=[card];
- state.futureSnapshot={originalCard:card};
- expect(loadStateCapture(captureState(state)).state).toEqual(JSON.parse(JSON.stringify(state)));
-});
-
-test('unknown functions remain errors even inside card caches or beside the recognized cache',()=>{
+test('a function on a card is an error, whatever it is called',()=>{
  for(const mutate of [
   card=>{card.__otherCache={legal:()=>true};},
-  card=>{card.__removalSpec.extraCallback=()=>true;},
-  card=>{card.__removalSpec={verb:'unknown',hint:'unknown target creature',legal:()=>true};},
+  card=>{card.__removalSpec={verb:'destroy',hint:'destroy target creature',legal:()=>true};},
   card=>{card.legal=()=>true;}
  ]){
   const state=base(),card=removalCard();getEffectTargetSpec(card);mutate(card);state.playerHand=[card];
   assertCode(()=>captureState(state),'NON_JSON_VALUE');
  }
- const state=base();state.__removalSpec={verb:'destroy',hint:'destroy target creature',legal:()=>true};
- assertCode(()=>captureState(state),'NON_JSON_VALUE');
-});
-
-test('a known cache key does not permit getters or execute accessor metadata',()=>{
- const state=base(),card=removalCard();getEffectTargetSpec(card);state.playerHand=[card];
- const getter=vi.fn(()=>()=>true);
- Object.defineProperty(card.__removalSpec,'legal',{enumerable:true,get:getter});
- assertCode(()=>captureState(state),'ACCESSOR');expect(getter).not.toHaveBeenCalled();
 });

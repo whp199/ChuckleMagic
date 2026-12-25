@@ -46,6 +46,8 @@ describe('E12a — the compiled shape', () => {
   });
 });
 
+// CR 608.2g — "you may cast any number of spells … from among them" without a
+// duration: while the spell or ability resolves, and not later.
 describe('E12a — resolution stamps the permission', () => {
   const aiLib = () => [
     card('Sol Ring', 'Artifact', { owner: 'ai', instanceId: 'e12_sr', cmc: 1 }),
@@ -67,7 +69,8 @@ describe('E12a — resolution stamps the permission', () => {
     // Sol Ring (1) and Grizzly Bears (2) qualify; the Swamp is a LAND (a
     // land is played, never cast) and the Archon is over the X cap.
     expect(marked.map(c => c.name).sort()).toEqual(['Grizzly Bears', 'Sol Ring']);
-    expect(marked[0].castPermission).toMatchObject({ by: 'player', free: true, maxMv: 4, sourceName: 'Villainous Wealth' });
+    expect(marked[0].castPermission).toMatchObject({ by: 'player', free: true, resolutionOnly: 'e12_s1', sourceName: 'Villainous Wealth' });
+    expect(res.state.pendingResolutionCast).toMatchObject({ controller: 'player', multiple: true, cardIds: marked.map(c => c.instanceId), maxManaValueExclusive: 5 });
   });
 
   it('X = 0 exiles nothing, and says so', () => {
@@ -87,7 +90,7 @@ describe('E12a — resolution stamps the permission', () => {
     expect(res.state.logHistory.join('\n')).toMatch(/exiles nothing/);
   });
 
-  it("the AI's Villainous Wealth marks the PLAYER's cards — through the REAL AI path", () => {
+  it("the AI's Villainous Wealth casts the PLAYER's cards as it resolves — through the REAL AI path", () => {
     // E12a review — this used to hand-construct xValue, which masked the
     // fact that nothing on the AI path could ever set it: the spell always
     // resolved with X=0. Drive validator → executor → resolution instead.
@@ -112,8 +115,8 @@ describe('E12a — resolution stamps the permission', () => {
     const item = cast.state.stack[cast.state.stack.length - 1];
     expect(item.card.xValue).toBe(3);
     const res = resolveScriptedItem(cast.state, item, {});
-    expect(res.state.playerExile).toHaveLength(3);
-    expect(res.state.playerExile.filter(c => c.castPermission?.by === 'ai')).toHaveLength(3);
+    expect(res.state.playerExile).toEqual([]);
+    expect(res.state.stack.map(i => [i.controller, i.card.name]).sort()).toEqual([['ai', 'Grizzly Bears'], ['ai', 'Llanowar Elves'], ['ai', 'Sol Ring']]);
   });
 });
 
@@ -186,7 +189,7 @@ describe('E12b — Kotis, the Fangkeeper (COMMANDER #3)', () => {
     // Mana value 3 or less, and the caster is Kotis' controller.
     const marked = res.state.aiExile.filter(c => c.castPermission?.by === 'player');
     expect(marked.map(c => c.name).sort()).toEqual(['Grizzly Bears', 'Sol Ring']);
-    expect(marked[0].castPermission.maxMv).toBe(3);
+    expect(res.state.pendingResolutionCast.maxManaValueExclusive).toBe(4);
   });
 
   it('a missing or zero payload exiles nothing and says so, never silence', () => {
@@ -240,8 +243,8 @@ describe('E12b — Kotis, the Fangkeeper (COMMANDER #3)', () => {
       ],
       stack: [item]
     }), item, {});
-    expect(res.state.playerExile).toHaveLength(2);
-    expect(res.state.playerExile.every(c => c.castPermission?.by === 'ai')).toBe(true);
+    expect(res.state.playerLibrary).toEqual([]);
+    expect(res.state.stack.map(i => [i.controller, i.card.name]).sort()).toEqual([['ai', 'Grizzly Bears'], ['ai', 'Llanowar Elves']]);
   });
 });
 

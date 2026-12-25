@@ -90,10 +90,10 @@ describe('ritual mana', () => {
     expect(muts).toEqual([]);
   });
 
-  it('REFUSES a colour choice', () => {
+  it('leaves a colour choice to its controller', () => {
     const muts = compileAbilities(instant('Choice', 'Add {B} or {R}.'))
       .flatMap(a => toMutations(a, { controller: 'player' }));
-    expect(muts).toEqual([]);
+    expect(muts).toMatchObject([{ type: 'ADD_CHOSEN_MANA', controller: 'player', amount: 1, palette: ['B', 'R'] }]);
   });
 
   it('keeps Cabal Ritual’s threshold with the mana instruction it replaces', () => {

@@ -158,9 +158,8 @@ export const validDigSpec = spec => !!spec && typeof spec === 'object' &&
     (s.grant === undefined || (s.to === 'battlefield' && Array.isArray(s.grant) && s.grant.every(k => typeof k === 'string')))) &&
   // EDHREC cluster 543 — a rest left in exile (Tezzeret, Master of the Bridge),
   // and a Treasure for each card of the rest put into the graveyard (Dihada).
-  !!spec.rest && Object.keys(spec.rest).every(k => ['to', 'order', 'nonMatchingTo', 'perGraveyardToken'].includes(k)) &&
+  !!spec.rest && Object.keys(spec.rest).every(k => ['to', 'order', 'perGraveyardToken'].includes(k)) &&
   ['bottom', 'graveyard', 'top', 'hand', 'shuffle', 'exile'].includes(spec.rest.to) && ['random', 'chosen'].includes(spec.rest.order) &&
-  (spec.rest.nonMatchingTo === undefined || spec.rest.nonMatchingTo === 'hand') &&
   (spec.rest.perGraveyardToken === undefined || (spec.rest.perGraveyardToken === 'Treasure' && spec.rest.to === 'graveyard'));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 export const validLibraryDigRequest = (state, request, seatIsHuman) => {

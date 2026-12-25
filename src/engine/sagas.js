@@ -40,8 +40,9 @@ export const withNextLoreCounter = (card) => {
  * stack so the question cannot be asked without answering that half.
  */
 export const sagaIsFinished = (card, stack = []) => {
+  if (!isSaga(card) || card.phasedOut) return false;
   const final = finalChapter(card);
-  if (!isSaga(card) || card.phasedOut || final === 0) return false;
+  if (final === 0) return false;
   if (loreOf(card) < final) return false;
   const waiting = (stack || []).some(item => {
     const source=item?.card?.originalCard;
@@ -69,7 +70,7 @@ export const sweepFinishedSagas = (state,ctx={}) => {
   let changed = false;
   for (const side of seatsOf(state)) {
     const key = zoneKey(side, 'Battlefield');
-    const done = (updated[key] || []).filter(c => !hasLostAllAbilities(statics,c)&&sagaIsFinished(c, updated.stack));
+    const done = (updated[key] || []).filter(c => isSaga(c) && !hasLostAllAbilities(statics,c)&&sagaIsFinished(c, updated.stack));
     if (done.length === 0) continue;
     changed = true;
     const ids = new Set(done.map(c => c.instanceId));

@@ -47,7 +47,7 @@ export const consumeNextCast = (state, stackItem) => {
     }
     if (r.effect === 'entryCounter') {
       next = { ...next, stack: next.stack.map(i => i.instanceId === stackItem.instanceId
-        ? { ...i, card: { ...i.card, nextCastCounters: { '+1/+1': (Number(i.card.nextCastCounters?.['+1/+1']) || 0) + 1 } } } : i) };
+        ? { ...i, card: { ...i.card, nextCastCounters: { ...(i.card.nextCastCounters || {}), '+1/+1': (Number(i.card.nextCastCounters?.['+1/+1']) || 0) + 1 } } } : i) };
       logs.push(`"${r.sourceName}": "${stackItem.card.name}" will enter with an additional +1/+1 counter.`);
       continue;
     }

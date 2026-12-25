@@ -14,12 +14,14 @@ export default function ZoneBrowserModal({
   side = 'player',
   zoneName = 'graveyard',
   sandboxMode = false,
-  pickMode = null, // { sourceCardName, onPick } — click a card to choose it
+  pickMode = null, // { sourceCardName, onPick, required } — click a card to choose it; `required` leaves no way out without one
   // 0.6.0 E12a — { canCast(card), onCast(card) }: cards a permission lets
   // this player cast from where they sit (Villainous Wealth's impulse
   // exile). Separate from pickMode, which returns a card to a zone.
   castMode = null,
   activationMode = null, // Printed activated abilities functioning in this zone.
+  triggersOf = null, // (card) => the triggers of it the player has to call by hand
+  onTriggerByHand,
   // 5A (the four-seat series) — `{ options: [{ id, label, accent }], onPick }`:
   // the SEAT PICKER a pod's browser shows in its header, one button per seat
   // labelled by persona, so the same zone of every seat is one click away.
@@ -94,13 +96,13 @@ export default function ZoneBrowserModal({
             ))}
           </div>
         )}
-        <button
+        {!(pickMode?.required && cards.length > 0) && <button
           onClick={onClose}
           className="btn-secondary"
           style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 14px', fontSize: '0.72rem' }}
         >
           <X size={13} /> Close
-        </button>
+        </button>}
       </div>
 
       {/* Card grid */}
@@ -176,6 +178,13 @@ export default function ZoneBrowserModal({
                   Activate ability
                 </button>
               )}
+              {!pickMode && (triggersOf?.(card) || []).map(ability => (
+                <button key={ability.id} data-zone-trigger={card.name} title={ability.raw} onClick={() => onTriggerByHand?.(card, ability.id)}
+                  style={{ color: '#d8b4fe', background: 'rgba(192,132,252,0.12)', border: '1px solid #a78bfa',
+                    borderRadius: '6px', padding: '6px', cursor: 'pointer' }}>
+                  Do its trigger by hand
+                </button>
+              ))}
               {showActions && (
                 <div style={{ display: 'flex', gap: '4px' }}>
                   <button

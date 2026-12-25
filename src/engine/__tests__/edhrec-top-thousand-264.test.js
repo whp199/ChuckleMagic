@@ -30,7 +30,8 @@ describe('the top-1,000 holdouts (EDHREC cluster 264)', () => {
     expect(compileAbilities(card('Saw in Half', 'ai'))[0].effects).toMatchObject([{ kind: 'destroy' }, { kind: 'halfCopiesIfDied', amount: 2 }]);
     const hearth = compileAbilities(card('Sword of Hearth and Home', 'ai')).find(a => a.kind === 'triggered');
     expect(hearth.effects).toMatchObject([{ kind: 'blinkOwned', targetMin: 0 }, { kind: 'search', destination: 'battlefield', tapped: false }]);
-    expect(triggerTargetSpec(hearth)).toMatchObject({ min: 0, max: 1, ownSideOnly: true });
+    // "creature you own" (CR 108.3), whoever controls it.
+    expect(triggerTargetSpec(hearth)).toMatchObject({ min: 0, max: 1, hint: expect.stringMatching(/you own/) });
     const specimen = compileAbilities(card('Hydroelectric Specimen // Hydroelectric Laboratory', 'ai')).find(a => a.kind === 'triggered');
     expect(specimen.effects[0]).toMatchObject({ kind: 'changeTarget', toSelf: true, optional: true });
     expect(triggerTargetSpec(specimen)).toMatchObject({ zone: 'stack' });

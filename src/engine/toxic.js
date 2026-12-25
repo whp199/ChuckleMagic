@@ -11,8 +11,9 @@
 // residue (engine/temporary.js).
 
 const KEYWORD_LINE = /^toxic (\d+)$/i;
-// A token described in words ("… creature token with toxic 1").
-const TOKEN_WORDS = /\bcreature tokens? with ([^.]*)/i;
+// A token described in words ("1/1 colorless … creature token with toxic 1"). A
+// permanent that MAKES such tokens (Basilica Shepherd) has no toxic itself.
+const TOKEN_WORDS = /^(?:an? )?[\dX]+\/[\dX]+ .*\bcreature tokens? with ([^.]*)/i;
 
 // EDHREC cluster 349 — a typal lord's grant: "Other Rats you control have
 // toxic 1" (Karumonix, the Rat King), recorded by statics as `grantedToxic`.

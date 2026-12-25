@@ -65,8 +65,8 @@ describe('P2(a) — a permanent is not claimed by the scripted rung at cast', ()
   it('an instant or sorcery IS its effect and still matches at card level', () => {
     expect(matchEffect(card('Regrowth', 'Sorcery',
       'Return target card from your graveyard to your hand.'))?.id).toBe('recursion-to-hand');
-    expect(matchEffect(card('Exhume', 'Sorcery',
-      'Each player puts a creature card from their graveyard onto the battlefield.'))?.id).toBe('reanimate');
+    expect(matchEffect(card('Zombify', 'Sorcery',
+      'Return target creature card from your graveyard to the battlefield.'))?.id).toBe('reanimate');
   });
 });
 

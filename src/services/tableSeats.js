@@ -63,7 +63,31 @@ export const hasPendingSlot = (state) => PENDING_REQUEST_SLOTS.some(slot =>
  * so a new slot is covered by the one list.
  */
 export const isMidDecisionSnapshot = (state) =>
-  !!state && (hasPendingSlot(state) || !!state.isSearchingLibrary || !!state.isBrainstorming);
+  !!state && (hasPendingSlot(state) || !!state.isSearchingLibrary || !!state.isBrainstorming || midDecision.has(state));
+
+/**
+ * Some questions of a resolution live in the table's component alone ("you
+ * may", "you may pay", which card of the graveyard), while their item has
+ * already left the stack: Aesi's "you may draw a card" was answered, undone,
+ * and neither the trigger nor the question was there. Nothing in the state
+ * tells such a snapshot, so the table notes it when it takes one.
+ */
+const midDecision = new WeakSet();
+export const noteMidDecision = (snapshot) => { midDecision.add(snapshot); };
+
+/** So long after an Undo the next press still belongs to it (Tabletop, `undoRunStands`). */
+export const UNDO_RUN_MS = 15000;
+
+/**
+ * The history without the steps at its end that only play again what the last
+ * Undo took back. When there is nothing below them the oldest stays, the board
+ * that Undo landed on: a press always lands somewhere.
+ */
+export const withoutReplays = (history, replays) => {
+  let end = history.length;
+  while (end > 1 && replays.has(history[end - 1])) end -= 1;
+  return history.slice(0, end);
+};
 
 /**
  * Where an Undo (or a Judge rewind of `steps`) lands: `steps` back, then on

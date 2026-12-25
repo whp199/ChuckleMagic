@@ -24,12 +24,14 @@ export const collectUntapTriggers = (before,after,isLiveSource) => {
     .filter(c=>c.tapped&&!c.phasedOut).map(c=>findPermanent(after,c.instanceId))
     .filter(found=>found&&!found.card.tapped&&!found.card.phasedOut&&!isEliminated(after,found.seat)));
   if (!changed.length) return [];
-  const eventState={activePlayer:after.activePlayer,seats:after.seats,turnOrder:after.turnOrder,
+  // Who sits where is read from the table itself later: a map keyed by seat in
+  // here would keep its names when a computer seat's view is exchanged (mirror.js).
+  const eventState={activePlayer:after.activePlayer,turnOrder:after.turnOrder,
     ...Object.fromEntries(seatsOf(after).map(side=>[zoneKey(side,'Battlefield'),after[zoneKey(side,'Battlefield')]]))};
   // An observer can sit on any battlefield (Mesmeric Orb). Keep the whole
   // event-time board so its abilities still trigger if it leaves before upkeep.
   const listeners=seatsOf(after).flatMap(side=>isEliminated(after,side)?[]:(after[zoneKey(side,'Battlefield')]||[]))
-    .filter(card=>!card.phasedOut && /\bbecomes untapped\b/i.test(card.rulesText||'') && isLiveSource(card));
+    .filter(card=>!card.phasedOut && /\bbecomes? untapped\b/i.test(card.rulesText||'') && isLiveSource(card));
   if (!listeners.length) return [];
   return changed.map(({card,seat})=>({controller:seat,subject:{...card},eventState}));
 };

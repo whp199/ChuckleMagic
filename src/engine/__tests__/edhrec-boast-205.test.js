@@ -15,7 +15,7 @@ const resolve=s=>resolveScriptedItem(s,s.stack.at(-1)).state;
 describe('boast limits and Birgi',()=>{
  it.each(SEATS)('%s can boast only after attacking and only once without Birgi',who=>{
   let s=setup(who);delete s[who+'Battlefield'][0].attacksThisTurn;expect(act(s,who).stack).toHaveLength(0);
-  s[who+'Battlefield'][0].attacksThisTurn=1;s=act(s,who);expect(s.stack).toHaveLength(1);s=resolve(s);
+  s[who+'Battlefield']=[{...s[who+'Battlefield'][0],attacksThisTurn:1}];s=act(s,who);expect(s.stack).toHaveLength(1);s=resolve(s);
   expect(s[who+'Battlefield'].filter(c=>c.isToken)).toHaveLength(1);expect(act(s,who).stack).toHaveLength(0);
  });
  it('Birgi raises the limit to two only during the controller’s turn, and multiple copies do not add uses',()=>{

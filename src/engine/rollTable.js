@@ -243,6 +243,7 @@ const askPut = (state, item, run, found) => ({ ...state, pendingResolutionChoice
   labels: [`Put "${found.name}" onto the battlefield`, `Put "${found.name}" into your hand`],
   choiceNote: `"${found.name}" is ${/^[aeiou]/.test(run.search.atom.mayPut.type) ? 'an' : 'a'} ${run.search.atom.mayPut.type} card.` }, 'put', run) });
 
+const MOST_ROLLS = 50;
 // Roll, read the row, and either ask what it leaves open or roll on.
 const rollOn = (state, item, table, run, ctx) => {
   const controller = item.controller, label = sourceOf(item).name;
@@ -276,6 +277,8 @@ const rollOn = (state, item, table, run, ctx) => {
       tally = { ...tally, raise: { atom: raise, chosenId: best?.instanceId || null } };
     }
     if (!(row?.effects || []).some(e => e.kind === 'rollAgain')) return settle(next, item, table, tally, ctx);
+    // "You may": an engine seat has had enough at some point, whatever the dice say.
+    if (tally.rolls >= MOST_ROLLS && !seatIsHuman(next, controller)) return settle(next, item, table, tally, ctx);
     if (seatIsHuman(next, controller)) return { ...next, pendingResolutionChoice: ask(item, { kind: 'options', choiceLabel: 'option',
       labels: ['Roll again', 'Stop rolling'], choiceNote: `You rolled ${result}. ${tally.tokens} token${tally.tokens === 1 ? '' : 's'} so far.` }, `again${tally.rolls}`, tally) };
     next = { ...next, logHistory: [...next.logHistory, `[Dice] "${label}": ${labelFor(controller)} rolls again.`] };

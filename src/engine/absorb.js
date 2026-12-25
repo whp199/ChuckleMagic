@@ -6,13 +6,14 @@
 // be prevented" (`cannotPrevent`) and stacking separately per instance
 // (CR 702.64b), including Sliver grants (Lymph Sliver).
 
+import { rememberRules } from './rememberedReads';
 import { effectiveTypeLine } from './replacements';
 
 const withoutReminder = text => String(text || '').replace(/\([^)]*\)/g, '').trim();
 
-export const printedAbsorbValues = (card) => {
+export const printedAbsorbValues = rememberRules((text) => {
   const out = [];
-  for (const raw of String(card?.rulesText || '').split('\n')) {
+  for (const raw of text.split('\n')) {
     const line = withoutReminder(raw);
     for (const part of line.split(/[,;]\s*/)) {
       const m = part.trim().match(/^absorb (\d+)\.?$/i);
@@ -20,11 +21,12 @@ export const printedAbsorbValues = (card) => {
     }
   }
   return out;
-};
+});
 
 export const absorbReplacementsFor = (card, side, statics = null) => {
   if (!card || card.phasedOut) return [];
   const rec = statics?.get?.(card.instanceId);
+  if (!rec?.absorbValues?.length && !card.tempKeywordGrants?.length && !card.nextTurnGrants?.length && !printedAbsorbValues(card).length) return [];
   if (!/\bcreature\b/i.test(effectiveTypeLine(card, statics))) return [];
   const printed = !rec?.losesAbilities ? printedAbsorbValues(card) : [];
   const granted = rec?.absorbValues || [];

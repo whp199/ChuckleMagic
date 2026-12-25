@@ -6,7 +6,7 @@ import { endStepKeyOf, turnOrdinal } from './phases';
 export const departureTriggersFor = (state, event, makeId) => {
   if (event.type !== 'endStep' || !state.delayedDepartures?.length) return { state, items: [] };
   const live = state.delayedDepartures.filter(r => seatsOf(state).includes(r.controller) && !isEliminated(state, r.controller));
-  const due = live.filter(r => r.at !== 'cleanup' && r.at !== 'upkeep' && r.at !== 'endCombat' && (!r.ownEnd || r.controller === event.controller) && (!r.after || r.after !== endStepKeyOf(state, r.controller)));
+  const due = live.filter(r => r.at !== 'cleanup' && r.at !== 'upkeep' && r.at !== 'endCombat' && (!r.ownEnd || r.controller === event.controller) && (!r.endOf || r.endOf === event.controller) && (!r.after || r.after !== endStepKeyOf(state, r.controller)));
   if (!due.length && live.length === state.delayedDepartures.length) return { state, items: [] };
   // EDHREC cluster 532 — Mnemonic Betrayal's "if any of those cards remain
   // exiled" (CR 603.4): with none left the ability does not trigger, and its

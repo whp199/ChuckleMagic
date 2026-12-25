@@ -6,7 +6,7 @@
 // abilities do not exist, and with both locked it has no abilities at all.
 // As a sorcery, its controller may pay a locked door's mana cost to unlock
 // it (a special action); "When you unlock this door" triggers then, for that
-// door only — a door that unlocks as the Room enters does not trigger it.
+// door only, and for the door it was cast by as the Room enters (CR 709.5h).
 //
 // The permanent keeps the whole card underneath (`splitPhysical`, as a cast
 // half does) and `roomUnlocked`, the unlocked door indices; leaving the
@@ -49,6 +49,13 @@ export const roomWithDoors = (card, doors) => {
 
 /** "Unlock costs you pay cost {N} less." (Inquisitive Glimmer; roomAction.js unlockCost). */
 export const UNLOCK_DISCOUNT_LINE = /^unlock costs you pay cost \{(\d+)\} less\.?$/i;
+
+/** "Return an enchantment card from your graveyard to your hand or unlock a locked door of a Room you control" (Ghostly Dancers; cardOrDoor.js). */
+export const cardOrDoorAtom = text => {
+  const m = /^return an? (artifact|creature|enchantment|land) card from your graveyard to your hand or unlock a locked door of a Room you control\.?$/i.exec(String(text || '').trim());
+  return m && { kind: 'cardOrDoor', cardType: m[1].toLowerCase(), raw: text };
+};
+export const soleCardOrDoor = ability => ability?.kind === 'triggered' && ability.effects?.length === 1 && ability.effects[0].kind === 'cardOrDoor' ? ability.effects[0] : null;
 
 /** A Room as it enters: the cast door unlocked, or both locked when it was not cast. */
 export const roomOnEntry = card => {

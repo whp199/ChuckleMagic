@@ -9,8 +9,13 @@
 //
 // IndexedDB, not localStorage: a pod's state is one to three megabytes, and
 // localStorage's five are shared with the autosave and the card cache. It
-// takes the state as an object, so writing a point costs no JSON text. Where
-// there is no IndexedDB, or it refuses, every call quietly does nothing.
+// takes the state as an object, so writing a point costs no JSON text, but it
+// refuses one that holds a function. Where there is no IndexedDB every call
+// quietly does nothing; a point it refuses is told to the console and answered
+// with false, so that nobody counts on it.
+
+import { matchReadAgain, notedStamps } from '../engine/savedAbilities';
+import { canRestorePendingRequests } from './captureEligibility';
 
 const DB_NAME = 'chucklemagic_recovery';
 const STORE = 'points';
@@ -35,6 +40,7 @@ const finished = (transaction) => new Promise((resolve, reject) => {
 export const createCheckpointStore = (factory = () => globalThis.indexedDB) => {
   let db = null;
   let queue = Promise.resolve();
+  let refused = false; // the last point was, and that has been told
 
   const open = async () => {
     if (db) return db;
@@ -60,18 +66,28 @@ export const createCheckpointStore = (factory = () => globalThis.indexedDB) => {
     /** Every point on disk, newest first. */
     load: () => inTurn(async database => {
       const points = await settled(database.transaction(STORE, 'readonly').objectStore(STORE).getAll());
-      return points.filter(point => point?.state).sort((a, b) => b.id - a.id);
+      // The version that wrote them may not be this one, as with the save.
+      return points.filter(point => point?.state).sort((a, b) => b.id - a.id)
+        .map(({ stamps, ...point }) => ({ ...point, state: matchReadAgain(point.state, { stamps, playable: canRestorePendingRequests }) }));
     }, []),
     /** Write one point and drop every point whose id is not in `keep`. */
     write: (point, keep = []) => inTurn(async database => {
-      const transaction = database.transaction(STORE, 'readwrite');
-      const store = transaction.objectStore(STORE);
-      const kept = new Set([...keep, point.id]);
-      store.put(point);
-      const listed = store.getAllKeys();
-      listed.onsuccess = () => listed.result.forEach(id => { if (!kept.has(id)) store.delete(id); });
-      await finished(transaction);
-      return true;
+      try {
+        const transaction = database.transaction(STORE, 'readwrite');
+        const store = transaction.objectStore(STORE);
+        const kept = new Set([...keep, point.id]);
+        const stamps = notedStamps(point.state);
+        store.put(stamps ? { ...point, stamps } : point);
+        const listed = store.getAllKeys();
+        listed.onsuccess = () => listed.result.forEach(id => { if (!kept.has(id)) store.delete(id); });
+        await finished(transaction);
+        refused = false;
+        return true;
+      } catch (error) {
+        if (!refused) console.error('An earlier point of the match could not be written to disk', error);
+        refused = true;
+        return false;
+      }
     }, false),
     clear: () => inTurn(async database => {
       const transaction = database.transaction(STORE, 'readwrite');

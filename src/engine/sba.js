@@ -44,21 +44,25 @@ import { umbraArmorFor, umbraSaved } from './umbraArmor';
 import { observeTargetEvents } from './targetEvents';
 import { IDENTITY_FIELDS } from './identity';
 import { getStats, normalizeCounters, hasKeywordWithStatics } from '../services/rules';
-import { computeStatics, staticsFor, legendRuleExemptionOf, hasLostAllAbilities } from './statics';
+import { computeStatics, staticsFor, legendRuleExemptionOf, hasLostAllAbilities, currentNames } from './statics';
 import { effectiveTypeLine } from './replacements';
-import { emitPermanentLeft, orderSimultaneousTriggers,stackPendingTappedTriggers, emitEvent, EVENT_CATALOG, NON_OWNER_CONTROL_SUFFIX, NO_COUNTERS_SUFFIX, noCountersTriggerType, CONTROL_NONE_SUFFIX, controlNoneOf, FLIP_STATE_SUFFIX, flipStateOf, COUNTER_THRESHOLD_SUFFIX, counterThresholdOf, TYPE_THRESHOLD_SUFFIX, typeThresholdOf, emitUnattached, emitDayNight } from './events';
+import { emitPermanentLeft, asOneDeparture, orderSimultaneousTriggers,stackPendingTappedTriggers, emitEvent, EVENT_CATALOG, NON_OWNER_CONTROL_SUFFIX, NO_COUNTERS_SUFFIX, noCountersTriggerType, CONTROL_NONE_SUFFIX, controlNoneOf, FLIP_STATE_SUFFIX, flipStateOf, COUNTER_THRESHOLD_SUFFIX, counterThresholdOf, TYPE_THRESHOLD_SUFFIX, typeThresholdOf, emitUnattached, emitDayNight, printsStateTrigger } from './events';
 import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
 import { sweepOrphanedAuras } from './auras';
 import { sweepOrphanedEquipment } from './equipment';
 import { sweepSoulbondPairs } from './soulbond';
 import { sweepRedundantRoles } from './roles';
 import { sweepSpeed } from './speed';
+import { tellUntoldTriggers } from './untoldTriggers';
 import { sweepDeadPlaneswalkers } from './planeswalkers';
 import { sweepBattles, isSiege, hasKnownDefense, defenseOf, siegeDefeatTrigger } from './battles';
 import { generateInstanceId } from '../services/gameEngine';
 import { sweepFinishedSagas } from './sagas';
 import { sweepCompletedDungeons } from './venture';
 import { ownerOf, revertControlWhere } from './ownership';
+import { untilLeavesDue } from './linkedExile';
+import { returnUntilLeaves } from './mutations';
+import { activeForPriority } from './priorityCore';
 // Four-seat series, step 1A — every battlefield at the table, through the
 // seat vocabulary: the toughness sweep walks `seatsOf`, the control-revert
 // predicate asks which SEAT holds a permanent, and "still in play" is a
@@ -72,6 +76,8 @@ import { registerResumer } from './resumers';
 // as soon as it loses, which is inside this loop: every loser of one check
 // in one sweep, and only while at least two seats remain (elimination.js).
 import { sweepEliminatedSeats } from './elimination';
+import { rememberText } from './rememberedReads';
+import { saying } from './fieldTexts';
 
 // 0.7.21 ZH — through the derived line, so a creature a transform Aura turned
 // into a land (Imprisoned in the Moon) is not checked for lethal toughness,
@@ -156,11 +162,11 @@ export const isLegendaryPermanent = (card) => LEGENDARY_RE.test(String(card?.typ
  * `[{ name, cards }]` — every name under which `field` holds two or more
  * legendary permanents, the cards in battlefield order.
  */
-export const legendGroupsOn = (field, isLegend = isLegendaryPermanent) => {
+export const legendGroupsOn = (field, isLegend = isLegendaryPermanent, nameOf = card => card.name) => {
   const byName = new Map();
   (field || []).forEach(card => {
     if (!card || !isLegend(card)) return;
-    const name = String(card.name || '');
+    const name = String(nameOf(card) || '');
     if (!name) return;
     if (!byName.has(name)) byName.set(name, []);
     byName.get(name).push(card);
@@ -340,9 +346,10 @@ const parkLegendPick = (state, side, group, verdict) => {
 // control." (Mirror Box, Sakashima): the side is exempt while a live source
 // with that line, abilities intact, is on its battlefield. The text is
 // scanned before the statics, because SBAs run often.
+const exemptsLegends = rememberText(text => text.split('\n').some(legendRuleExemptionOf));
 const legendRuleExempt = (state, side) => {
   const field = state?.[zoneKey(side, 'Battlefield')] || [];
-  const holders = field.filter(c => !c.phasedOut && String(c.rulesText || '').split('\n').some(legendRuleExemptionOf));
+  const holders = saying(field, exemptsLegends).filter(c => !c.phasedOut);
   if (!holders.length) return false;
   const statics = computeStatics(state);
   return holders.some(c => !statics.get(c.instanceId)?.losesAbilities);
@@ -354,7 +361,7 @@ export const sweepLegendRule = (state, ctx = {}) => {
   seatsOf(state).forEach(side => {
     if (legendRuleExempt(updated, side)) return;
     // EDHREC cluster 131 — a Ring-bearer is legendary too.
-    const groups = legendGroupsOn(updated[zoneKey(side, 'Battlefield')], c => isLegendaryPermanent(c) || (ringLevel(updated, side) >= 1 && isRingBearer(c, side)));
+    const groups = legendGroupsOn(updated[zoneKey(side, 'Battlefield')], c => isLegendaryPermanent(c) || (ringLevel(updated, side) >= 1 && isRingBearer(c, side)), currentNames(updated));
     groups.forEach(group => {
       const verdict = legendKeepFor(updated, group.cards, side);
       if (seatIsAi(updated, side) || !verdict.distinguishable) {
@@ -393,7 +400,7 @@ const settleLegendPick = (parked, request, batch, ctx = {}) => {
   const side = isSeatId(seat) ? seat : 'player';
   const name = request?.rider?.name || request?.sourceCardName;
   if (legendRuleExempt(state, side)) return state;
-  const group = legendGroupsOn(state?.[zoneKey(side, 'Battlefield')], c => isLegendaryPermanent(c) || (ringLevel(state, side) >= 1 && isRingBearer(c, side))).find(g => g.name === name);
+  const group = legendGroupsOn(state?.[zoneKey(side, 'Battlefield')], c => isLegendaryPermanent(c) || (ringLevel(state, side) >= 1 && isRingBearer(c, side)), currentNames(state)).find(g => g.name === name);
   if (!group) return state;
   const answered = (batch || []).find(a => a && a.answer !== null && a.answer !== undefined)?.answer;
   const first = Array.isArray(answered) ? answered[0] : answered;
@@ -517,6 +524,7 @@ const sbaPass = (state,ctx={}) => {
 // put under an opponent's control, a steal, an exchange). One waiting on the
 // stack is not raised again; none is raised while a resolution waits on a
 // question — the next check, once it has finished, raises it.
+const saysStateTrigger = rememberText(text => printsStateTrigger(text));
 const raiseStateTriggers = (state, ctx) => {
   if (state.pendingResolutionChoice) return state;
   let next = state;
@@ -540,18 +548,19 @@ const raiseStateTriggers = (state, ctx) => {
           logHistory: [...next.logHistory, `[Battle] "${card.name}" is defeated — its last defense counter is removed.`] };
       }
       // EDHREC cluster 179 — Dark Depths with no ice counters left.
-      const kind = !card.phasedOut && noCountersTriggerType(card);
+      const watches = !card.phasedOut && saysStateTrigger(card.rulesText || '');
+      const kind = watches && noCountersTriggerType(card);
       if (kind && !(normalizeCounters(card)[kind] > 0) && !(next.stack || []).some(i => i.card?.instanceId === `${card.instanceId}${NO_COUNTERS_SUFFIX}`) &&
         !staticsFor(computeStatics(next), card).losesAbilities)
         next = emitEvent(next, { type: 'noCounters', controller: seat, subject: card }, { ...ctx, forceStackTriggers: true }).state;
       // EDHREC cluster 445 — Darksteel Reactor with twenty or more charge counters.
-      const threshold = !card.phasedOut && counterThresholdOf(card);
+      const threshold = watches && counterThresholdOf(card);
       if (threshold && (normalizeCounters(card)[threshold.type] || 0) >= threshold.n &&
         !(next.stack || []).some(i => i.card?.instanceId === `${card.instanceId}${COUNTER_THRESHOLD_SUFFIX}`) &&
         !staticsFor(computeStatics(next), card).losesAbilities)
         next = emitEvent(next, { type: 'counterThreshold', controller: seat, subject: card }, { ...ctx, forceStackTriggers: true }).state;
       // EDHREC cluster 501 — Endrek Sahr with seven or more Thrulls beside it.
-      const typed = !card.phasedOut && typeThresholdOf(card);
+      const typed = watches && typeThresholdOf(card);
       if (typed && !(next.stack || []).some(i => i.card?.instanceId === `${card.instanceId}${TYPE_THRESHOLD_SUFFIX}`)) {
         const statics = computeStatics(next);
         const count = (next[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && creatureTypeNames(c, statics).includes(typed.subtype)).length;
@@ -560,7 +569,7 @@ const raiseStateTriggers = (state, ctx) => {
       }
       // EDHREC cluster 535 — "When you control no Islands" (Dandân, Pirate
       // Ship): its controller's permanents as they are now, itself included.
-      const none = !card.phasedOut && controlNoneOf(card);
+      const none = watches && controlNoneOf(card);
       if (none && !(next.stack || []).some(i => i.card?.instanceId === `${card.instanceId}${CONTROL_NONE_SUFFIX}`)) {
         const statics = computeStatics(next);
         const has = (next[zoneKey(seat, 'Battlefield')] || []).some(c => !c.phasedOut && none.words.every(word => new RegExp(`\\b${word}\\b`, 'i').test(effectiveTypeLine(c, statics))));
@@ -570,7 +579,7 @@ const raiseStateTriggers = (state, ctx) => {
       // EDHREC cluster 546 — a flip card's state trigger: its controller's
       // life total, or its own flying, as they are now (Rune-Tail, Student of
       // Elements). A permanent that cannot flip raises nothing.
-      const watch = !card.phasedOut && canFlip(card) && flipStateOf(card);
+      const watch = watches && canFlip(card) && flipStateOf(card);
       if (watch && !(next.stack || []).some(i => i.card?.instanceId === `${card.instanceId}${FLIP_STATE_SUFFIX}`)) {
         const statics = computeStatics(next);
         const holds = watch.kind === 'life' ? (Number(next[zoneKey(seat, 'Life')]) || 0) >= watch.min : hasKeywordWithStatics(card, watch.keyword, statics);
@@ -585,8 +594,31 @@ const raiseStateTriggers = (state, ctx) => {
   return next === state ? state : orderSimultaneousTriggers(next, state.stack);
 };
 
-export const runStateBasedActions = (state,ctx={}) => {
-  if (isInstructionParkKey(state.pendingResolutionChoice?.resumeKey)) return state;
+// CR 704.5q — a permanent with +1/+1 and -1/-1 counters loses as many of each
+// as it has of the fewer.
+const withoutOpposedCounters = (state) => {
+  let next = state;
+  seatsOf(state).forEach(seat => {
+    const key = zoneKey(seat, 'Battlefield'), logs = [];
+    const field = (state[key] || []).map(c => {
+      const held = c.counters && !c.phasedOut ? normalizeCounters(c) : null, n = held ? Math.min(Number(held['+1/+1']) || 0, Number(held['-1/-1']) || 0) : 0;
+      if (n <= 0) return c;
+      const counters = { ...held };
+      ['+1/+1', '-1/-1'].forEach(kind => { if (counters[kind] > n) counters[kind] -= n; else delete counters[kind]; });
+      logs.push(`"${c.name}": ${n} +1/+1 and ${n} -1/-1 counter(s) are removed from it together.`);
+      return { ...c, counters };
+    });
+    if (logs.length) next = { ...next, [key]: field, logHistory: [...(next.logHistory || []), ...logs] };
+  });
+  return next;
+};
+
+// CR 610.3a — what an object just swept away held in exile "until it leaves
+// the battlefield" returns right after it (Banisher Priest killed by damage).
+const withUntilReturns = (swept,ctx) => untilLeavesDue(swept).length ? returnUntilLeaves(swept, activeForPriority(swept), ctx) : swept;
+export const runStateBasedActions = (state,ctx={}) => isInstructionParkKey(state.pendingResolutionChoice?.resumeKey) ? state
+  : withUntilReturns(asOneDeparture(state,ctx,open => sweepStateBasedActions(open,ctx)),ctx);
+const sweepStateBasedActions = (state,ctx) => {
   let updated = state;
   // Fixed-point: an SBA death can drop an anthem's power, flipping another
   // creature to lethal. Cap iterations to avoid pathological loops.
@@ -611,7 +643,7 @@ export const runStateBasedActions = (state,ctx={}) => {
     const dayNight = settleDayNight(updated, { hasAbilities: c => !hasLostAllAbilities(lostMap ||= computeStatics(updated), c) });
     if (dayNight.state !== updated) updated = orderSimultaneousTriggers(emitDayNight(dayNight.state, dayNight, { ...ctx, forceStackTriggers: true, deferTriggerAnnouncement: true }), updated.stack);
     const pass = sbaPass(updated,ctx);
-    updated = pass.state;
+    updated = withoutOpposedCounters(pass.state);
     // 0.3.2 T3: control granted by a permanent ends when that permanent leaves
     // the battlefield — Mind Control's aura being destroyed hands the creature
     // back. This is an SBA rather than a trigger, which is also why it belongs
@@ -721,5 +753,5 @@ export const runStateBasedActions = (state,ctx={}) => {
     if (!pass.changed && !walkers.changed && !battles.changed && !legends.changed && !sagas.changed && !dungeons.changed && !roles.changed && !speed.changed &&
         !attachmentsChanged && !control.changed && !departed.changed && !dayNight.transformed.length) break;
   }
-  return raiseStateTriggers(observeTargetEvents(stackPendingTappedTriggers(observeGraveyardArrivals(state,updated,ctx),ctx,state.stack)),ctx);
+  return tellUntoldTriggers(raiseStateTriggers(observeTargetEvents(stackPendingTappedTriggers(observeGraveyardArrivals(state,updated,ctx),ctx,state.stack)),ctx));
 };

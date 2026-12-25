@@ -1,0 +1,316 @@
+{
+ "The Eternal Wanderer": {
+  "name": "The Eternal Wanderer",
+  "typeLine": "Legendary Planeswalker",
+  "rulesText": "No more than one creature can attack The Eternal Wanderer each combat.\n+1: Exile up to one target artifact or creature. Return that card to the battlefield under its owner's control at the beginning of that player's next end step.\n0: Create a 2/2 white Samurai creature token with double strike.\n−4: For each player, choose a creature that player controls. Each player sacrifices all creatures they control not chosen this way.",
+  "manaCost": "{4}{W}{W}",
+  "cmc": 6,
+  "power": null,
+  "toughness": null,
+  "loyalty": "5",
+  "keywords": [],
+  "colors": [
+   "W"
+  ],
+  "colorIdentity": [
+   "W"
+  ],
+  "layout": "normal"
+ },
+ "Reflector Mage": {
+  "name": "Reflector Mage",
+  "typeLine": "Creature — Human Wizard",
+  "rulesText": "When this creature enters, return target creature an opponent controls to its owner's hand. That creature's owner can't cast spells with the same name as that creature until your next turn.",
+  "manaCost": "{1}{W}{U}",
+  "cmc": 3,
+  "power": "2",
+  "toughness": "3",
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "U",
+   "W"
+  ],
+  "colorIdentity": [
+   "U",
+   "W"
+  ],
+  "layout": "normal"
+ },
+ "Tamiyo, Field Researcher": {
+  "name": "Tamiyo, Field Researcher",
+  "typeLine": "Legendary Planeswalker — Tamiyo",
+  "rulesText": "+1: Choose up to two target creatures. Until your next turn, whenever either of those creatures deals combat damage, you draw a card.\n−2: Tap up to two target nonland permanents. They don't untap during their controller's next untap step.\n−7: Draw three cards. You get an emblem with \"You may cast spells from your hand without paying their mana costs.\"",
+  "manaCost": "{1}{G}{W}{U}",
+  "cmc": 4,
+  "power": null,
+  "toughness": null,
+  "loyalty": "4",
+  "keywords": [],
+  "colors": [
+   "G",
+   "U",
+   "W"
+  ],
+  "colorIdentity": [
+   "G",
+   "U",
+   "W"
+  ],
+  "layout": "normal"
+ },
+ "Vraska the Unseen": {
+  "name": "Vraska the Unseen",
+  "typeLine": "Legendary Planeswalker — Vraska",
+  "rulesText": "+1: Until your next turn, whenever a creature deals combat damage to Vraska, destroy that creature.\n−3: Destroy target nonland permanent.\n−7: Create three 1/1 black Assassin creature tokens with \"Whenever this token deals combat damage to a player, that player loses the game.\"",
+  "manaCost": "{3}{B}{G}",
+  "cmc": 5,
+  "power": null,
+  "toughness": null,
+  "loyalty": "5",
+  "keywords": [],
+  "colors": [
+   "B",
+   "G"
+  ],
+  "colorIdentity": [
+   "B",
+   "G"
+  ],
+  "layout": "normal"
+ },
+ "Jace, Reality Sculptor": {
+  "name": "Jace, Reality Sculptor",
+  "typeLine": "Legendary Planeswalker — Jace",
+  "rulesText": "+1: Empower Jace X, where X is the number of Islands you control.\n−3: Until your next turn, whenever a creature attacks you or a planeswalker you control, it gets -5/-0 until end of turn.\n0: Exile all but the bottom card of each opponent's library. Activate only if there are twenty-five or more loyalty counters among Jaces you control.",
+  "manaCost": "{3}{U}{U}",
+  "cmc": 5,
+  "power": null,
+  "toughness": null,
+  "loyalty": "5",
+  "keywords": [
+   "Empower Jace"
+  ],
+  "colors": [
+   "U"
+  ],
+  "colorIdentity": [
+   "U"
+  ],
+  "layout": "normal"
+ },
+ "Kiora, the Crashing Wave": {
+  "name": "Kiora, the Crashing Wave",
+  "typeLine": "Legendary Planeswalker — Kiora",
+  "rulesText": "+1: Until your next turn, prevent all damage that would be dealt to and dealt by target permanent an opponent controls.\n−1: Draw a card. You may play an additional land this turn.\n−5: You get an emblem with \"At the beginning of your end step, create a 9/9 blue Kraken creature token.\"",
+  "manaCost": "{2}{G}{U}",
+  "cmc": 4,
+  "power": null,
+  "toughness": null,
+  "loyalty": "2",
+  "keywords": [],
+  "colors": [
+   "G",
+   "U"
+  ],
+  "colorIdentity": [
+   "G",
+   "U"
+  ],
+  "layout": "normal"
+ },
+ "Orzhov Advokist": {
+  "name": "Orzhov Advokist",
+  "typeLine": "Creature — Human Advisor",
+  "rulesText": "At the beginning of your upkeep, each player may put two +1/+1 counters on a creature they control. If a player does, creatures that player controls can't attack you or planeswalkers you control until your next turn.",
+  "manaCost": "{2}{W}",
+  "cmc": 3,
+  "power": "1",
+  "toughness": "4",
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "W"
+  ],
+  "colorIdentity": [
+   "W"
+  ],
+  "layout": "normal"
+ },
+ "Tibalt's Trickery": {
+  "name": "Tibalt's Trickery",
+  "typeLine": "Instant",
+  "rulesText": "Counter target spell. Choose 1, 2, or 3 at random. Its controller mills that many cards, then exiles cards from the top of their library until they exile a nonland card with a different name than that spell. They may cast that card without paying its mana cost. Then they put the exiled cards on the bottom of their library in a random order.",
+  "manaCost": "{1}{R}",
+  "cmc": 2,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [
+   "Mill"
+  ],
+  "colors": [
+   "R"
+  ],
+  "colorIdentity": [
+   "R"
+  ],
+  "layout": "normal"
+ },
+ "Dovin, Hand of Control": {
+  "name": "Dovin, Hand of Control",
+  "typeLine": "Legendary Planeswalker — Dovin",
+  "rulesText": "Artifact, instant, and sorcery spells your opponents cast cost {1} more to cast.\n−1: Until your next turn, prevent all damage that would be dealt to and dealt by target permanent an opponent controls.",
+  "manaCost": "{2}{W/U}",
+  "cmc": 3,
+  "power": null,
+  "toughness": null,
+  "loyalty": "5",
+  "keywords": [],
+  "colors": [
+   "U",
+   "W"
+  ],
+  "colorIdentity": [
+   "U",
+   "W"
+  ],
+  "layout": "normal"
+ },
+ "Ojer Pakpatiq, Deepest Epoch": {
+  "name": "Ojer Pakpatiq, Deepest Epoch",
+  "typeLine": "Legendary Creature — God",
+  "rulesText": "Flying\nWhenever you cast an instant spell from your hand, it gains rebound. (Exile it as it resolves. At the beginning of your next upkeep, you may cast it from exile without paying its mana cost.)\nWhen Ojer Pakpatiq dies, return it to the battlefield tapped and transformed under its owner's control with three time counters on it.",
+  "manaCost": "{2}{U}{U}",
+  "cmc": 4,
+  "power": "4",
+  "toughness": "3",
+  "loyalty": null,
+  "keywords": [
+   "Flying"
+  ],
+  "colors": [
+   "U"
+  ],
+  "colorIdentity": [
+   "U"
+  ],
+  "layout": "transform",
+  "cardFaces": [
+   {
+    "name": "Ojer Pakpatiq, Deepest Epoch",
+    "typeLine": "Legendary Creature — God",
+    "rulesText": "Flying\nWhenever you cast an instant spell from your hand, it gains rebound. (Exile it as it resolves. At the beginning of your next upkeep, you may cast it from exile without paying its mana cost.)\nWhen Ojer Pakpatiq dies, return it to the battlefield tapped and transformed under its owner's control with three time counters on it.",
+    "manaCost": "{2}{U}{U}"
+   },
+   {
+    "name": "Temple of Cyclical Time",
+    "typeLine": "Land",
+    "rulesText": "(Transforms from Ojer Pakpatiq, Deepest Epoch.)\n{T}: Add {U}. Remove a time counter from this land.\n{2}{U}, {T}: Transform this land. Activate only if it has no time counters on it and only as a sorcery.",
+    "manaCost": ""
+   }
+  ]
+ },
+ "Angel of Finality": {
+  "name": "Angel of Finality",
+  "typeLine": "Creature — Angel",
+  "rulesText": "Flying\nWhen this creature enters, exile target player's graveyard.",
+  "manaCost": "{3}{W}",
+  "cmc": 4,
+  "power": "3",
+  "toughness": "4",
+  "loyalty": null,
+  "keywords": [
+   "Flying"
+  ],
+  "colors": [
+   "W"
+  ],
+  "colorIdentity": [
+   "W"
+  ],
+  "layout": "normal"
+ },
+ "Singularity Rupture": {
+  "name": "Singularity Rupture",
+  "typeLine": "Sorcery",
+  "rulesText": "Destroy all creatures, then any number of target players each mill half their library, rounded down.",
+  "manaCost": "{3}{U}{B}{B}",
+  "cmc": 6,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [
+   "Mill"
+  ],
+  "colors": [
+   "B",
+   "U"
+  ],
+  "colorIdentity": [
+   "B",
+   "U"
+  ],
+  "layout": "normal"
+ },
+ "Riverchurn Monument": {
+  "name": "Riverchurn Monument",
+  "typeLine": "Artifact",
+  "rulesText": "{1}, {T}: Any number of target players each mill two cards. (Each of them puts the top two cards of their library into their graveyard.)\nExhaust — {2}{U}{U}, {T}: Any number of target players each mill cards equal to the number of cards in their graveyard. (Activate each exhaust ability only once.)",
+  "manaCost": "{1}{U}",
+  "cmc": 2,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [
+   "Exhaust",
+   "Mill"
+  ],
+  "colors": [
+   "U"
+  ],
+  "colorIdentity": [
+   "U"
+  ],
+  "layout": "normal"
+ },
+ "Offspring's Revenge": {
+  "name": "Offspring's Revenge",
+  "typeLine": "Enchantment",
+  "rulesText": "At the beginning of combat on your turn, exile target red, white, or black creature card from your graveyard. Create a token that's a copy of that card, except it's 1/1. It gains haste until your next turn.",
+  "manaCost": "{2}{R}{W}{B}",
+  "cmc": 5,
+  "keywords": [],
+  "colors": [
+   "B",
+   "R",
+   "W"
+  ],
+  "colorIdentity": [
+   "B",
+   "R",
+   "W"
+  ],
+  "layout": "normal"
+ },
+ "Twinshot Sniper": {
+  "name": "Twinshot Sniper",
+  "typeLine": "Artifact Creature — Goblin Archer",
+  "rulesText": "Reach\nWhen this creature enters, it deals 2 damage to any target.\nChannel — {1}{R}, Discard this card: It deals 2 damage to any target.",
+  "manaCost": "{3}{R}",
+  "cmc": 4,
+  "power": "2",
+  "toughness": "3",
+  "keywords": [
+   "Reach",
+   "Channel"
+  ],
+  "colors": [
+   "R"
+  ],
+  "colorIdentity": [
+   "R"
+  ],
+  "layout": "normal"
+ }
+}

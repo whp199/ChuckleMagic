@@ -1,7 +1,7 @@
 import {fixedSpellTargetSpec,compiledSpellEffects,compiledSpellTargetSpec,triggerTargetSpec,sequencedTargetSpecs,modalTargetSpecs,modalAbilityTargetSpecs,modeSlotSpec,soleAnyTargetDamage,soleTargetPlayerDrawLose} from './abilities';
 import {announcedTargetSpec,announcedTriggerSpec,zoneTargetCandidates} from './zoneTargets';
 import {graveyardAuraTargetSpec} from './reanimationAura';
-import {groupedTargetSpecs} from './groupedTargets';
+import {groupedTargetSpecs, stampGroupedTargets} from './groupedTargets';
 import {findPermanent,liveSeats,zoneKey} from './seats';
 import {canEnchant,enchantScope,isAura} from './auras';
 import {getEffectTargetSpec} from './effects';
@@ -43,7 +43,7 @@ export const copyTargetSlots = original => {
    : {zone:'battlefield',types:fixed.types,...(fixed.opponentOnly?{opponentOnly:true}:{}),...(fixed.evenManaValue?{evenManaValue:true}:{})}}));
  let spec=ability?specFor(ability):compiledSpellEffects(card).map(specFor).find(Boolean)||compiledSpellTargetSpec(card);
  if(!spec&&isAura(card))spec=enchantScope(card)==='player'?{zone:'players'}:enchantScope(card)==='graveyard'?graveyardAuraTargetSpec(card):{zone:'battlefield',enchantAura:card,legal:c=>canEnchant(card,c)};
- if(!spec){const registry=getEffectTargetSpec(card);if(registry)spec={...registry,zone:'battlefield',ownSideOnly:registry.side==='own'};}
+ if(!spec){const registry=getEffectTargetSpec(card);if(registry)spec={...registry,zone:'battlefield',ownSideOnly:registry.side==='own'||!!registry.ownSideOnly};}
  return ids.map(id=>({spec,id,distinct:ids.length>1}));
 };
 export const copyTargetCandidates = (state,original,controller,slot,{forCopy=false}={}) => {
@@ -87,7 +87,7 @@ export const copyTargetPatch = (original,ids,state = null) => ({
   damageAssignments:original.damageAssignments?.map(answer=>({...answer,
    targetId:ids[original.damageTargets.findIndex(t=>t.targetId===answer.targetId)]}))
  }:{}),
- ...(original.targetGroups?{targetGroups:original.targetGroups.map((g,i)=>({...g,targetId:ids[i]})),targetCardIds:[...new Set(ids)]}:{}),
+ ...(original.targetGroups?{targetGroups:original.targetGroups.map((g,i)=>g.targetId===ids[i]?{...g}:state&&Object.hasOwn(g,'targetEnteredAt')?stampGroupedTargets(state,[{group:g.group,targetId:ids[i]}])[0]:{group:g.group,targetId:ids[i]}),targetCardIds:[...new Set(ids)]}:{}),
  ...(original.modeTargets?{modeTargets:copyTargetSlots(original).map((s,i)=>{
   const old=original.modeTargets[i];
   if(old.targetId===ids[i])return {...old};

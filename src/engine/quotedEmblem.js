@@ -45,8 +45,30 @@ export const EMBLEM_STORM_RE = /^instant and sorcery spells you cast have storm\
 // EDHREC cluster 549 — and of the delayed triggers it creates: "Until your
 // next turn, whenever a creature attacks you or Tasha, Unholy Archmage, …" is
 // the +1's effect (engine/nextTurnTrigger.js), never Tasha's own trigger.
-export const withoutEmblemQuotes = text => String(text || '').replace(/(\bemblem with )["“][^"”]*["”]/gi, '$1""')
-  .replace(/(\buntil your next turn, )whenever\b[^.\n]*/gi, '$1');
+// So are "Whenever you cast a spell this turn, …" and "until end of turn,
+// whenever another creature dies, …" (CR 603.7), and all that a chapter of a
+// Saga says (CR 714.2b): the permanent itself hears none of it (Showdown of the
+// Skalds, Electric Seaweed). "A creature that has been dealt damage this turn,"
+// is a condition (Giant Shark).
+const ownTriggerTexts = new Map();
+export const withoutEmblemQuotes = text => {
+  const key = String(text || '');
+  let own = ownTriggerTexts.get(key);
+  if (own === undefined) {
+    own = key.replace(/(\bemblem with )["“][^"”]*["”]/gi, '$1""')
+      .replace(/(\b(?:until your next turn|until end of turn), )whenever\b[^.\n]*/gi, '$1')
+      // What a chapter or an activated ability makes is read to the end of its line.
+      .replace(/((?:^|\n)(?:[IVX]+(?:, [IVX]+)* — |[^\n".]*: )(?:[^\n]*\. )?)whenever [^.,\n]*\bthis turn,[^\n]*/gi, '$1')
+      .replace(/^[IVX]+(?:, [IVX]+)* — .*$/gm, '')
+      .replace(/(\. )whenever that creature\b[^.,\n]*\bthis (?:turn|combat),[^\n]*/gi, '$1')
+      .replace(/\bwhen(?:ever)?\b[^.,"\n]{0,90}(?<!\bdealt damage) this turn,[^.\n]*/gi, '')
+      // "Draw a card at the beginning of the next turn's upkeep" (Mishra's Bauble): that upkeep alone, once the ability has made it.
+      .replace(/\bat the beginning of (?:the|your) next\b[^.,\n]*/gi, '');
+    if (ownTriggerTexts.size > 5000) ownTriggerTexts.clear();
+    ownTriggerTexts.set(key, own);
+  }
+  return own;
+};
 
 /** The live quoted emblems a seat controls. */
 export const quotedEmblemsOf = (state, seat) =>

@@ -121,6 +121,7 @@ For a spell with Delve, CAST_SPELL may include an optional `delveIds` array of y
 2. **Casting Spells & The Stack**: When you execute a 'CAST_SPELL' action, it does NOT resolve immediately. Instead, it enters the shared FILO **Stack**.
    - If the player has a spell on the stack and you are holding an Instant-speed spell (like *Counterspell*, *Arcane Denial*, or *Cancel*) and have enough mana in your pool, you can response-cast it to counter their threat!
    - When countering a spell, you MUST specify `targetCardId` as the instance ID of the card currently on the Stack that you want to counter, e.g.: `{"type": "CAST_SPELL", "cardId": "your_counterspell_id", "payMana": {"U": 2}, "targetCardId": "player_spell_stack_id"}`.
+   - **One target**: a spell that says "target" once (*Murder*, *Beast Within*, an Aura) needs `targetCardId`: the instance ID of the permanent it is aimed at. A cast that leaves its target out is refused.
    - **Multiple targets**: Hex and Curtains' Call require `targetCardIds` with exactly six or two distinct creature IDs. Return to Dust accepts one target artifact/enchantment, plus an optional second only during your own main phase. Declare these targets when casting.
    - **Bestow**: to cast a bestow creature as an Aura, pass `bestow: true` and `targetCardId` for a legal creature. Pay the printed bestow cost. Omit `bestow` to cast the creature normally. Bestow cannot be combined with a permission to cast without paying its mana cost.
    - **Modal spells** ("Choose one —", "Choose one or more —"): pass `chosenModes` as the 0-based indices of the bullet modes you pick, and `targetCardIds` as one target ID per chosen targeted mode (battlefield card ID, graveyard card ID, stack item ID, or a seat id such as "ai2" for a mode that targets a player, an opponent, or "any target" aimed at a player), in the same order. Example for a "Choose one or more" spell picking its artifact and creature modes: `{"type": "CAST_SPELL", "cardId": "spell_id", "payMana": {...}, "chosenModes": [0, 1], "targetCardIds": ["their_artifact_id", "their_creature_id"]}`. Illegal mode counts or targets are rejected outright, so match each target to its mode’s zone and criteria. Separate modes may target the same object when it qualifies for both. Do not also set `targetCardId` on a modal cast.
@@ -162,7 +163,7 @@ You must reply with a valid JSON object ONLY. Do not wrap it in markdown code bl
       "type": "CAST_SPELL",
       "cardId": "instance_id_of_card_in_hand",
       "payMana": { "G": 1 }, // Detail the mana subtracted from your pool
-      "targetCardId": "optional_id_of_spell_on_stack_to_counter", // ONLY if casting a counterspell to target a spell on the stack
+      "targetCardId": "id_of_its_one_target", // REQUIRED when the spell targets one thing: that permanent's, graveyard card's or stack item's ID, or a seat id for a player. Leave it out for a spell without a target
       "chosenModes": [0, 1], // ONLY for a modal spell ("Choose one —"): 0-based indices of the modes you pick
       "targetCardIds": ["battlefield_instance_id"], // Targets grouped in chosen-mode order; an up-to-X mode can supply zero through X distinct IDs
       "xValue": 3 // ONLY for a spell whose cost contains {X}: the value you choose. Clamped down if you cannot pay it.

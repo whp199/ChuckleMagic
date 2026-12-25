@@ -112,6 +112,17 @@ export const selfArrivalAbilityOf = (line, card) => {
  */
 export const VOID_PLAY_EFFECT = /^choose an exiled card an opponent owns with an? ([a-z]+) counter on it\. you may play it this turn without paying its mana cost\.?$/i;
 
+/**
+ * "During your turn, you may play cards exiled with Valgavoth. If you cast a
+ * spell this way, pay life equal to its mana value rather than pay its mana
+ * cost." — the permission each card its replacement exiles is given.
+ */
+const EXILED_PLAY = /^during your turn, you may play cards exiled with (.+?)\. if you cast a spell this way, pay life equal to its mana value rather than pay its mana cost\.?$/i;
+export const exiledPlayLine = (line, card) => {
+  const m = EXILED_PLAY.exec(clean(line));
+  return !!m && namesSelf(m[1], card);
+};
+
 /** Any line of this family the engine charges — the replacement layer's claim. */
 export const graveyardReplacementLine = (line, card) =>
-  selfShuffleLine(line, card) || selfExileLine(line, card) || !!exileInsteadLine(line) || !!diesExileLine(line);
+  selfShuffleLine(line, card) || selfExileLine(line, card) || !!exileInsteadLine(line) || !!diesExileLine(line) || exiledPlayLine(line, card);

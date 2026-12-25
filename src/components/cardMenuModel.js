@@ -26,12 +26,13 @@
 import { zoneKey, seatIsHuman, isEliminated, opponentsOf, labelFor } from '../engine/seats';
 import { computeStatics } from '../engine/statics';
 import { nothingReflectedReason } from '../engine/reflectedMana';
+import { manaPalette } from '../engine/manaLine';
 import {
   canPlayLandNow, canCastNow, canActivateSorcerySpeed, canDeclareAttacker,
   getManaProduction, formatBundle, hasKeywordWithStatics, formatManaCost
 } from '../services/rules';
 import { getExtraLandAllowance } from '../services/triggers';
-import { handActivatableAbilities, manuallyActivatedAbilities, describeCost, compiledSpellEffects } from '../engine/abilities';
+import { compileAbilities, handActivatableAbilities, manuallyActivatedAbilities, describeCost, compiledSpellEffects } from '../engine/abilities';
 import { countNoteFor } from '../engine/countNotes';
 import { validateCosts } from '../engine/abilityCosts';
 import { canActivateLoyalty } from '../engine/planeswalkers';
@@ -138,7 +139,8 @@ const manaTapItem = (state, card, seat, statics) => {
   const id = card.instanceId;
   if (card.tapped) {
     return floated(card)
-      ? { key: 'untap', domId: `btn-tap-${id}`, icon: 'untap', label: 'Untap', detail: `take back ${formatBundle(card.floatingFrom)}`, action: { type: 'tap' } }
+      ? { key: 'untap', domId: `btn-tap-${id}`, icon: 'untap', label: 'Untap', detail: `take back ${formatBundle(card.floatingFrom)}`, action: { type: 'tap' },
+        ...(card.floatingRider ? { reason: `"${card.name}" did more than add mana. Use Undo to take the tap back.` } : {}) }
       : null;
   }
   const named = namedActivationLockError(card, statics);
@@ -164,12 +166,13 @@ const manaTapItem = (state, card, seat, statics) => {
 // of its colours: a second entry would only say that the game cannot read it.
 // The paid line of a filter land is left to the payment, like a Signet's. An ability that does more than add plain mana, or makes
 // what the tap does not, keeps its entry.
-const PLAIN_MANA = /^add (?:(?:\{[WUBRGC]\})+(?:(?:,? or |, )(?:\{[WUBRGC]\})+)*(?:,? or one mana of the chosen colou?r)?|one mana of (?:any|the chosen) colou?r)\.?$/i;
+const PLAIN_MANA = /^add (?:(?:\{[WUBRGC]\})+(?:(?:,? or |, )(?:\{[WUBRGC]\})+)*(?:,? or one mana of the chosen colou?r)?|one mana of any colou?r|(?:one|two|three|four|five) mana of the chosen colou?r)\.?$/i;
 const tapOffersIt = (state, card, ability, seat, statics) => {
   if (ability.kind === 'mana') return false;
   const says = String(ability.effectText || '').replace(/\([^)]*\)/g, '').trim().split(/(?<=\.)\s+/)
     .filter(sentence => !/^(?:activate only|spend this mana only)\b/i.test(sentence));
-  if (says.length !== 1 || !PLAIN_MANA.test(says[0])) return false;
+  // "Add two mana in any combination of {U}, {B}, and/or {R}" (Relic of Sauron) is as plain: the tap offers each pair.
+  if (says.length !== 1 || !(PLAIN_MANA.test(says[0]) || manaPalette(says[0].replace(/^add /i, ''))?.palette)) return false;
   const made = source => (getManaProduction(source, manaContext(state, seat, statics))?.options || [])
     .filter(o => o.cost === 0 || o.costColors).map(o => formatBundle(o.bundle));
   const own = made({ ...card, typeLine: String(card.typeLine || '').split('—')[0], rulesText: ability.raw });
@@ -232,7 +235,7 @@ const handSections = (state, card, ctx) => {
     if (faces.length > 1 || (faces.length === 1 && faces[0].index !== 0)) {
       faces.forEach(face => play.push({
         key: `cast_face:${face.index}`, domId: face.index === 0 ? `btn-cast-${id}` : `btn-cast-face-${id}-${face.index}`, icon: 'cast', tone: 'primary',
-        label: `Cast ${face.name}${face.adventure ? ' — Adventure' : ''}${ghostZone ? ` from ${ZONE_WORD[ghostZone] || ghostZone}` : ''}`,
+        label: `Cast ${face.name}${face.adventure ? ' — Adventure' : face.omen ? ' — Omen' : ''}${ghostZone ? ` from ${ZONE_WORD[ghostZone] || ghostZone}` : ''}`,
         detail: face.manaCost || '', action: { type: 'cast_face', index: face.index },
         reason: sandbox ? null : castZone === 'library' && !canCastFromTop(state, faceForCast(card, face.index), seat)
           ? 'Casting from the top of your library does not cover this face.' : castProblem(state, card, seat, castZone, face.index)
@@ -374,6 +377,13 @@ const battlefieldSections = (state, card, ctx) => {
       label: `Unlock ${doorFace(card, door).name}`, detail: [state ? formatManaCost(unlockCost(state, card, seat, door)) : doorFace(card, door).manaCost, doorFace(card, door).rulesText].filter(Boolean).join(' — '),
       multiline: true, action: { type: 'unlock_door', door },
       reason: sandbox ? null : unlockDoorError(state, card, seat, door)
+    }));
+    // A trigger whose words the engine cannot read is the player's to call
+    // (engine/quietTriggers.js): in Practice Mode, and with an AI at the table
+    // too, which is not asked about every one and can be wrong.
+    if (!sandbox && !byHand && !statics.get(id)?.losesAbilities) compileAbilities(card).filter(a => a.unreadTrigger).forEach((ability, index) => abilities.push({
+      key: `trigger_by_hand:${index}`, domId: index ? `btn-trigger-by-hand-${id}-${index}` : `btn-trigger-by-hand-${id}`, icon: 'ability',
+      label: 'Do its trigger by hand', detail: ability.raw, multiline: true, action: { type: 'trigger_by_hand', id: ability.id }
     }));
     if (/\bcreature\b/i.test(effectiveTypeLine(card, statics))) {
       const attack = attackItem(state, card, seat, statics, sandbox);

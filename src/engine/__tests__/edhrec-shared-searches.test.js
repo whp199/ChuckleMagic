@@ -164,7 +164,7 @@ describe('Wishclaw Talisman — the counters and the hand-over',()=>{
   const stamped=resumed.state.stack[0];
   expect(stamped.chosenSeat).toBe('ai2');
   const again=resolveScriptedItem(resumed.state,stamped,ctx);
-  expect(again.requests[0]).toMatchObject({type:'search',cardFilter:{any:true},afterSearchEffects:[{kind:'passControlToOpponent',to:'ai2'}],slotConfig:[expect.objectContaining({id:'hand'})]});
+  expect(again.requests[0]).toMatchObject({type:'search',cardFilter:{any:true},afterSearchEffects:[{kind:'passControlToOpponent',chosenSeat:'ai2'}],slotConfig:[expect.objectContaining({id:'hand'})]});
  });
 });
 

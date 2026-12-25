@@ -137,6 +137,9 @@ const fourSeatState = () => ({
   // EDHREC cluster 541 — the turn's noncombat damage by source colour, and who descended.
   noncombatDamageByColorThisTurn: { ai2: { red: 4 }, ai3: { red: 1, green: 2 } },
   descendedThisTurn: { ai: true, ai3: true },
+  cardsBuriedThisTurn: { ai: ['ai_c1'], ai2: ['ai2_c1', 'ai2_c2'] },
+  librariesSearchedThisTurn: { ai2: true },
+  creatureSpellCounteredThisTurn: { ai: true },
   // EDHREC — the turn's tokens and attackers (Idol of Oblivion, Minas Tirith).
   tokensCreatedThisTurn: { player: 0, ai: 1, ai2: 0, ai3: 0 },
   attackedWithThisTurn: { player: 2, ai: 0, ai2: 0, ai3: 0 },
@@ -157,6 +160,13 @@ const fourSeatState = () => ({
   startingLife: { player: 40, ai: 40, ai2: 40, ai3: 40 },
   playerProtection: { ai2: { everything: true, lifeLocked: false, source: 'ai2_tp' } },
   playerCounters: {ai2:{poison:3},player:{experience:2}},
+  // What each seat did this turn: revolt, lands, discards, loyalty abilities,
+  // and the monarchy its combat damage takes over.
+  permanentLeftThisTurn: { ai2: true },
+  landsEnteredThisTurn: { ai: 1, ai3: 2 },
+  discardsThisTurn: { ai2: 3 },
+  loyaltyActivationsThisTurn: { ai3: 1 },
+  combatMonarchThisTurn: { ai2: { turn: 9, sourceName: null } },
   // EDHREC cluster 122 — the extra turn in progress and the waiting ones.
   currentExtraTurn: { id: 'xt_1', seat: 'ai3', by: 'ai2', slot: 22, slotSeat: 'ai2', index: 1 },
   extraTurns: [{ id: 'xt_2', seat: 'player', by: 'ai3' }],
@@ -191,7 +201,21 @@ const fourSeatState = () => ({
     // EDHREC cluster 544 — the player protecting a battle.
     protector: 'ai3',
     // EDHREC cluster 550 — the players attacked in a declare attackers step.
-    attackedSeats: ['ai3', 'player']
+    attackedSeats: ['ai3', 'player'],
+    // The players attacked, as a declare attackers trigger remembers them; the
+    // player a token must attack; the players who can't block a creature; the
+    // seat whose life or search a request settles.
+    defenders: ['ai2', 'player'], mustAttackSeat: 'ai3', unblockableBySeats: ['ai', 'ai3'], gainController: 'ai2', searchedBy: 'ai3',
+    // Whose turn an effect waits for, whom an attack lock protects, whose
+    // graveyard a delayed spell goes to.
+    endOf: 'ai2', until: 'ai3', protect: 'ai2', finishController: 'ai3',
+    // Targets that may be a player, as spells, triggers and questions keep them.
+    fixedTargetRefs: [{ cardId: 'ai3', enteredAt: null }, { cardId: 'ai2_q', enteredAt: 4 }],
+    currentId: 'ai2', targetIds: ['ai2_q', 'player'], entryTargetHint: 'ai3', answerKey: 'ai2',
+    // The players a parked question or instruction still means.
+    payer: 'ai2', remaining: ['ai3', 'player'], handPickSeat: 'ai2', subjectSide: 'ai3', seats: ['ai2', 'ai3'],
+    afterDiscardOf: 'ai2', lockedSeat: 'ai3',
+    defaultDefender: 'ai2', attackingDefender: 'ai3', chooser: 'ai2', playerId: 'ai3', targetSide: 'ai2', opponent: 'ai3'
   }],
   pendingCardPick: {
     type: 'cardPick', zone: 'ai2Graveyard', zones: ['ai2Graveyard', 'aiGraveyard'], candidateIds: ['ai2_g1', 'ai_g1'],

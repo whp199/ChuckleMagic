@@ -33,6 +33,7 @@ import { compiledSpellEffects, compiledSpellTargetSpec, fightSpellShape, sequenc
   soleFight, collapsedModeAbility } from './abilities';
 import { computeStatics, effectiveStats } from './statics';
 import { effectiveTypeLine } from './replacements';
+import { creatureTypeNames } from './creatureTypeEffects';
 import { canTarget } from './targeting';
 import { findPermanent, liveSeats, opponentsOf, zoneKey, seatIsAi, seatIsHuman, labelFor } from './seats';
 import { sequencedTargetLegal, legalSequencedTargets, aiFightTarget, aiFightPair, permanentValue } from './sequencedTargets';
@@ -82,6 +83,8 @@ export const fightMutations = (state, a, b, { bonusA = 0 } = {}) => {
   const powerB = Math.max(0, effectiveStats(state, b.card).power);
   const hit = (from, to, amount) => ({ type: 'DAMAGE_CREATURE', cardId: to.card.instanceId, amount,
     sourceCard: sourceSnapshot(from.card), sourceSide: from.seat, sourceName: from.card.name });
+  // One that fights itself deals itself twice its power (CR 701.14c).
+  if (a.card.instanceId === b.card.instanceId) return powerB > 0 ? [hit(b, b, 2 * powerB)] : [];
   return [...(powerA > 0 ? [hit(a, b, powerA)] : []), ...(powerB > 0 ? [hit(b, a, powerB)] : [])];
 };
 
@@ -159,7 +162,7 @@ export const resolveFightAbility = ({ state, item: rawItem, card, controller, ct
   const target = liveObject(state, item.targetCardId, Object.hasOwn(item, 'targetEnteredAt') ? item.targetEnteredAt : undefined);
   const source = liveObject(state, original.instanceId, original.enteredAt ?? undefined);
   const sourceForTargeting = source?.card || original;
-  if (!target || !isCreatureNow(target.card, statics) || target.card.instanceId === original.instanceId ||
+  if (!target || !isCreatureNow(target.card, statics) ||
       !spec?.legal(target.card, statics, state) || !canTarget(sourceForTargeting, controller, target.card, target.seat, statics)) {
     return { handled: true, state: finish(state, item, controller, ctx, card, [],
       [`[Fizzle] "${card.name}" has no legal creature to fight and does nothing.`]) };
@@ -233,11 +236,11 @@ export const resolveFightSpell = ({ state, item, card, controller, ctx }) => {
   // EDHREC cluster 554 (review) — the bite's own first sentence: a +1/+1
   // counter (Felling Blow), the pump as a counter instead on a Mount (Throw
   // from the Saddle), keywords until end of turn (Nature's Way).
-  const mount = !!shape?.mountCounter && /\bmount\b/i.test(effectiveTypeLine(first.card, statics).split(/\s[—–-]\s|—/)[1] || '');
+  const mount = !!shape?.mountCounter && creatureTypeNames(first.card, statics).includes('Mount');
   const pump = [...(shape && (shape.power || shape.toughness) && !mount
     ? [{ type: 'GRANT_TEMP', cardIds: [first.card.instanceId], tempPower: shape.power, tempToughness: shape.toughness }] : []),
   ...(shape?.keywords?.length ? [{ type: 'GRANT_TEMP', cardIds: [first.card.instanceId], flags: shape.keywords }] : []),
-  ...(shape?.counterFirst || mount ? [{ type: 'ADD_COUNTER', cardId: first.card.instanceId, counterType: '+1/+1', amount: 1 }] : []),
+  ...(shape?.counterFirst || mount ? [{ type: 'ADD_COUNTER', cardId: first.card.instanceId, counterType: '+1/+1', amount: Number(shape.counterFirst) || 1 }] : []),
   ...(legendaryCounter ? [{ type: 'ADD_COUNTER', cardId: first.card.instanceId, counterType: shape.counterIfLegendary, amount: 1 }] : [])];
   const bonus = (shape?.power || 0) + (legendaryCounter ? 1 : 0);
   // EDHREC cluster 554 (review) — Self-Destruct: X damage to the other target
@@ -267,11 +270,11 @@ export const resolveFightSpell = ({ state, item, card, controller, ctx }) => {
   // EDHREC cluster 554 (review) — the bite after its pump, keywords or
   // counter: the FIGHT mutation reads the creature's power as it applies,
   // after them (a doubled counter included).
-  if (shape?.oneSided && (shape.liveBite || shape.counterFirst || shape.mountCounter || shape.keywords) && !second.player) {
+  if ((shape?.oneSided || shape?.counterFirst) && (shape.liveBite || shape.counterFirst || shape.mountCounter || shape.keywords) && !second.player) {
     const fight = { type: 'FIGHT', firstId: first.card.instanceId, secondId: second.card.instanceId,
-      firstEnteredAt: first.card.enteredAt ?? null, secondEnteredAt: second.card.enteredAt ?? null, oneSided: true, sourceName: card.name };
+      firstEnteredAt: first.card.enteredAt ?? null, secondEnteredAt: second.card.enteredAt ?? null, oneSided: !!shape.oneSided, sourceName: card.name };
     return { handled: true, state: finish(state, item, controller, ctx, card, [...pump, fight, ...after],
-      [`${label}: "${first.card.name}" deals damage equal to its power to "${second.card.name}".`]) };
+      [`${label}: "${first.card.name}" ${shape.oneSided ? 'deals damage equal to its power to' : 'fights'} "${second.card.name}".`]) };
   }
   if (shape?.oneSided) {
     // EDHREC cluster 537 — "deals twice that much damage" (Chocobo Kick kicked).

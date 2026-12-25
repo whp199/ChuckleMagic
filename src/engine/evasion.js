@@ -11,7 +11,9 @@ export const LANDWALK_KEYWORDS = ['swampwalk','islandwalk','forestwalk','mountai
 // Defector Mite: "Skrelv can't block."): the whole name or the part before
 // its comma.
 const selfNamed = (line, name) => {
-  const text = String(line || '').trim();
+  // CR 207.2c — an ability word or a flavor word before the line says nothing
+  // of its own ("Fear Gas — Wraith can't be blocked.").
+  const text = String(line || '').trim().replace(/^[A-Z][\w'’ -]{1,40} — (?=\S)/, '');
   const full = String(name || '').trim(), short = full.split(',')[0].trim();
   // EDHREC cluster 330 — a double-faced card's face by its own name ("Norman
   // Osborn can't be blocked." on Norman Osborn // Green Goblin).

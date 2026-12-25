@@ -1,12 +1,11 @@
 // 0.7.19 adversarial review — the blink family's nine confirmed findings,
-// pinned. The clause reader (blinkClauseFor) must read THE blink sentence of
-// the clause the wrapper serves, and everything unreadable must resolve as
-// the pre-0.7.19 no-op rather than widening into a real action.
+// pinned. Since 0.102 the compiled ability is read (blinkShape.js), one for
+// every trigger, and nothing it cannot read may widen into a real action.
 //
 // Every oracle string is real Scryfall text.
 
 import { describe, it, expect } from 'vitest';
-import { getEffectTargetSpec } from '../effects';
+import { triggerTargetSpec } from '../abilities';
 import { emitEvent } from '../events';
 import { resolveScriptedItem } from '../resolution';
 import { progressPhase } from '../../services/gameEngine';
@@ -46,7 +45,7 @@ describe("'you control' with a two-word noun phrase narrows instead of widening"
   it("the AI's Teleportation Circle never blinks the player's creature", () => {
     const circle = card('Teleportation Circle', 'Enchantment', TELEPORTATION_CIRCLE,
       { owner: 'ai', power: null, toughness: null, instanceId: 'bf_circle' });
-    const golem = card('Golem', 'Artifact Creature — Golem', '', { owner: 'ai', instanceId: 'bf_golem' });
+    const golem = card('Golem', 'Artifact Creature — Golem', 'When this creature enters, you gain 2 life.', { owner: 'ai', instanceId: 'bf_golem' });
     const bear = card('Grizzly Bears', 'Creature — Bear', '', { instanceId: 'bf_pbear' });
     const { state, item } = endStepWrapper('ai', [circle, golem], 'Teleportation Circle');
     expect(item).toBeTruthy();
@@ -54,32 +53,30 @@ describe("'you control' with a two-word noun phrase narrows instead of widening"
     const out = resolveScriptedItem(withPlayer, item, {});
     expect(out.handled).toBe(true);
     const log = out.state.logHistory.join('\n');
-    expect(log).not.toMatch(/blinks "Grizzly Bears"/);
-    expect(log).toMatch(/blinks "Golem"/);
+    expect(log).not.toMatch(/Grizzly Bears/);
+    expect(log).toMatch(/"Golem" moves to AI's exile[^]*"Golem" enters the Battlefield/);
   });
 
   it('the spec knows both the side and the type disjunction', () => {
     const circle = card('Teleportation Circle', 'Enchantment', TELEPORTATION_CIRCLE,
       { power: null, toughness: null });
     const { item } = endStepWrapper('player', [circle], 'Teleportation Circle');
-    const spec = getEffectTargetSpec(item.card);
-    expect(spec.side).toBe('own');
+    const spec = triggerTargetSpec(item.card.ability, item.card.originalCard);
+    expect(spec.ownSideOnly).toBe(true);
     expect(spec.legal(card('Rock', 'Artifact', ''))).toBe(true);
     expect(spec.legal(card('Aura', 'Enchantment', ''))).toBe(false);
   });
 });
 
-describe('unreadable clauses resolve as the honest no-op, never a wrong action', () => {
-  it('Soulherder (two trigger clauses, unstamped wrapper) does not self-blink', () => {
+describe('a clause with nothing to exile does nothing, never a wrong action', () => {
+  it('Soulherder (two trigger clauses) does not blink itself', () => {
     const soulherder = card('Soulherder', 'Creature — Spirit Cleric', SOULHERDER,
       { owner: 'ai', instanceId: 'bf_soul' });
     const { state, item } = endStepWrapper('ai', [soulherder], 'Soulherder');
-    expect(item).toBeTruthy();
-    const out = resolveScriptedItem(state, item, {});
-    expect(out.handled).toBe(true);
-    const log = out.state.logHistory.join('\n');
-    expect(log).not.toMatch(/blinks "Soulherder"/);
-    expect(log).toMatch(/no target to blink/);
+    const out = item ? resolveScriptedItem(state, item, {}).state : state;
+    expect(out.stack).toEqual([]);
+    expect(out.aiBattlefield).toHaveLength(1);
+    expect(out.logHistory.join('\n')).not.toMatch(/"Soulherder" (?:moves|enters)/);
   });
 
   it("Airbender Ascension's quest-counter intervening-if is not walked past", () => {
@@ -87,10 +84,9 @@ describe('unreadable clauses resolve as the honest no-op, never a wrong action',
       { owner: 'ai', power: null, toughness: null, instanceId: 'bf_asc' });
     const bear = card('Grizzly Bears', 'Creature — Bear', '', { owner: 'ai', instanceId: 'bf_abear' });
     const { state, item } = endStepWrapper('ai', [asc, bear], 'Airbender Ascension');
-    if (!item) return; // routed off the family entirely — equally safe
-    const out = resolveScriptedItem(state, item, {});
-    expect(out.handled).toBe(true);
-    expect(out.state.logHistory.join('\n')).not.toMatch(/blinks/);
+    // CR 603.4: without the four counters the ability does not even trigger.
+    expect(item).toBeUndefined();
+    expect(state.aiBattlefield.map(c => c.name)).toEqual(['Airbender Ascension', 'Grizzly Bears']);
   });
 });
 

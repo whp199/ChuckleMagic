@@ -57,7 +57,7 @@ const triggerItem = (original, controller, over = {}) => ({
   instanceId: 'g4_item',
   card: { ...original, isTrigger: true, originalCard: original, typeLine: 'Triggered Ability' },
   controller,
-  triggerContext: { eventType: 'cast' },
+  triggerContext: { eventType: 'cast', subject: card('Opt', 'Instant', { instanceId: 'g4_cast' }) },
   countered: false,
   ...over
 });

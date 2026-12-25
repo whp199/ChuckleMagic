@@ -66,7 +66,7 @@ describe('the handlers behind the bar', () => {
     expect(guard).toBeGreaterThan(-1);
     expect(body).toContain('blockWindowOf(live).pendingSeat !== seat)) return false;');
     expect(body.indexOf('!sandboxMode')).toBeLessThan(guard);
-    expect(guard).toBeLessThan(body.indexOf('recordHistory()'));
+    expect(guard).toBeLessThan(body.indexOf('recordHistory('));
     expect(guard).toBeLessThan(body.indexOf('beginChosenBlocks'));
   });
 

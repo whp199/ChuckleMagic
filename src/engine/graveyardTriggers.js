@@ -5,8 +5,10 @@ import {normalizeCounters} from '../services/rules';
 import {graveyardCharacteristics} from './graveyardCollectors';
 import {graveyardTriggerAbilities,graveyardArrivalEffect,ownGraveyardArrival,arrivalOnceSpent} from './graveyardTriggerShape';
 import {turnOrdinal} from './phases';
+import {saying} from './fieldTexts';
 
-export const hasGraveyardTrigger=state=>liveSeats(state).some(side=>(state[zoneKey(side,'Battlefield')]||[]).some(c=>graveyardTriggerAbilities(c).length));
+const saysGraveyard=text=>/graveyard/i.test(text);
+export const hasGraveyardTrigger=state=>liveSeats(state).some(side=>saying(state[zoneKey(side,'Battlefield')],saysGraveyard).some(c=>graveyardTriggerAbilities(c).length));
 export const graveyardTriggersForBatch=(before,state,owner,arriving,makeId)=>{
  const cards=arriving.map(graveyardCharacteristics),statics=computeStatics(state),items=[];
  for(const controller of liveSeats(state))for(const source of state[zoneKey(controller,'Battlefield')]||[]){

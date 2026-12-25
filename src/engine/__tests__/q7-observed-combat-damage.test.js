@@ -23,6 +23,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { emitEvent } from '../events';
+import { resolveScriptedItem } from '../resolution';
 
 const card = (name, typeLine, rulesText, over = {}) => ({
   instanceId: over.instanceId || `q7_${name.replace(/\W/g, '')}`,
@@ -149,18 +150,17 @@ describe('Q7 — the other three observers the same mode was hiding', () => {
   });
 });
 
-describe('Q7 — the SELF half is untouched, including its registry entries', () => {
+describe('Q7 — the SELF half is untouched', () => {
   it('a self-trigger by NAME still fires deterministically', () => {
-    // Lathril is the regression this mode change nearly broke: the observed
-    // branch passed `payload` where subject mode passed `damage`, so its
-    // registry entry counted nothing and made zero Elf Warriors. Both halves
-    // supply `damage` now.
+    // Lathril is the regression this mode change nearly broke: with no amount
+    // handed on she made zero Elf Warriors.
     const lathril = card('Lathril, Blade of the Elves', 'Legendary Creature — Elf Noble',
       'Menace\nWhenever Lathril, Blade of the Elves deals combat damage to a player, create that many 1/1 green Elf Warrior creature tokens.',
       { owner: 'ai', instanceId: 'q7_lathril' });
     const res = connect(board({ aiBattlefield: [lathril] }), lathril, 'ai', 3);
-    expect(res.fired).toEqual(['Lathril, Blade of the Elves']);
-    expect(res.state.aiBattlefield.filter(c => (c.name || '').includes('Elf Warrior'))).toHaveLength(3);
+    expect([...res.fired, ...res.stacked]).toEqual(['Lathril, Blade of the Elves']);
+    const done = res.state.stack.length ? resolveScriptedItem(res.state, res.state.stack[0]).state : res.state;
+    expect(done.aiBattlefield.filter(c => (c.name || '').includes('Elf Warrior'))).toHaveLength(3);
   });
 
   it('a card with no combat-damage clause at all stays silent', () => {

@@ -8,6 +8,7 @@ import {hasGraveyardTrigger,graveyardTriggersForBatch} from './graveyardTriggers
 import {applyGraveyardReplacements,selfArrivalAbility,selfArrivalItem} from './graveyardReplacement';
 import {stampArrivalOnce} from './graveyardTriggerShape';
 import {noteGraveyardArrivals,noteDescended} from './graveyardArrivalLedger';
+import {hasGraveyardCardListener,announceGraveyardCards} from './graveyardCardTriggers';
 
 // Observe each arrival after its destination is committed, including spells,
 // mill, discard, and death. An arrival stamp prevents an enclosing mutation
@@ -24,7 +25,7 @@ export const observeGraveyardArrivals = (before,state,ctx={}) => {
  const selfWatch=liveSeats(state).some(side=>{const key=zoneKey(side,'Graveyard');if(before?.[key]===state[key])return false;
   const had=new Set((before?.[key]||[]).map(c=>c.instanceId));
   return (state[key]||[]).some(c=>!c.graveyardArrivalId&&!had.has(c.instanceId)&&selfArrivalAbility(c));});
- if(!selfWatch&&!hasSuspendGraveyardObserver(state)&&!hasGraveyardCollector(state)&&!hasGraveyardTrigger(state))return state;
+ if(!selfWatch&&!hasSuspendGraveyardObserver(state)&&!hasGraveyardCollector(state)&&!hasGraveyardTrigger(state)&&!hasGraveyardCardListener(state))return state;
  let next=state;
  for(const side of liveSeats(state)){
   const key=zoneKey(side,'Graveyard'),previous=new Set((before[key]||[]).map(c=>c.instanceId));
@@ -46,6 +47,7 @@ export const observeGraveyardArrivals = (before,state,ctx={}) => {
    ...items.map(item=>`[Trigger] "${item.card.originalCard.name}" observes ${item.triggerContext.subjects.length} card(s) entering ${side.toUpperCase()}'s graveyard.`)]});
   // EDHREC cluster 370 — a once-each-turn arrival trigger is spent for the turn.
   for(const item of items)if(item.card.ability?.oncePerTurn)next=stampArrivalOnce(next,item.card.originalCard,item.controller,item.card.ability);
+  next=announceGraveyardCards(before,next,side,stamped,ctx);
  }
  return orderSimultaneousTriggers(next,before.stack||[]);
 };

@@ -6,7 +6,8 @@ import { describe, it, expect } from 'vitest';
 import {
   costAdjustmentFor, adjustCost, effectiveCost, computeStatics, staticsFor, hasKeywordWithStatics
 } from '../statics';
-import { matchEffect, parseFilteredWipe, BLINK_RE, MULTI_BLINK_RE } from '../effects';
+import { compileAbilities, compiledSpellTargetSpec, parseEffectAtoms } from '../abilities';
+import { resolveScriptedItem } from '../resolution';
 import { parseManaCost } from '../../services/rules';
 
 const card = (name, rulesText, over = {}) => ({
@@ -139,82 +140,57 @@ describe('S4 — keyword-only grants (no P/T)', () => {
 });
 
 describe('S5 — filtered board wipes', () => {
+  const wipe = text => parseEffectAtoms(text)[0];
+
   it('parses both directions', () => {
-    expect(parseFilteredWipe('Destroy all creatures with mana value 3 or less'))
-      .toEqual({ type: 'creature', value: 3, direction: 'less' });
-    expect(parseFilteredWipe('Destroy all creatures with mana value 4 or greater'))
-      .toEqual({ type: 'creature', value: 4, direction: 'greater' });
-    expect(parseFilteredWipe('Destroy all creatures')).toBeNull();
+    expect(wipe('Destroy all creatures with mana value 3 or less')).toMatchObject({ kind: 'wipe', filter: 'creature', mvMax: 3 });
+    expect(wipe('Destroy all creatures with mana value 4 or greater')).toMatchObject({ kind: 'wipe', filter: 'creature', mvMin: 4 });
+    expect(wipe('Destroy all creatures').mvMax ?? wipe('Destroy all creatures').mvMin).toBeUndefined();
   });
 
-  it('emits a bounded DESTROY_ALL', () => {
-    const command = card('Austere Command', '• Destroy all creatures with mana value 3 or less.',
-      { typeLine: 'Sorcery', power: null, toughness: null });
-    const entry = matchEffect(command);
-    expect(entry.id).toBe('filtered-wipe');
-    const res = entry.resolve({ state: baseState(), item: { card: command, controller: 'player' }, controller: 'player' });
-    const wipe = res.mutations.find(m => m.type === 'DESTROY_ALL');
-    expect(wipe.filter).toMatchObject({ types: ['creature'], mvMax: 3 });
-  });
-
-  it('"or greater" uses the lower bound', () => {
-    const command = card('Austere Command', '• Destroy all creatures with mana value 4 or greater.',
-      { typeLine: 'Sorcery', power: null, toughness: null });
-    const res = matchEffect(command).resolve({
-      state: baseState(), item: { card: command, controller: 'player' }, controller: 'player'
-    });
-    expect(res.mutations.find(m => m.type === 'DESTROY_ALL').filter).toMatchObject({ mvMin: 4 });
+  it('destroys only what the bound admits', () => {
+    const command = text => card('Austere Command', text, { typeLine: 'Sorcery', power: null, toughness: null });
+    const small = card('Small', '', { instanceId: 'small', cmc: 3 }), big = card('Big', '', { instanceId: 'big', cmc: 4 });
+    const left = text => { const item = { id: 's', card: command(text), controller: 'player' };
+      return resolveScriptedItem(baseState({ stack: [item], aiBattlefield: [small, big] }), item, {}).state.aiBattlefield.map(c => c.name); };
+    expect(left('Destroy all creatures with mana value 3 or less.')).toEqual(['Big']);
+    expect(left('Destroy all creatures with mana value 4 or greater.')).toEqual(['Small']);
   });
 });
 
 describe('S5 — blink', () => {
-  // NOTE: an earlier version of this block filtered the cases by BLINK_RE
-  // before asserting, which made it pass vacuously while the regex matched
-  // none of them. Assert membership directly — never filter the input to a
-  // test by the thing under test.
+  const FLICKER = "Exile target creature you control, then return it to the battlefield under its owner's control.";
+  const flicker = card('Momentary Blink', FLICKER, { typeLine: 'Instant', power: null, toughness: null });
+  const atomsOf = text => compileAbilities(card('Any', text, text.startsWith('Exile') ? { typeLine: 'Instant', power: null, toughness: null } : {}))
+    .flatMap(a => a.effects || []).map(e => e.kind);
   it.each([
     ['Felidar Guardian', 'When this creature enters, you may exile another target permanent you control, then return it to the battlefield under its owner\'s control.'],
     ['Flickerwisp', 'Flying\nWhen this creature enters, exile another target permanent. Return that card to the battlefield under its owner\'s control at the beginning of the next end step.'],
-    ['Momentary Blink', 'Exile target creature you control, then return it to the battlefield under its owner\'s control.']
+    ['Momentary Blink', FLICKER]
   ])('%s is a single-target blink', (_n, text) => {
-    expect(BLINK_RE.test(text)).toBe(true);
-    expect(MULTI_BLINK_RE.test(text)).toBe(false);
+    expect(atomsOf(text)).toContain('blinkTarget');
   });
 
   it.each([
     ['Displace', 'Exile up to two target creatures you control, then return those cards to the battlefield under their owners\' control.'],
     ['Ghostly Flicker', 'Exile two target artifacts, creatures, and/or lands you control, then return those cards to the battlefield under your control.']
-  ])('%s is multi-target and is left to the enactor', (name, text) => {
-    // Blinking only the first of two would be worse than not reading the card
-    expect(MULTI_BLINK_RE.test(text)).toBe(true);
-    expect(matchEffect(card(name, text, { typeLine: 'Instant', power: null, toughness: null }))?.id)
-      .not.toBe('blink');
+  ])('%s is multi-target, never the first of two', (_n, text) => {
+    expect(atomsOf(text)).not.toContain('blinkTarget');
   });
 
   it('exiles and returns, so the ETB fires again', () => {
-    const flicker = card('Momentary Blink',
-      'Exile target creature you control, then return it to the battlefield under its owner\'s control.',
-      { typeLine: 'Instant', power: null, toughness: null });
-    const bear = card('Grizzly Bears', 'When this creature enters, draw a card.',
-      { instanceId: 'gb1', typeLine: 'Creature — Bear' });
-    const state = baseState({ playerBattlefield: [bear] });
-    const entry = matchEffect(flicker);
-    expect(entry.id).toBe('blink');
-    const res = entry.resolve({
-      state, item: { card: flicker, controller: 'player', targetCardId: 'gb1' }, controller: 'player'
-    });
-    const moves = res.mutations.filter(m => m.type === 'MOVE_CARD');
-    expect(moves.map(m => m.to)).toEqual(['exile', 'battlefield']);
-    expect(moves.every(m => m.cardId === 'gb1')).toBe(true);
+    const bear = card('Grizzly Bears', 'When this creature enters, draw a card.', { instanceId: 'gb1', typeLine: 'Creature — Bear' });
+    expect(compiledSpellTargetSpec(flicker)).toMatchObject({ ownSideOnly: true });
+    const item = { id: 's', card: flicker, controller: 'player', targetCardId: 'gb1' };
+    const out = resolveScriptedItem(baseState({ stack: [item], playerBattlefield: [bear], playerExile: [], aiExile: [] }), item, { forceStackTriggers: true }).state;
+    expect(out.playerBattlefield.map(c => c.instanceId)).toEqual(['gb1']);
+    expect(out.playerExile).toEqual([]);
+    expect(out.stack.map(i => i.card.originalCard?.name)).toEqual(['Grizzly Bears']);
   });
 
   it('resolves harmlessly when the target is gone', () => {
-    const flicker = card('Momentary Blink',
-      'Exile target creature you control, then return it to the battlefield under its owner\'s control.',
-      { typeLine: 'Instant', power: null, toughness: null });
-    const res = matchEffect(flicker).resolve({
-      state: baseState(), item: { card: flicker, controller: 'player', targetCardId: 'gone' }, controller: 'player'
-    });
-    expect(res.mutations.every(m => m.type === 'LOG_MESSAGE')).toBe(true);
+    const item = { id: 's', card: flicker, controller: 'player', targetCardId: 'gone' };
+    const out = resolveScriptedItem(baseState({ stack: [item], playerExile: [], aiExile: [] }), item, {}).state;
+    expect([out.stack.length, out.playerBattlefield.length, out.playerExile.length]).toEqual([0, 0, 0]);
   });
 });

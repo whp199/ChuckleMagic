@@ -14,6 +14,8 @@
 //   Oriq Loremage    "{T}: Search your library for a card, put it into your
 //                    graveyard, then shuffle. If it's an instant or sorcery
 //                    card, put a +1/+1 counter on this creature."
+//   Dina's Guidance  "… for a creature card, reveal it, put it into your
+//                    hand or graveyard, then shuffle."
 //
 // Two questions, asked through the resolution-choice channel so any seat can
 // be asked: the SEARCHER (the controller) picks from their library — as many
@@ -125,6 +127,10 @@ const chooseStage = (state, item, p, ctx) => {
   const atom = p.atom, lib = state[zoneKey(item.controller, 'Library')] || [];
   const found = p.foundIds.map(id => lib.find(c => c.instanceId === id)).filter(Boolean);
   if (!atom.chooser || !found.length) return settleAll(state, item, { ...p, chosenIds: [] }, ctx);
+  // Dina's Guidance: the one card found, to the hand or to the graveyard; an engine seat keeps it.
+  if (atom.either) return seatIsHuman(state, item.controller) ? { ...state, pendingResolutionChoice: ask(item, { ...p, stage: 'choose' }, item.controller, {
+    kind: 'options', labels: ['Put it into your hand', 'Put it into your graveyard'], min: 1, max: 1,
+    prompt: `"${sourceOf(item).name}": where do you put "${found[0].name}"?` }) } : settleAll(state, item, { ...p, chosenIds: [] }, ctx);
   const k = Math.min(atom.chosenCount, found.length);
   // Everything goes one way: nothing to choose.
   if (k === found.length) return settleAll(state, item, { ...p, chosenIds: found.map(c => c.instanceId) }, ctx);
@@ -153,6 +159,7 @@ registerResumer(SPLIT_SEARCH_KEY, (req, ctx) => ({
       if (picked.length < min || (p.atom.differentNames && !distinctNames(picked))) return { ...state, pendingResolutionChoice: req };
       return chooseStage(state, item, { ...p, stage: 'choose', foundIds: picked.map(c => c.instanceId) }, ctx);
     }
+    if (p.atom.either) return settleAll(state, item, { ...p, chosenIds: answer === 1 ? p.foundIds : [] }, ctx);
     const valid = ids.filter(id => p.foundIds.includes(id));
     const k = Math.min(p.atom.chosenCount, p.foundIds.length);
     if (valid.length !== k) return { ...state, pendingResolutionChoice: req };

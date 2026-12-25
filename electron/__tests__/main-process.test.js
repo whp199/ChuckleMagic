@@ -40,7 +40,7 @@ const copy = (options = {}) => {
 };
 
 /** Loads main.cjs against a stand-in Electron and lets it get as far as a window, or away. */
-const start = async ({ first = true } = {}) => {
+const start = async ({ first = true, switches = {} } = {}) => {
   const handlers = new Map();
   const events = new Map();
   const updaterEvents = new Map();
@@ -60,6 +60,7 @@ const start = async ({ first = true } = {}) => {
     focus() { this.calls.push('focus'); }
   }
   const app = {
+    commandLine: { hasSwitch: name => name in switches, appendSwitch: (name, value) => { switches[name] = value; } },
     getPath: () => profile,
     getVersion: () => '0.0.0',
     isPackaged: false,
@@ -88,6 +89,17 @@ const start = async ({ first = true } = {}) => {
   await vi.waitFor(() => expect(windows.length + app.quit.mock.calls.length).toBeGreaterThan(0), { interval: 1 });
   return { app, windows, emit: (name, ...args) => events.get(name)(...args), emitUpdater: (name) => updaterEvents.get(name)(), ask: (channel, ...args) => handlers.get(channel)({}, ...args) };
 };
+
+describe('the page\'s memory', () => {
+  it('is collected sooner, unless the player has flags of their own', async () => {
+    const ours = {};
+    await start({ switches: ours });
+    expect(ours).toEqual({ 'js-flags': '--memory-saver-mode --min-semi-space-size=16' });
+    const theirs = { 'js-flags': '--max-old-space-size=8192' };
+    await start({ switches: theirs });
+    expect(theirs).toEqual({ 'js-flags': '--max-old-space-size=8192' });
+  });
+});
 
 describe('one running copy per profile', () => {
   it('opens a window in the first copy', async () => {

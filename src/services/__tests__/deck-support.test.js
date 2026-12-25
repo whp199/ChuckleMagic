@@ -114,6 +114,12 @@ describe('the sentences', () => {
     expect(gapLabel({ level: 'none' })).toBe('Needs the AI judge');
     expect(gapLabel({ level: 'partial', served: 2, total: 3 })).toBe('Engine runs 2 of 3 parts');
   });
+  it('says of a card known to play wrongly what goes wrong, in place of a share of its parts', () => {
+    const index = { ...INDEX, partial: { ...INDEX.partial, 'Odd Counter': [1, 2, 'Nobody is asked to pay.'] } };
+    const { gaps } = summarizeDeckSupport({ cards: names('Odd Counter', 'Island'), index, recordOf: known() });
+    expect(gaps).toEqual([{ name: 'Odd Counter', count: 1, level: 'partial', served: 1, total: 2, fault: 'Nobody is asked to pay.', leader: false }]);
+    expect(gapLabel(gaps[0])).toBe('Known fault: Nobody is asked to pay.');
+  });
 });
 
 describe('the note', () => {

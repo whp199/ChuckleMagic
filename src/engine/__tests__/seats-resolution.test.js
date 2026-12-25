@@ -553,6 +553,8 @@ describe('1E — two-seat regression: the pay-gate and the may-gate for `ai` dee
         aiLibrary: [], aiLife: 42, stack: [], drawsThisTurn:{ai:3}, lifeGainedThisTurn: { ai: 2 },
         // EDHREC cluster 284 — the turn's discards, per seat (The Raven Man).
         discardsThisTurn: { ai: 2 },
+        // ... and which cards went to each graveyard (Ravenous Trap).
+        cardsBuriedThisTurn: { ai: ['s1e_h2', 's1e_h1', 's1e_td'] },
         logHistory: [
           '[Pay-gate] "Thrilling Discovery": AI pays (discard 2 card(s)).',
           'AI life total changes by +2 (New: 42 HP).',
@@ -612,6 +614,7 @@ describe('1E — two-seat regression: the pay-gate and the may-gate for `ai` dee
       handled: true,
       state: twoSeatState({
         aiBattlefield: [mystic], stack: [], playerGraveyard: [yours.card],
+        cardsBuriedThisTurn: { player: ['s1e_overrun'] },
         logHistory: [
           '[May] "Frilled Mystic": AI takes it — you may counter target spell.',
           '"Overrun" is countered and leaves the stack for its owner’s graveyard.',

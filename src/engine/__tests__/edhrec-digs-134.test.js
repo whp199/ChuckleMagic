@@ -408,6 +408,11 @@ describe('134c: the battlefield', () => {
     expect(names(kept.aiLibrary)).toEqual(['Opt', 'Forest']);
     const shell = card('Fecund Greenshell', 'ai'), shellAbility = trigger('Fecund Greenshell');
     expect(names(run(board({ aiBattlefield: [shell], aiLibrary: aiLib('Opt', 'Forest') }), shellAbility, shell).aiHand)).toEqual(['Opt']);
+    // A person who leaves the land out gets it into the hand as well: "Otherwise".
+    const mine = card('Fecund Greenshell'), asked = run(human(board({ playerBattlefield: [mine], playerLibrary: lib('Forest', 'Opt') }), 'player'), shellAbility, mine, 'player');
+    expect(asked.pendingResolutionChoice).toMatchObject({ min: 0, max: 1 });
+    const left = answerResolutionChoice(asked, [], ctx);
+    expect([names(left.playerHand), names(left.playerLibrary)]).toEqual([['Forest'], ['Opt']]);
   });
 });
 
@@ -462,9 +467,9 @@ describe('the sweep: gains beyond the plan, and two refusals made honest', () =>
     expect(names(done.aiBattlefield)).toContain('Shivan Dragon');
     expect(names(done.aiBattlefield)).not.toContain('Grizzly Bears');
   });
-  it("a trigger's search capped at mana value X stays unread (Invasion of Ikoria has no X to read)", () => {
+  it("a trigger's search capped at mana value X is read on the entry of the permanent cast with it (Invasion of Ikoria, CR 107.3m)", () => {
     const siege = compileAbilities(card('Invasion of Ikoria // Zilortha, Apex of Ikoria')).find(a => a.kind === 'triggered');
-    expect(siege.effects[0].kind).toBe('unparsed');
+    expect(siege.effects[0]).toMatchObject({ kind: 'search', zones: ['library', 'graveyard'], filter: { excludedTypes: ['human'], mvMax: 'X' } });
   });
   // EDHREC cluster 414 — the matcher reads "with toughness greater than its power" now.
   it("Fecund Greenshell's qualifier is read, so its trigger is reachable (the matcher's own vocabulary)", () => {

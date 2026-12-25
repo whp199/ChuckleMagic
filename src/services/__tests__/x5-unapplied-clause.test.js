@@ -164,5 +164,12 @@ describe('X5 — a described half that never happened is called out', () => {
       const bare = { name: 'Bare Trigger', isTrigger: true, originalCard: asCard('breach the multiverse') };
       expect(unappliedClauseNotes(bare, []).join('\n')).toMatch(/onto the battlefield/);
     });
+    it('a judge that says an unread trigger did not trigger has left nothing undone', () => {
+      const search = 'At the beginning of your end step, if you sacrificed a Food this turn, search your library for a basic land card, put that card onto the battlefield tapped, then shuffle.';
+      const item = { name: 'End Step Trigger', isTrigger: true, rulesText: search, ability: { unreadTrigger: 'if you sacrificed a Food this turn' } };
+      expect(unappliedClauseNotes(item, [{ type: 'LOG_MESSAGE', message: 'It does not trigger.' }])).toEqual([]);
+      expect(unappliedClauseNotes({ ...item, ability: {} }, [{ type: 'LOG_MESSAGE', message: 'It does not trigger.' }]).join('\n')).toMatch(/onto the battlefield/);
+      expect(unappliedClauseNotes(item, [{ type: 'DRAW_CARDS', amount: 1 }]).join('\n')).toMatch(/onto the battlefield/);
+    });
   });
 });

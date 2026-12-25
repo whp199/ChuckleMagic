@@ -24,6 +24,7 @@ import {
   compileAbilities, compiledSpellEffects, toMutations, parseEffectAtoms, evaluateCondition,
   solePayGateShape
 } from '../abilities';
+import { interveningConditionHolds } from '../abilityTriggers';
 
 const card = (name, rulesText, over = {}) => ({
   instanceId: 'player_c1', owner: 'player', name, typeLine: 'Creature — Elf',
@@ -101,9 +102,19 @@ describe('board conditionals — "if you control <X>"', () => {
   const elite = card("Dwynen's Elite",
     'When this creature enters, if you control another Elf, create a 1/1 green Elf Warrior creature token.');
   const trigger = (c) => compileAbilities(c).find(a => a.kind === 'triggered');
+  // CR 603.4 — said right after the event, the "if" decides whether the ability
+  // triggers at all, and is asked again as it resolves.
+  const triggers = state => interveningConditionHolds(trigger(elite), { state, controller: 'player', card: elite, sourceCard: elite, subject: elite });
+  // Said anywhere else it belongs to the instruction, and is asked only then.
+  const instruction = { effects: parseEffectAtoms('if you control another Elf, create a 1/1 green Elf Warrior creature token.') };
 
-  it('compiles to a conditional atom carrying its consequence', () => {
-    const atoms = trigger(elite).effects;
+  it('compiles to an intervening if beside its consequence', () => {
+    expect(trigger(elite).interveningIf).toMatchObject({ condition: { filter: 'elf', min: 1, another: true } });
+    expect(trigger(elite).effects.map(a => a.kind)).toEqual(['token']);
+  });
+
+  it('compiles to a conditional atom carrying its consequence as an instruction', () => {
+    const atoms = instruction.effects;
     expect(atoms.map(a => a.kind)).toEqual(['conditional']);
     expect(atoms[0].condition).toEqual({ filter: 'elf', min: 1, another: true });
     expect(atoms[0].then.map(a => a.kind)).toEqual(['token']);
@@ -113,11 +124,14 @@ describe('board conditionals — "if you control <X>"', () => {
     const state = stateWith(field(2, 'Creature — Elf'));
     const muts = toMutations(trigger(elite), { controller: 'player', sourceCard: elite, state });
     expect(muts.map(m => m.type)).toEqual(['CREATE_TOKEN']);
+    expect(triggers(state)).toBe(true);
+    expect(toMutations(instruction, { controller: 'player', sourceCard: elite, state }).map(m => m.type)).toEqual(['CREATE_TOKEN']);
   });
 
   it('does NOT fire when it does not', () => {
     const state = stateWith(field(2, 'Creature — Goblin'));
-    const muts = toMutations(trigger(elite), { controller: 'player', sourceCard: elite, state });
+    expect(triggers(state)).toBe(false);
+    const muts = toMutations(instruction, { controller: 'player', sourceCard: elite, state });
     expect(muts.some(m => m.type === 'CREATE_TOKEN')).toBe(false);
   });
 
@@ -126,7 +140,7 @@ describe('board conditionals — "if you control <X>"', () => {
     // rung reads as "fall through to the enactor" — and the enactor, not
     // knowing the condition failed, would create the token anyway.
     const state = stateWith(field(2, 'Creature — Goblin'));
-    const muts = toMutations(trigger(elite), { controller: 'player', sourceCard: elite, state });
+    const muts = toMutations(instruction, { controller: 'player', sourceCard: elite, state });
     expect(muts).toHaveLength(1);
     expect(muts[0].type).toBe('LOG_MESSAGE');
     expect(muts[0].message).toMatch(/condition not met/i);
@@ -136,19 +150,20 @@ describe('board conditionals — "if you control <X>"', () => {
     // Dwynen's Elite is itself an Elf; alone on the board the condition fails.
     const self = { instanceId: 'player_c1', owner: 'player', typeLine: 'Creature — Elf', counters: {} };
     const state = stateWith([self]);
-    const muts = toMutations(trigger(elite), { controller: 'player', sourceCard: elite, state });
+    expect(triggers(state)).toBe(false);
+    const muts = toMutations(instruction, { controller: 'player', sourceCard: elite, state });
     expect(muts.some(m => m.type === 'CREATE_TOKEN')).toBe(false);
   });
 
   it('emits NOTHING without state rather than guessing true', () => {
-    expect(toMutations(trigger(elite), { controller: 'player', sourceCard: elite })).toEqual([]);
+    expect(toMutations(instruction, { controller: 'player', sourceCard: elite })).toEqual([]);
   });
 
   it('reads a threshold count', () => {
     const network = card('Thopter Spy Network',
       'At the beginning of your upkeep, if you control an artifact, create a 1/1 colorless Thopter artifact creature token with flying.',
       { typeLine: 'Enchantment' });
-    expect(trigger(network).effects[0].condition).toEqual({ filter: 'artifact', min: 1, another: false });
+    expect(trigger(network).interveningIf.condition).toEqual({ filter: 'artifact', min: 1, another: false });
   });
 });
 

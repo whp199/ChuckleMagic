@@ -95,7 +95,7 @@ export const spliceTargetCandidates = (spliceCard, state, controller, hostCard =
   const statics = computeStatics(state);
   const seats = spec.ownSideOnly ? [controller] : spec.opponentOnly ? opponentsOf(state, controller) : seatsOf(state);
   return seats.flatMap(seat => (state[zoneKey(seat, 'Battlefield')] || [])
-    .filter(c => !c.phasedOut && spec.legal(c, statics, state) && canTarget(source, controller, c, seat, statics, 'spell')));
+    .filter(c => !c.phasedOut && spec.legal(c, statics, state, controller, source) && canTarget(source, controller, c, seat, statics, 'spell')));
 };
 
 const targetIsLegalForSpec = (state, spec, controller, source, targetId, targetIds) => {
@@ -123,7 +123,7 @@ const targetIsLegalForSpec = (state, spec, controller, source, targetId, targetI
   const statics = computeStatics(state);
   if (spec.ownSideOnly && found.seat !== controller) return false;
   if (spec.opponentOnly && found.seat === controller) return false;
-  if (!spec.legal(found.card, statics, state)) return false;
+  if (!spec.legal(found.card, statics, state, controller, source)) return false;
   return canTarget(source, controller, found.card, found.seat, statics, 'spell');
 };
 

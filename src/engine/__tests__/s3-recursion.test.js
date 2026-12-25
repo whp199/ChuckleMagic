@@ -36,12 +36,21 @@ const creatureCard = (name, over = {}) =>
 describe('S3 — recursion to the battlefield', () => {
   it.each([
     ['Reanimate', 'Put target creature card from a graveyard onto the battlefield under your control. You lose life equal to that card\'s mana value.'],
-    ['Persist', 'Return target nonlegendary creature card from your graveyard to the battlefield. It loses all abilities.'],
-    ['Unburial Rites', 'Return target creature card from your graveyard to the battlefield.'],
-    ['Exhume', 'Each player puts a creature card from their graveyard onto the battlefield.']
+    ['Unburial Rites', 'Return target creature card from your graveyard to the battlefield.']
   ])('%s matches', (name, text) => {
     expect(RECURSION_TO_FIELD.test(text)).toBe(true);
     expect(matchEffect(card(name, text))?.id).toBe('reanimate');
+  });
+
+  // The entry returns one creature card and knows nothing else: these say more
+  // (which card, how it enters, how many) and are the compiler's.
+  it.each([
+    ['Persist', 'Return target nonlegendary creature card from your graveyard to the battlefield with a -1/-1 counter on it.'],
+    ['Exhume', 'Each player puts a creature card from their graveyard onto the battlefield.'],
+    ['Entreat the Dead', 'Return X target creature cards from your graveyard to the battlefield.'],
+    ['Zombie Apocalypse', 'Return all Zombie creature cards from your graveyard to the battlefield tapped, then destroy all Humans.']
+  ])('%s is not claimed', (name, text) => {
+    expect(matchEffect(card(name, text))).toBeNull();
   });
 
   it('asks the player to pick, carrying the destination', () => {

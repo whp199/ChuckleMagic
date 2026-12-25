@@ -40,7 +40,8 @@ describe('reconfigure', () => {
     let eq = n[who + 'Battlefield'].find(c => c.instanceId === blades.instanceId);
     const statics = computeStatics(n);
     expect(eq.attachedTo).toBe(bears.instanceId);
-    expect(effectiveTypeLine(eq, statics)).toBe('Artifact — Equipment Lizard');
+    // CR 205.1a — the creature subtype goes with the creature type.
+    expect(effectiveTypeLine(eq, statics)).toBe('Artifact — Equipment');
     expect(canDeclareAttacker(eq, statics).ok).toBe(false);
     expect(hasKeywordWithStatics(n[who + 'Battlefield'].find(c => c.instanceId === bears.instanceId), 'double strike', statics)).toBe(true);
     n = drain(act(n, who, { type: 'ACTIVATE_ABILITY', cardId: blades.instanceId, abilityId: unattach(blades).id }));

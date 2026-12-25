@@ -16,6 +16,12 @@ export const SADDLE_RE = /^saddle (\d+)$/i;
 export const isSaddled = (state, card) =>
   card?.saddledTurn != null && card.saddledTurn === turnOrdinal(state);
 
+/** The creatures tapped this turn to crew it or to saddle it (CR 702.122c, 702.171c). */
+export const helpersOf = (state, card, how) => {
+  const [turn, by] = how === 'crewed' ? [card?.crewedTurn, card?.crewedBy] : [card?.saddledTurn, card?.saddledBy];
+  return turn != null && turn === turnOrdinal(state) ? by || [] : [];
+};
+
 /**
  * "Whenever <subject> attacks while saddled, <effect>": the subject and the
  * effect, or null. The attack trigger compiles from the clause without the

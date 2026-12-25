@@ -20,6 +20,12 @@ import { parseManaCost, solveManaPayment, totalManaCost } from '../services/rule
 import { effectiveCost, computeStatics, castRestrictionsFor } from './statics';
 import { respondableOptions } from './priority';
 import { zoneKey, asSeat } from './seats';
+import { compiledSpellEffects } from './abilities';
+
+// A spell that copies another answers nothing: it waits for a spell worth
+// copying, and no turn is spent on keeping mana for it.
+const COPIES = new Set(['copySpell', 'targetedStackCopy']);
+const onlyCopies = card => compiledSpellEffects(card).some(a => (a.effects || []).some(e => COPIES.has(e.kind)));
 
 /**
  * How many untapped sources a side needs before it starts holding mana back.
@@ -54,6 +60,7 @@ export const cheapestHeldInstant = (state, side, excludeId = null) => {
     // deadlock — asked whether to cast Akroma's Will, the AI answered "no,
     // I am holding four mana for Akroma's Will", every turn, forever.
     if (excludeId && card.instanceId === excludeId) continue;
+    if (onlyCopies(card)) continue;
     const cost = effectiveCost(card, parseManaCost(card.manaCost), state, side);
     if (cost.x > 0) continue;
     if (!best || totalManaCost(cost) < totalManaCost(best.cost)) best = { card, cost };
@@ -84,6 +91,22 @@ export const stillAffordsAfter = (state, side, payment, held, sources) => {
     commanderIdentity: commanderIdentity(state[cmdKey]),
     staticsMap: computeStatics(state)
   }).ok;
+};
+
+/**
+ * The sources to leave untapped so that `held` stays castable and the play is
+ * paid by the others, or null when there are none. The solver takes the first
+ * payment it finds, and that one may spend every white source on a generic
+ * cost. `pays(ids)` says whether the play can be paid without those sources.
+ */
+export const sourcesToSpare = (state, side, held, sources, pays) => {
+  const seat = asSeat(side, 'ai'), untapped = (sources || []).filter(c => !c.tapped);
+  const ctx = { battlefield: state[zoneKey(seat, 'Battlefield')] || [], commanderIdentity: commanderIdentity(state[zoneKey(seat, 'CommandZone')]), staticsMap: computeStatics(state) };
+  for (const order of [untapped, [...untapped].reverse()]) {
+    const kept = solveManaPayment(held.cost, {}, order, 0, ctx), ids = (kept.tapPlan || []).map(t => t.instanceId);
+    if (kept.ok && ids.length && pays(ids)) return ids;
+  }
+  return null;
 };
 
 /**

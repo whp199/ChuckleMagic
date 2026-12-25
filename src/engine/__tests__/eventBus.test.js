@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { emitEvent, EVENT_CATALOG } from '../events';
+import { resolveScriptedItem } from '../resolution';
 
 const card = (name, over = {}) => ({
   instanceId: over.instanceId || `c_${name.replace(/\W/g, '')}_${Math.random().toString(36).slice(2, 6)}`,
@@ -45,14 +46,15 @@ describe('event catalog', () => {
 });
 
 describe('subject mode (etb / combat damage)', () => {
-  it('tier 1: registry-known subject applies scripted mutations and reports fired', () => {
+  it('tier 1: a subject whose text is read does what it says', () => {
     const forest = card('Forest', { typeLine: 'Basic Land — Forest' });
-    const avenger = card('Avenger of Zendikar', { typeLine: 'Creature — Elemental' });
+    const avenger = card('Avenger of Zendikar', { typeLine: 'Creature — Elemental', power: '5', toughness: '5',
+      rulesText: 'When this creature enters, create a 0/1 green Plant creature token for each land you control.' });
     const state = baseState({ playerBattlefield: [forest, avenger] });
     const res = emitEvent(state, { type: 'etb', controller: 'player', subject: avenger }, {});
-    expect(res.fired).toEqual(['Avenger of Zendikar']);
-    expect(res.stacked).toEqual([]);
-    expect(res.state.playerBattlefield.filter(c => (c.name || '').includes('Plant'))).toHaveLength(1);
+    expect([...res.fired, ...res.stacked]).toEqual(['Avenger of Zendikar']);
+    const done = res.state.stack.length ? resolveScriptedItem(res.state, res.state.stack[0]).state : res.state;
+    expect(done.playerBattlefield.filter(c => (c.name || '').includes('Plant'))).toHaveLength(1);
   });
 
   it('tier 2: oracle-matched unknown subject goes to the stack with structured context', () => {
@@ -144,8 +146,7 @@ describe('subject mode (etb / combat damage)', () => {
     expect(hermit.stacked).toEqual(['Deep Forest Hermit']);
   });
 
-  it('a registered subject never double-fires as a stack trigger', () => {
-    // Lathril's oracle contains "deals combat damage to a player" — registry wins
+  it('a subject never fires twice for one event', () => {
     const lathril = card('Lathril, Blade of the Elves', {
       typeLine: 'Legendary Creature — Elf Noble',
       rulesText: 'Whenever Lathril, Blade of the Elves deals combat damage to a player, create that many 1/1 green Elf Warrior creature tokens.'
@@ -154,20 +155,19 @@ describe('subject mode (etb / combat damage)', () => {
     const res = emitEvent(state, {
       type: 'combatDamageToPlayer', controller: 'ai', subject: lathril, payload: { damage: 3 }
     }, {});
-    expect(res.fired).toEqual(['Lathril, Blade of the Elves']);
-    expect(res.stacked).toEqual([]);
-    expect(res.state.stack).toHaveLength(0);
-    expect(res.state.aiBattlefield.filter(c => (c.name || '').includes('Elf Warrior'))).toHaveLength(3);
+    expect([...res.fired, ...res.stacked]).toEqual(['Lathril, Blade of the Elves']);
+    const done = res.state.stack.length ? resolveScriptedItem(res.state, res.state.stack[0]).state : res.state;
+    expect(done.aiBattlefield.filter(c => (c.name || '').includes('Elf Warrior'))).toHaveLength(3);
   });
 });
 
 describe('scan mode (landfall / upkeep / endStep)', () => {
   it('registry entries fire once with copies semantics; fired names deduped', () => {
-    const aesi = card('Aesi, Tyrant of Gyre Strait', { typeLine: 'Legendary Creature — Serpent' });
+    const tatyova = card('Tatyova, Benthic Druid', { typeLine: 'Legendary Creature — Merfolk Druid' });
     const library = [card('A', { typeLine: 'Sorcery' }), card('B', { typeLine: 'Sorcery' })];
-    const state = baseState({ aiBattlefield: [aesi], aiLibrary: library });
+    const state = baseState({ aiBattlefield: [tatyova], aiLibrary: library });
     const res = emitEvent(state, { type: 'landfall', controller: 'ai' }, {});
-    expect(res.fired).toEqual(['Aesi, Tyrant of Gyre Strait']);
+    expect(res.fired).toEqual(['Tatyova, Benthic Druid']);
     expect(res.state.aiHand).toHaveLength(1); // draws copies=1
   });
 

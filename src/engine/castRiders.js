@@ -5,12 +5,14 @@
 //   haste          the cast-haste stamp the creature's entry reads;
 //   uncounterable  the stack item's can't-be-countered stamp;
 //   copy           a copy trigger above the spell (the replicate shape);
-//   scry           a trigger above the spell that scries for its caster;
-//   entryCounter   an extra +1/+1 counter as the creature enters.
+//   scry, life, draw  a trigger above the spell that does so for its caster;
+//   entryCounter   an extra +1/+1 counter as the creature enters (one for each
+//                  time the commander has been cast, Opal Palace).
 import { spentRiderApplies } from './spentMana';
 import { cardColors } from './colors';
 import { creatureTypeNames } from './creatureTypeEffects';
-import { commanderEntries } from './commandZone';
+import { commanderEntries, commanderEntry } from './commandZone';
+import { spellManaValue } from './delayedMana';
 import { zoneKey, asSeat, labelFor } from './seats';
 import { computeStatics } from './statics';
 import { turnOrdinal } from './phases';
@@ -23,7 +25,8 @@ export const castRidersFor = (payment, spell, state, side) => {
   const statics = state ? computeStatics(state) : null;
   const seat = asSeat(side, 'player');
   const commanderTypes = state ? commanderEntries(state[zoneKey(seat, 'CommandZone')]).flatMap(entry => creatureTypeNames(entry.commander, statics)) : [];
-  const facts = { typeLine: spell.typeLine || '', colors: [...cardColors(spell)], creatureTypes: creatureTypeNames(spell, statics), commanderTypes };
+  const facts = { typeLine: spell.typeLine || '', colors: [...cardColors(spell)], creatureTypes: creatureTypeNames(spell, statics), commanderTypes,
+    manaValue: spellManaValue(spell), isCommander: !!spell.isCommander };
   const seen = new Set();
   return riders.filter(r => spentRiderApplies(r, facts)).filter(r => {
     // EDHREC cluster 541 — a "mana produced by" record is its permanent's own.
@@ -47,6 +50,8 @@ export const applyCastRiders = (state, stackItem) => {
         payload: { stackInstanceId: stackItem.instanceId }, subject: stackItem.card },
       card: { instanceId: generateInstanceId('trigger_card'), name, typeLine: 'Triggered Ability', isTrigger: true, ...card } }] };
   };
+  // Its casts from the command zone this game, this one among them.
+  const commanderCasts = () => Number(commanderEntry(state[zoneKey(asSeat(stackItem.controller, 'player'), 'CommandZone')], stackItem.card)?.taxCount) || 0;
   for (const r of riders) {
     const source = r.source || 'Mana';
     // EDHREC cluster 541 — a "mana produced by" record does nothing here: the
@@ -59,14 +64,23 @@ export const applyCastRiders = (state, stackItem) => {
       mapItem(i => ({ ...i, cantBeCountered: true, cantBeCounteredBy: source }));
       logs.push(`"${source}": "${stackItem.card.name}" can't be countered.`);
     } else if (r.kind === 'entryCounter') {
-      mapItem(i => ({ ...i, card: { ...i.card, nextCastCounters: { '+1/+1': (Number(i.card.nextCastCounters?.['+1/+1']) || 0) + 1 } } }));
-      logs.push(`"${source}": "${stackItem.card.name}" will enter with an additional +1/+1 counter.`);
+      const more = r.amount === 'commanderCasts' ? commanderCasts() : 1;
+      if (!more) continue;
+      mapItem(i => ({ ...i, card: { ...i.card, nextCastCounters: { ...(i.card.nextCastCounters || {}), '+1/+1': (Number(i.card.nextCastCounters?.['+1/+1']) || 0) + more } } }));
+      logs.push(`"${source}": "${stackItem.card.name}" will enter with ${more === 1 ? 'an additional +1/+1 counter' : `${more} additional +1/+1 counters`}.`);
     } else if (r.kind === 'copy') {
       pushTrigger(`${source} Copy`, { originalCard: stackItem.card, copyInstruction: { kind: 'nextCast', count: 1, original: stackItem },
         rulesText: 'Copy this spell. You may choose new targets for the copy.' });
       logs.push(`[Trigger] "${source}": ${labelFor(stackItem.controller)} copies "${stackItem.card.name}".`);
+    } else if (r.kind === 'draw' || r.kind === 'life') {
+      const text = r.kind === 'draw' ? 'Draw a card.' : `You gain ${r.amount} life.`;
+      pushTrigger(`${source} Trigger`, { originalCard: { name: source, typeLine: 'Artifact', rulesText: '' },
+        ability: { id: `${source}#spent${r.kind}`, kind: 'triggered', trigger: 'When you spend this mana to cast a spell', costs: [],
+          effects: [{ kind: r.kind, amount: r.amount, who: 'you' }], raw: text, confidence: 'exact' }, rulesText: text });
+      logs.push(`[Trigger] "${source}": ${labelFor(stackItem.controller)} will ${r.kind === 'draw' ? 'draw a card' : `gain ${r.amount} life`}.`);
     } else if (r.kind === 'scry') {
-      const amount = Number(r.amount) || 1;
+      const amount = r.amount === 'commanderCasts' ? commanderCasts() : Number(r.amount) || 1;
+      if (!amount) continue;
       pushTrigger(`${source} Trigger`, { originalCard: { name: source, typeLine: 'Land', rulesText: '' },
         ability: { id: `${source}#spentScry`, kind: 'triggered', trigger: 'When that mana is spent to cast a creature spell', costs: [],
           effects: [{ kind: 'scry', amount }], raw: `Scry ${amount}.`, confidence: 'exact' },

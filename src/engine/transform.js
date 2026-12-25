@@ -1,3 +1,4 @@
+import { spellManaValue } from './delayedMana';
 // Physical faces are independent of copy effects and battlefield bookkeeping.
 const FIELDS = ['name','typeLine','rulesText','manaCost','cmc','power','toughness','loyalty',
   'colors','color','keywords','imageUrl','backImageUrl','backRulesText','isLegendary'];
@@ -8,20 +9,25 @@ const snapshot = card => Object.fromEntries(FIELDS.flatMap(key => {
 }));
 const physical = card => card?.copyOriginal ? {...card,...card.copyOriginal} : card?.temporaryCopy
   ? {...card,layout:card.originalLayout,cardFaces:card.originalCardFaces} : card;
+// A modal double-faced card whose own text turns it over ("{2}{R}{W}{W}:
+// Transform Monica Rambeau") transforms like any other (CR 701.27a).
+const turnsOver = base => base.layout === 'modal_dfc' && (base.cardFaces || []).some(f => /\btransform\b/i.test(f.rulesText || '')) &&
+  base.cardFaces.every(f => !/\b(?:instant|sorcery)\b/i.test(f.typeLine || ''));
 export const canTransform = card => {
   const base = physical(card);
-  return !!base && base.layout === 'transform' && base.cardFaces?.length === 2 &&
+  return !!base && (base.layout === 'transform' || turnsOver(base)) && base.cardFaces?.length === 2 &&
     (!card.isToken || card.transformingToken === true);
 };
 
 export const transformFace = (card,index) => {
   if (!canTransform(card) || ![0,1].includes(index)) return null;
-  const base=physical(card),front=card.transformFront || snapshot(base),face=base.cardFaces[index];
+  const base=physical(card),front=card.transformFront || base.modalFront || snapshot(base),face=base.cardFaces[index];
   // EDHREC cluster 136 — the front face keeps the whole card's name ("Front
   // // Back", as a fresh copy is named), so a permanent transformed back and a
   // fresh copy are grouped by the legend rule.
   const values={name:index===0 ? (front.name ?? face.name) : face.name,typeLine:face.typeLine,rulesText:face.rulesText,manaCost:face.manaCost || '',
-    cmc:front.cmc ?? base.cmc,power:face.power ?? null,toughness:face.toughness ?? null,loyalty:face.loyalty ?? null,
+    // Either face of a modal one has its own mana value (CR 202.3b).
+    cmc:base.layout === 'modal_dfc' ? spellManaValue({manaCost:face.manaCost || ''}) : front.cmc ?? base.cmc,power:face.power ?? null,toughness:face.toughness ?? null,loyalty:face.loyalty ?? null,
     colors:face.colors || [],color:'',keywords:face.keywords,imageUrl:face.imageUrl ?? (index ? front.backImageUrl : front.imageUrl),
     backImageUrl:index ? front.imageUrl : front.backImageUrl,backRulesText:base.cardFaces[1-index].rulesText,
     isLegendary:/\blegendary\b/i.test(face.typeLine || '')};
@@ -42,7 +48,7 @@ export const transformPermanent = (card,expected={}) => {
   if (!canTransform(card) || card.phasedOut ||
     Object.hasOwn(expected,'enteredAt') && (card.enteredAt ?? null)!==expected.enteredAt ||
     Object.hasOwn(expected,'count') && (card.transformCount || 0)!==expected.count) return card;
-  return {...transformFace(card,card.transformFaceIndex === 1 ? 0 : 1),transformCount:(card.transformCount || 0)+1};
+  return {...transformFace(card,(card.transformFaceIndex ?? card.modalFaceIndex) === 1 ? 0 : 1),transformCount:(card.transformCount || 0)+1};
 };
 
 // EDHREC cluster 548 — "As this creature transforms into Sephiroth,

@@ -15,6 +15,7 @@ import { compileAbilities, compiledSpellEffects, compiledSpellTargetSpec, fixedS
 import { kickedInsteadTexts, kickerCostTexts, kickedWithFor, kickedStamps, kickedEntriesOf, kickCountOf } from '../kicker';
 import { castKickerPaid } from '../bargain';
 import { applyMutations, seedKickedEntry, kickedEntryServed } from '../mutations';
+import { announceZoneTargets } from '../zoneTargets';
 import { resolveScriptedItem } from '../resolution';
 import { answerResolutionChoice } from '../resolutionChoices';
 import { applyAiAction } from '../aiExecutor';
@@ -31,6 +32,8 @@ const card = (name, owner, extra = {}) => {
 };
 const ctx = { forceStackTriggers: true, deferTriggerAnnouncement: true };
 const drain = s => { let n = s; for (let i = 0; i < 40 && n.stack.length && !n.pendingResolutionChoice; i++) { const r = resolveScriptedItem(n, n.stack.at(-1), ctx); if (!r.state) break; n = r.state; } return n; };
+// The same with the targets of a trigger chosen as it goes on the stack (CR 603.3d).
+const drainAimed = s => { let n = s; for (let i = 0; i < 40 && n.stack.length && !n.pendingZoneTarget; i++) { n = announceZoneTargets(n); if (n.pendingZoneTarget) break; const r = resolveScriptedItem(n, n.stack.at(-1), ctx); if (!r.state) break; n = r.state; } return n; };
 const ENGINE = SEATS.filter(s => s !== 'player');
 const pool = over => ({ W: 0, U: 0, B: 0, R: 0, G: 0, C: 0, ...over });
 const names = cards => (cards || []).map(c => c.name);
@@ -226,7 +229,7 @@ describe('"When this creature enters, if it was kicked, …" (EDHREC cluster 537
     const yard = () => [card('Lightning Bolt', who), card('Grizzly Bears', who)];
     const rich = table(who, ['Ghitu Chronicler'], { [who + 'ManaPool']: pool({ R: 2, C: 4 }), [who + 'Graveyard']: yard() });
     expect(practice(rich, who)).toMatchObject({ kicked: true });
-    const done = drain(act(rich, who, practice(rich, who)));
+    const done = drainAimed(act(rich, who, practice(rich, who)));
     expect([names(done[who + 'Hand']), names(done[who + 'Graveyard']), names(done[who + 'Battlefield']), fallback(done)]).toEqual([['Lightning Bolt'], ['Grizzly Bears'], ['Ghitu Chronicler'], false]);
     const poor = table(who, ['Ghitu Chronicler'], { [who + 'ManaPool']: pool({ R: 1, C: 1 }), [who + 'Graveyard']: yard() });
     const bare = drain(act(poor, who, practice(poor, who)));
@@ -244,7 +247,8 @@ describe('"When this creature enters, if it was kicked, …" (EDHREC cluster 537
 
   it('for the human the kicked trigger goes on the stack and waits for the table\'s card picker; unkicked there is none', () => {
     const board = () => human(table('player', ['Ghitu Chronicler'], { playerManaPool: pool({ R: 2, C: 4 }), playerGraveyard: [card('Lightning Bolt', 'player'), card('Opt', 'player')] }), 'player');
-    const s = board(), kicked = drain(act(s, 'player', cast(s, 'player', { kicked: true })));
+    const s = board(), kicked = drainAimed(act(s, 'player', cast(s, 'player', { kicked: true })));
+    expect(kicked.pendingZoneTarget).toBeTruthy();
     expect([kicked.stack.map(i => i.card.name), kicked.stack[0].card.ability.interveningIf, names(kicked.playerGraveyard)])
       .toEqual([['Ghitu Chronicler ETB Trigger'], { kind: 'subjectKicked' }, ['Lightning Bolt', 'Opt']]);
     const t = board(), plain = drain(act(t, 'player', cast(t, 'player')));

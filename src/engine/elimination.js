@@ -296,7 +296,7 @@ const asExiled = (card) => {
   const clean = { ...card };
   ['castPermission', 'isKicked', 'xValue', 'isOverloaded', 'tapped', 'attacking', 'attackingPlayer',
     'attackingWalkerId', 'blocking', 'blockedBy', 'counters', 'attachedTo', 'attachedToName',
-    'attachedToPlayer', 'summoningSickness', 'controlUntilEndOfTurn', 'controlSourceId', 'floatingFrom']
+    'attachedToPlayer', 'summoningSickness', 'controlUntilEndOfTurn', 'controlSourceId', 'controlUntilOrdinal', 'controlEffects', 'floatingFrom']
     .forEach(k => delete clean[k]);
   return clean;
 };
@@ -437,20 +437,6 @@ const departStampedSeat = (state, seat, { reason, detail, sourceName }) => {
         logs.push(`"${card.name}" may no longer be cast — ${label}, who could cast it, has left the game.`);
         return clean;
       });
-    });
-  });
-
-  // EDHREC cluster 563 — detentions by the departed seat end when it leaves the game.
-  seats.forEach(fieldSeat => {
-    const fKey = zoneKey(fieldSeat, 'Battlefield');
-    const field = updated[fKey];
-    if (!Array.isArray(field) || !field.some(c => Array.isArray(c.detains) && c.detains.some(d => d.controller === seat))) return;
-    updated[fKey] = field.map(c => {
-      if (!Array.isArray(c.detains) || !c.detains.some(d => d.controller === seat)) return c;
-      const kept = c.detains.filter(d => d.controller !== seat);
-      const next = { ...c };
-      if (kept.length) next.detains = kept; else delete next.detains;
-      return next;
     });
   });
 

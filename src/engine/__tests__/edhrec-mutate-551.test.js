@@ -371,7 +371,7 @@ describe('"Whenever this creature mutates", and the lines that count mutations (
     const tap = compileAbilities(merged).find(a => a.kind === 'activated' && a.costs.some(c => c.kind === 'tap'));
     const foe = foeOf(who);
     const shot = drain(act({ ...twice, [who + 'Battlefield']: twice[who + 'Battlefield'].map(c => c.instanceId === merged.instanceId ? { ...c, summoningSickness: false } : c) },
-      who, { type: 'ACTIVATE_ABILITY', cardId: merged.instanceId, abilityId: tap.id, targetCardId: foe, targetPlayer: foe }));
+      who, { type: 'ACTIVATE_ABILITY', cardId: merged.instanceId, abilityId: tap.id, targetCardId: foe }));
     expect(shot[foe + 'Life']).toBe(38);
     expect(fallback(shot)).toBe(false);
   });

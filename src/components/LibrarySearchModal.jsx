@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import CardWidget from './CardWidget';
 import { Search, X, Check, Shuffle, AlertCircle, BookOpen } from 'lucide-react';
 import { shuffle } from '../services/gameEngine';
 import { buildSelectableCheck } from './librarySearchFilter';
 import { searchSelectionLegal } from '../engine/abilities';
 import ChoiceOverlay from './ChoiceOverlay';
+import { counted } from '../engine/words';
 
 export default function LibrarySearchModal({
   isOpen,
@@ -37,6 +38,9 @@ export default function LibrarySearchModal({
   // Mindcensor's top four, none under Ashiok, Dream Render); null is the
   // whole library. The whole library is still shuffled.
   searchableIds = null,
+  // The search has to find what is there (engine/mustChoose.js): no way out
+  // without a card, except when none may be taken.
+  mustFind = false,
   onHover,
   onComplete
 }) {
@@ -45,6 +49,22 @@ export default function LibrarySearchModal({
   const [searchTerm, setSearchTerm] = useState('');
   const [validOnly, setValidOnly] = useState(true);
   const [accepted, setAccepted] = useState(!optional);
+  // The Tab key starts in the window and stays there. The window itself takes
+  // the focus, no card: the next key press must not choose one.
+  const dialog = useRef(null);
+  useEffect(() => {
+    if (!isOpen || !accepted) return undefined;
+    const previous = document.activeElement;
+    dialog.current?.focus({ preventScroll: true });
+    return () => { if (previous?.isConnected) previous.focus(); };
+  }, [isOpen, accepted]);
+  const keepTab = (event) => {
+    if (event.key !== 'Tab') return;
+    const controls = [...dialog.current.querySelectorAll('input,button:not(:disabled),[role="button"][tabindex="0"]')];
+    const first = controls[0], last = controls.at(-1), at = document.activeElement;
+    if (event.shiftKey && (at === first || at === dialog.current)) { event.preventDefault(); last?.focus(); }
+    else if (!event.shiftKey && at === last) { event.preventDefault(); first?.focus(); }
+  };
   
   // Tracks assignments in each slot: { slotId: [cardObj1, cardObj2, ...] }
   const [assignments, setAssignments] = useState(() => {
@@ -123,9 +143,13 @@ export default function LibrarySearchModal({
     return slot.exact && n > 0 && n < slot.count;
   });
 
+  const findable = mustFind
+    ? Math.min(slotConfig.reduce((sum, slot) => sum + (slot.count || 0), 0), offered.filter(matchesFilter).length) : 0;
+  const confirmBlocked = exactBlocked || assignedIds.length < findable;
+
   // Complete search and dispatch selections
   const handleConfirm = () => {
-    if (exactBlocked) return;
+    if (confirmBlocked) return;
     const removals = [...assignedIds];
     
     // Get assignments in format requested
@@ -179,7 +203,8 @@ export default function LibrarySearchModal({
   );
 
   return (
-    <ChoiceOverlay label={sourceCardName || title} style={{
+    <ChoiceOverlay ref={dialog} label={sourceCardName || title} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} onKeyDown={keepTab} style={{
+      outline: 'none',
       position: 'fixed',
       top: 0,
       left: 0,
@@ -219,12 +244,16 @@ export default function LibrarySearchModal({
             <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '4px 0 0 0' }}>
               Resolving effect for: <strong style={{ color: '#e9d5ff' }}>{sourceCardName}</strong>
             </p>
+            {/* Why there is no way out but a card (CR 701.23d). */}
+            {findable > 0 && <p data-cm-must-find={findable} style={{ fontSize: '0.78rem', color: '#fbbf24', fontWeight: 600, margin: '4px 0 0 0' }}>
+              {findable === 1 ? 'Choose a card. This search always finds one.' : `Choose ${counted(findable, 'card')}. This search always finds that many.`}
+            </p>}
           </div>
         </div>
 
         {/* Action Controls */}
         <div style={{ display: 'flex', gap: '12px' }}>
-          <button
+          {findable === 0 && <button
             onClick={handleFailToFind}
             style={{
               padding: '8px 16px',
@@ -251,11 +280,11 @@ export default function LibrarySearchModal({
           >
             <Shuffle size={14} />
             {declineLabel}
-          </button>
+          </button>}
           
           <button
             onClick={handleConfirm}
-            disabled={exactBlocked}
+            disabled={confirmBlocked}
             style={{
               padding: '8px 20px',
               borderRadius: '8px',
@@ -264,8 +293,8 @@ export default function LibrarySearchModal({
               color: '#ffffff',
               fontSize: '0.8rem',
               fontWeight: 700,
-              opacity: exactBlocked ? 0.4 : 1,
-              cursor: exactBlocked ? 'not-allowed' : 'pointer',
+              opacity: confirmBlocked ? 0.4 : 1,
+              cursor: confirmBlocked ? 'not-allowed' : 'pointer',
               display: 'flex',
               alignItems: 'center',
               gap: '6px',
@@ -342,6 +371,7 @@ export default function LibrarySearchModal({
                       />
                       <button
                         onClick={() => handleRemoveCard(card, slot.id)}
+                        aria-label={`Take back ${card.name}`}
                         style={{
                           position: 'absolute',
                           top: '-6px',
@@ -456,7 +486,12 @@ export default function LibrarySearchModal({
               <div
                 key={card.instanceId}
                 data-search-card={card.name}
+                role="button"
+                tabIndex={selectable ? 0 : -1}
+                aria-label={card.name}
+                aria-disabled={!selectable}
                 onClick={() => selectable && handleSelectCard(card)}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleSelectCard(card); } }}
                 style={{
                   cursor: selectable ? 'pointer' : 'not-allowed',
                   opacity: selectable ? 1 : 0.45,

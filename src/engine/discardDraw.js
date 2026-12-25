@@ -1,6 +1,7 @@
 import {seatIsHuman,zoneKey,labelFor} from './seats';
 import {applyMutations} from './mutations';
 import {registerResumer} from './resumers';
+import {onceNotDone} from './abilityTriggers';
 
 export const discardDrawShape=ability=>{
  const [cost,gate]=ability?.effects||[],draw=gate?.then?.[0];
@@ -13,7 +14,7 @@ const finish=(state,itemId,ids,ctx)=>{
  const paid=ids.length===1&&hand.some(c=>c.instanceId===ids[0]);
  const next={...state,stack:state.stack.filter(i=>i!==item),logHistory:[...state.logHistory,
   `[Choice] ${labelFor(item.controller)} ${paid?'discards for':'declines'} "${item.card.originalCard.name}".`]};
- return applyMutations(next,paid?[{type:'DISCARD',controller:item.controller,amount:1,cardIds:ids},
+ return applyMutations(paid?next:onceNotDone(next,item.card.originalCard.instanceId,item.card.ability),paid?[{type:'DISCARD',controller:item.controller,amount:1,cardIds:ids},
   {type:'DRAW_CARDS',controller:item.controller,amount:shape.amount}]:[],item.controller,{...ctx,resolvingCard:item.card,forceStackTriggers:true});
 };
 registerResumer('discardDraw',(request,ctx)=>({decide:()=>null,settle:(state,answers)=>

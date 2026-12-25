@@ -480,8 +480,9 @@ describe('the leaves import what their headers say', () => {
     return [...text.matchAll(/^import\s[^;]*?\sfrom\s+'([^']+)'/gm)].map(m => m[1]);
   };
 
-  it('requests.js imports seats.js and resumers.js only; resumers.js imports nothing', () => {
-    expect(importsOf('../requests.js')).toEqual(['./seats', './resumers']);
+  it('requests.js imports seats.js, resumers.js and commanderHome.js only; resumers.js imports nothing', () => {
+    expect(importsOf('../requests.js')).toEqual(['./seats', './resumers', './commanderHome']);
+    expect(importsOf('../commanderHome.js')).toEqual(['./commandZone', './seats', './ownership']);
     expect(importsOf('../resumers.js')).toEqual([]);
   });
 });

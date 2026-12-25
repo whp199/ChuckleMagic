@@ -152,6 +152,8 @@ export const stripUntilEndOfTurn = (card, { keepNextTurn = false } = {}) => {
   // keeps the badge from outliving the turn on a card nothing re-renders.
   delete clean.saddledTurn;
   delete clean.saddledBy;
+  delete clean.crewedTurn;
+  delete clean.crewedBy;
   // 0.8.4 S16 — Cursed Mirror's until-end-of-turn copy. The SAME restore-
   // then-delete pair as the three above, one per copiable value the copy
   // replaced (name, text, cost, colour, art, the keyword array), and the

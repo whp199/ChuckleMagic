@@ -82,7 +82,8 @@ import { validateCosts, costNeeds } from '../engine/abilityCosts';
 import { sacrificePreference, paidStats } from '../engine/sacrificePreference';
 import { isPlaneswalker, loyaltyOf } from '../engine/planeswalkers';
 import { attackableBattles, defenseOf } from '../engine/battles';
-import { computeStatics, castRestrictionsFor } from '../engine/statics';
+import { computeStatics, castRestrictionsFor, castForbiddenBySource } from '../engine/statics';
+import { canCastFromTop, withTopPermission } from '../engine/libraryCasting';
 import { liveAttackLimits, blockRoomFor } from '../engine/combatLimits';
 import { wardCosts } from '../engine/targeting';
 import { record } from './debugLog';
@@ -110,9 +111,11 @@ import { madnessCostOf } from '../engine/madness';
 import { foretellActionError, foretellCostOf } from '../engine/foretell';
 import { plotActionError, plotCostFor } from '../engine/plot';
 import { buybackCostOf } from '../engine/buyback';
-import {groupedSpellTargets} from '../engine/groupedTargets';
+import {groupedSpellTargets, groupedTargetSpecs} from '../engine/groupedTargets';
+import { spellSlots } from '../engine/spellSlots';
 import { legalPlayerTargets } from '../engine/playerProtection';
 import {zoneTargetCandidates} from '../engine/zoneTargets';
+import { spellAimProblem } from '../engine/spellAim';
 // EDHREC cluster 114 — a split card in hand is cast as one half the model names.
 import {faceChoicesOf, faceLayoutOf} from '../engine/castFaces';
 import { targetedReanimateSpell } from '../engine/effects';
@@ -375,18 +378,18 @@ const additionalCastPrompt = state => {
       const blitz = blitzCostOf(card);
       if (blitz) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": blitz ${formatManaCost(blitz)} — add "blitzed": true to its CAST_SPELL to pay ${formatManaCost(blitz)} instead of ${card.manaCost || 'its mana cost'}. It has haste and "When this creature dies, draw a card," and it is sacrificed at the beginning of the next end step.`);
       if (dash) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": dash ${formatManaCost(dash)} — add "dashed": true to its CAST_SPELL to pay ${formatManaCost(dash)} instead of ${card.manaCost || 'its mana cost'}. It has haste and returns to your hand at the beginning of the next end step.`);
-      // EDHREC cluster 120 — a pitch cost while its condition holds, and evoke.
-      const pitch = pitchOf(card);
-      if (pitch && pitchAvailable(card, state, 'ai')) {
-        const exiles = pitch.costs.some(atom => atom.kind === 'pitchExile')
-          ? ` Name the card(s) to exile in "pitchIds" from ${JSON.stringify(castPitchCandidates({ ...card, pitched: true }, state, 'ai').map(c => c.instanceId))}, or omit it and your cheapest eligible card is exiled.` : '';
-        handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": alternative cost — add "pitched": true to its CAST_SPELL to ${pitchDescription(pitch)} instead of paying ${card.manaCost || 'its mana cost'}.${exiles}`);
-      }
       const evoke = evokeCostOf(card);
       if (evoke) {
         const evokePitch = evokePitchOf(card);
         handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": evoke — add "evoked": true to its CAST_SPELL to ${evokePitch ? pitchDescription({ costs: evokePitch }) : `pay ${formatManaCost(evoke)}`} instead of ${card.manaCost || 'its mana cost'}. It is sacrificed when it enters; its enters ability still happens.${evokePitch ? ` Name the card to exile in "pitchIds" from ${JSON.stringify(castPitchCandidates({ ...card, evoked: true }, state, 'ai').map(c => c.instanceId))}, or omit it.` : ''}`);
       }
+    }
+    // EDHREC cluster 120 — a pitch cost while its condition holds; a commander's from the command zone too, its tax on top (CR 903.8).
+    const pitch = pitchOf(card), tax = pitch && commandersInZone(state.aiCommandZone).find(entry => entry.commander.instanceId === card.instanceId)?.taxCount;
+    if (pitch && (tax !== undefined || (state.aiHand || []).some(c => c.instanceId === card.instanceId)) && pitchAvailable(card, state, 'ai')) {
+      const exiles = pitch.costs.some(atom => atom.kind === 'pitchExile')
+        ? ` Name the card(s) to exile in "pitchIds" from ${JSON.stringify(castPitchCandidates({ ...card, pitched: true }, state, 'ai').map(c => c.instanceId))}, or omit it and your cheapest eligible card is exiled.` : '';
+      handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": alternative cost — add "pitched": true to its CAST_SPELL to ${pitchDescription(pitch)} instead of paying ${card.manaCost || 'its mana cost'}${tax ? ` (the commander tax of {${tax * 2}} is still paid)` : ''}.${exiles}`);
     }
     if(replicateTapCost(card))replicateRows.push(`[ID: ${card.instanceId}] "${card.name}": optional replicate. Include any number of distinct tapIds from ${JSON.stringify(replicateTapCandidates(card,state,'ai').map(c=>c.instanceId))}. Each pays for one copy, with new targets chosen when the replicate trigger resolves. Summoning-sick Horrors may pay; reserve these permanents from mana payment. An empty tapIds array casts without replicating. Additional costs still apply when the spell is free.`);
     // EDHREC cluster 115 — the mana escalate and the spree's per-mode costs.
@@ -550,6 +553,10 @@ export const PASS_LINE_RE = /^\S+ passes priority( \/ phase)?\.$/;
 export const HUMAN_NOTICE_RE = /^Rules: /;
 export const recentMovesOf = (logHistory, n = 5) => (logHistory || []).filter(line => !PASS_LINE_RE.test(line) && !HUMAN_NOTICE_RE.test(line)).slice(-n);
 
+/** An instant or sorcery this seat cannot cast now, for there is nothing it could target (CR 601.2c). One that may be cast another way is left out. */
+const aimsAtNothing = (gameState, card) => /\b(?:instant|sorcery)\b/i.test(card?.typeLine || '') && !faceChoicesOf(card).length &&
+  !/^(?:overload|cleave)\b/im.test(card.rulesText || '') && / needs a target\b|^There is no legal target /.test(spellAimProblem(gameState, card, 'ai') || '');
+
 // 0.51.0 — fix pass 2 (the AI poker face): the seat's OWN refused actions.
 // They used to reach its next prompt through the public log's RECENT MOVES,
 // which every other seat (and the human) read too — card names from its
@@ -559,7 +566,7 @@ export const recentMovesOf = (logHistory, n = 5) => (logHistory || []).filter(li
 export const refusalsBlock = (refusals) => {
   const lines = (Array.isArray(refusals) ? refusals : []).map(l => String(l || '').trim()).filter(Boolean);
   return lines.length > 0
-    ? `\n-- YOUR REFUSED ACTIONS (only you see these: the rules validator dropped them, so they did nothing) --\n${lines.join('\n')}\n`
+    ? `\n-- YOUR REFUSED ACTIONS (only you see these: the rules validator dropped them, so they did nothing) --\n${lines.join('\n')}\nEach of these stays refused while the table is as it was then. Do not send one again unless what it lacked has changed or you add what its line asks for (a target, say): make another play, or pass.\n`
     : '';
 };
 
@@ -676,7 +683,7 @@ export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'ch
       }
       // EDHREC cluster 532 — Nashi, Moon Sage's Scion: life in place of mana.
       if (c.castPermission?.lifeForMana && castableFromExile(c, gameState, 'ai'))
-        desc += ` | Cast it with CAST_SPELL (this ID) by paying ${Number(c.cmc) || 0} life rather than its mana cost; a land is played with PLAY_LAND. Only one of the cards exiled with it may be played.`;
+        desc += ` | Cast it with CAST_SPELL (this ID) by paying ${Number(c.cmc) || 0} life rather than its mana cost; a land is played with PLAY_LAND. ${c.castPermission.oneOf ? 'Only one of the cards exiled with it may be played.' : ''}`;
       // EDHREC cluster 380 — a prepared creature's copy of its spell.
       if (c.preparedFrom && castableFromExile(c, gameState, 'ai'))
         desc += ` | Prepared: a copy of "${c.preparedFrom.name}"'s spell. Cast it with CAST_SPELL (this ID) for its mana cost, with normal timing; doing so unprepares that creature, and the copy ceases to exist as it resolves.`;
@@ -689,8 +696,10 @@ export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'ch
       // Play report 2026-09-22 — a targeted reanimation spell names its
       // graveyard target by ID (Zombify, Unburial Rites, Reanimate).
       if (targetedReanimateSpell(c)) desc += ` | Cast target: pass targetCardId as the [ID] of a creature card in ${/from (?:a|its owner's) graveyard/i.test(c.rulesText || '') ? 'any' : 'your'} graveyard (GRAVEYARDS section); omit it and the most expensive one is returned.`;
+      if (asSeat === 'ai' && aimsAtNothing(gameState, c)) desc += ' | NO TARGET NOW: it cannot be cast until there is one.';
       const groups=groupedSpellTargets(c);
       if(groups)desc+=` | Cast targets: pass targetGroups: [{group: zero-based category, targetId: your graveyard card ID}]. Categories: ${groups.types.map((type,i)=>`${i}=${type}`).join(', ')}. Each category is optional and occurs at most once; [] chooses none. A multitype card can fill several categories.`;
+      else if(spellSlots(c))desc+=` | Cast targets: pass targetGroups: [{group, targetId}], one for each of these: ${groupedTargetSpecs(c).map((spec,i)=>`${i}=${spec.hint}${spec.min===0?' (may be left out)':''}`).join(', ')}.`;
       if(c.sacrificeArchive)desc+=` | Exiled with: ${c.sacrificeArchive.sourceName} (${c.sacrificeArchive.key})`;
       desc += statNote(c, boardStatics);
       // Faceoff 2026-09-15 — thirteen refused attacks in one game were creatures
@@ -946,7 +955,7 @@ ${(() => {
   return `\n-- CARDS YOU CAN CYCLE (AI) --\n${rows.join('\n')}${ninjutsuLine}${forecastLine}
 Use CYCLE_CARD with the card's ID and the listed ability ID to activate a nonmana ability from hand. Pay its listed costs; this does not cast the card.
 Cycling and channel are instant-speed. Transmute is sorcery-speed, discards this card and searches for the same mana value. Mana is still checked against your untapped sources.
-A channel ability that TARGETS something ("destroy target artifact, enchantment, or nonbasic land an opponent controls") needs "targetCardId" on the CYCLE_CARD action as well; without it the action is refused.`;
+A channel ability that TARGETS something ("destroy target artifact, enchantment, or nonbasic land an opponent controls") needs "targetCardId" on the CYCLE_CARD action as well; without it the action is refused.${/Return X target/i.test(rows.join(' ')) ? ' One that returns X target cards needs "xValue" and exactly that many "targetCardIds".' : ''}`;
 })()}
 ${(() => {
  const rows=(aiHand||[]).filter(card=>!suspendActionError(gameState,card,'ai')).map(card=>{
@@ -970,12 +979,12 @@ ${(() => {
   const faceRow=(card,zone,note='')=>{
     const faces=faceChoicesOf(card,zone);
     if(!(faces.length>1||(faces.length===1&&faces[0].index!==0)))return null;
-    return `[ID: ${card.instanceId}] "${card.name}"${note}: ${faces.map(f=>`castFace ${f.index} = "${f.name}"${f.adventure?' (Adventure)':''} ${f.manaCost||'{0}'} ${f.typeLine}: ${f.rulesText.split('\n').filter(line=>!/^fuse\b/i.test(line)).join(' ')}`).join(' · ')}`;
+    return `[ID: ${card.instanceId}] "${card.name}"${note}: ${faces.map(f=>`castFace ${f.index} = "${f.name}"${f.adventure?' (Adventure)':f.omen?' (Omen)':''} ${f.manaCost||'{0}'} ${f.typeLine}: ${f.rulesText.split('\n').filter(line=>!/^fuse\b/i.test(line)).join(' ')}`).join(' · ')}`;
   };
   const rows=[...(aiHand||[]).map(card=>faceRow(card,'hand')),
     ...commandersInZone(gameState.aiCommandZone||{}).map(entry=>faceRow(entry.commander,'command',` (your commander${entry.taxCount?`, +{${2*entry.taxCount}} tax`:''})`))].filter(Boolean);
-  const adventure=[...(aiHand||[]),...commandersInZone(gameState.aiCommandZone||{}).map(e=>e.commander)].some(card=>faceLayoutOf(card)==='adventure');
-  return rows.length?`\n-- CARDS WITH A FACE TO CHOOSE (AI) --\nEach is cast as ONE face for that face's cost: add castFace to its CAST_SPELL; without it the first listed face is cast. Its targets are the chosen face's.${adventure?' An Adventure that resolves is exiled instead of going to your graveyard; later cast the card itself from exile (same id, no castFace) for its own cost.':''}\n${rows.join('\n')}\n`:'';
+  const adventure=[...(aiHand||[]),...commandersInZone(gameState.aiCommandZone||{}).map(e=>e.commander)].filter(card=>faceLayoutOf(card)==='adventure').flatMap(card=>faceChoicesOf(card,'hand'));
+  return rows.length?`\n-- CARDS WITH A FACE TO CHOOSE (AI) --\nEach is cast as ONE face for that face's cost: add castFace to its CAST_SPELL; without it the first listed face is cast. Its targets are the chosen face's.${adventure.some(f=>f.omen)?" An Omen that resolves is shuffled into its owner's library.":''}${adventure.some(f=>f.adventure)?' An Adventure that resolves is exiled instead of going to your graveyard; later cast the card itself from exile (same id, no castFace) for its own cost.':''}\n${rows.join('\n')}\n`:'';
 })()}${(() => {
   // 0.6.0 E12a — cards an impulse exile left castable from where they sit.
   // Listed separately because they are NOT in hand: the model must name
@@ -1011,9 +1020,10 @@ ${(() => {
   const top = (gameState.aiLibrary || [])[0];
   if (!top || !topCardRevealed(gameState.aiBattlefield)) return '';
   const playable = canPlayLandsFromTop(gameState.aiBattlefield, top, { state: gameState, controller: 'ai' }) && hasLandFace(top);
+  const castable = canCastFromTop(gameState, top, 'ai') && !castForbiddenBySource(gameState, 'ai', top, 'library');
   return `
 -- TOP CARD OF YOUR LIBRARY (AI, revealed by a permanent you control) --
-${formatZone([top], false, 'ai')}${playable ? '\nIt is a land you may PLAY_LAND from the top of your library (counts as your land drop); use its id.' : ''}`;
+${formatZone([castable ? withTopPermission(gameState, top, 'ai') : top], false, 'ai')}${castable ? '\nYou may cast it from the top of your library with CAST_SPELL, using its id.' : ''}${playable ? '\nIt is a land you may PLAY_LAND from the top of your library (counts as your land drop); use its id.' : ''}`;
 })()}
 
 -- YOUR BATTLEFIELD (AI) --
@@ -1077,6 +1087,7 @@ For a spell with Delve, CAST_SPELL may include an optional \`delveIds\` array of
 2. **Casting Spells & The Stack**: When you execute a 'CAST_SPELL' action, it does NOT resolve immediately. Instead, it enters the shared FILO **Stack**.
    - If the player has a spell on the stack and you are holding an Instant-speed spell (like *Counterspell*, *Arcane Denial*, or *Cancel*) and have enough mana in your pool, you can response-cast it to counter their threat!
    - When countering a spell, you MUST specify \`targetCardId\` as the instance ID of the card currently on the Stack that you want to counter, e.g.: \`{"type": "CAST_SPELL", "cardId": "your_counterspell_id", "payMana": {"U": 2}, "targetCardId": "player_spell_stack_id"}\`.
+   - **One target**: a spell that says "target" once (*Murder*, *Beast Within*, an Aura) needs \`targetCardId\`: the instance ID of the permanent it is aimed at. A cast that leaves its target out is refused.
    - **Multiple targets**: Hex and Curtains' Call require \`targetCardIds\` with exactly six or two distinct creature IDs. Return to Dust accepts one target artifact/enchantment, plus an optional second only during your own main phase. Declare these targets when casting.
    - **Bestow**: to cast a bestow creature as an Aura, pass \`bestow: true\` and \`targetCardId\` for a legal creature. Pay the printed bestow cost. Omit \`bestow\` to cast the creature normally. Bestow cannot be combined with a permission to cast without paying its mana cost.
    - **Modal spells** ("Choose one —", "Choose one or more —"): pass \`chosenModes\` as the 0-based indices of the bullet modes you pick, and \`targetCardIds\` as one target ID per chosen targeted mode (battlefield card ID, graveyard card ID, stack item ID, or a seat id such as "ai2" for a mode that targets a player, an opponent, or "any target" aimed at a player), in the same order. Example for a "Choose one or more" spell picking its artifact and creature modes: \`{"type": "CAST_SPELL", "cardId": "spell_id", "payMana": {...}, "chosenModes": [0, 1], "targetCardIds": ["their_artifact_id", "their_creature_id"]}\`. Illegal mode counts or targets are rejected outright, so match each target to its mode’s zone and criteria. Separate modes may target the same object when it qualifies for both. Do not also set \`targetCardId\` on a modal cast.
@@ -1121,7 +1132,7 @@ You must reply with a valid JSON object ONLY. Do not wrap it in markdown code bl
       "type": "CAST_SPELL",
       "cardId": "instance_id_of_card_in_hand",
       "payMana": { "G": 1 }, // Detail the mana subtracted from your pool
-      "targetCardId": "optional_id_of_spell_on_stack_to_counter", // ONLY if casting a counterspell to target a spell on the stack
+      "targetCardId": "id_of_its_one_target", // REQUIRED when the spell targets one thing: that permanent's, graveyard card's or stack item's ID, or a seat id for a player. Leave it out for a spell without a target
       "chosenModes": [0, 1], // ONLY for a modal spell ("Choose one —"): 0-based indices of the modes you pick
       "targetCardIds": ["battlefield_instance_id"], // Targets grouped in chosen-mode order; an up-to-X mode can supply zero through X distinct IDs
       "xValue": 3 // ONLY for a spell whose cost contains {X}: the value you choose. Clamped down if you cannot pay it.
@@ -1861,7 +1872,7 @@ export const queryGeminiAi = async (apiKey, gameState, personality, options = {}
   const config = getAiConfig(seat);
   // Practice Mode: the built-in scripted opponent, zero network
   if (config?.provider === 'practice') {
-    return generateDummyActions(gameState);
+    return generateDummyActions(gameState, { refused: options.refusedPlays });
   }
 
   const prompt = compileGameStatePrompt(gameState, personality, { talkLevel: options.talkLevel, refusals: options.refusals });
@@ -2291,7 +2302,14 @@ TRIGGER EVENT CONTEXT (this is a triggered ability, not a cast spell):${nthResol
 Resolve ONLY what this triggered ability does in response to that event. If the
 ability's condition is not actually met, or it requires an optional payment the
 controller would decline, return an empty mutations array with a LOG_MESSAGE
-explaining why.` : ''}
+explaining why.${card.ability?.unreadTrigger ? `
+FIRST decide whether it triggers at all. The game could not read the whole trigger
+condition of this ability, so it is on the stack only because the event above MAY
+be the one it asks for. Check every word before the effect (whose permanent, which
+kind, "while", "during", "for the first time", any "if") against this event and the
+state below. Unless ALL of it is true, it never triggered: return an empty mutations
+array and one LOG_MESSAGE that it does not trigger, without naming or hinting at a
+card the other players cannot see.` : ''}` : ''}
 
 TARGET SPECIFIED:
 ${targetDetails}

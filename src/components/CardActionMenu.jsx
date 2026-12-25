@@ -4,6 +4,7 @@ import {
   Sparkles, Mountain, Recycle, Hourglass, RefreshCw, RotateCw, RotateCcw, Swords, Shield, Zap,
   Star, PlusCircle, MinusCircle, CornerUpLeft, Ban, Skull, Trash2, EyeOff, Eye, KeyRound
 } from 'lucide-react';
+import { useHoverPreview } from './hoverPreview';
 
 // The card menu's popover (0.28.0) — the model is cardMenuModel.js.
 //
@@ -66,6 +67,9 @@ const place = (anchor, size, zone) => {
 export default function CardActionMenu({ anchorRef, model, zone, onRun, onClose, onPointerEnter, openedAtRef }) {
   const menuRef = useRef(null);
   const [pos, setPos] = useState(null);
+  // The large copy of the card would lie over the menu.
+  const showPreview = useHoverPreview();
+  useEffect(() => { showPreview?.(null); }, [showPreview]);
 
   // Placed beside the card now, and again whenever anything scrolls or the
   // window changes size (a modal opening can resize the viewport): the menu

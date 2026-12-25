@@ -266,7 +266,7 @@ describe('the cycle event', () => {
     const card = mk('fractured sanity', 'fs');
     const s = state({
       playerGraveyard: [card],
-      aiLibrary: [1, 2, 3, 4, 5].map(n => mk('sol ring', `ai${n}`, 'ai'))
+      aiLibrary: [1, 2, 3, 4, 5].map(n => mk('sol ring', `ring${n}`, 'ai'))
     });
     const r = emitEvent(s, { type: 'cycle', controller: 'player', subject: card }, {});
     expect(r.fired).toContain('Fractured Sanity');

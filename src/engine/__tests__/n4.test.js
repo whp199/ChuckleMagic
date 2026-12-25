@@ -138,7 +138,6 @@ describe('N4c generalized targeted removal', () => {
 
   it('does not steal named removal entries', () => {
     expect(matchEffect(card('Putrefy', { typeLine: 'Instant', rulesText: 'Destroy target creature or artifact.' }))?.id).toBe('putrefy');
-    expect(matchEffect(card('Beast Within', { typeLine: 'Instant', rulesText: 'Destroy target permanent. Its controller creates a 3/3 token.' }))?.id).toBe('beast-within');
   });
 
   it('targetSpec enforces the nonblack modifier', () => {
@@ -190,11 +189,11 @@ describe('N4d generalized landfall', () => {
     expect(next.stack.some(i => i.card.isTrigger && (i.card.name || '').includes('Landfall'))).toBe(true);
   });
 
-  it('registry landfall cards (Aesi) still auto-apply without a stack trigger', () => {
-    const aesi = card('Aesi, Tyrant of Gyre Strait', { typeLine: 'Legendary Creature — Serpent' });
+  it('registry landfall cards (Tatyova) still auto-apply without a stack trigger', () => {
+    const tatyova = card('Tatyova, Benthic Druid', { typeLine: 'Legendary Creature — Merfolk Druid' });
     const forest = card('Forest', { typeLine: 'Basic Land — Forest' });
     const lib = [card('Top', { typeLine: 'Sorcery' })];
-    const s = baseState({ aiBattlefield: [aesi], aiLibrary: lib, aiHand: [] });
+    const s = baseState({ aiBattlefield: [tatyova], aiLibrary: lib, aiHand: [] });
     const next = enterBattlefield(s, forest, 'ai', {});
     expect(next.aiHand).toHaveLength(1); // drew a card
     expect(next.stack.filter(i => (i.card.name || '').includes('Landfall'))).toHaveLength(0);

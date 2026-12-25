@@ -9,15 +9,20 @@
 // sends unmoved non-permanents to the graveyard, so entries only emit what the
 // spell DOES. Entries with `targetSpec` use the cast-time click-to-target flow.
 
-import { mergedCardIds } from './mutate';
+import { returnIsMandatory } from './mustChoose';
 import { getStats } from '../services/rules';
 import { draftMemoryClause } from './deckLines';
-import { effectiveStats, computeStatics } from './statics';
+import { effectiveStats, computeStatics, graveyardLibraryEntryLock } from './statics';
 import { effectiveTypeLine } from './replacements';
-import { isFetchLand, isTrueFetch, fetchTargets } from './landEntry';
-import { soleModalClause, triggerTargetSpec, recursionFilterOf, compileAbilities, toMutations, toCount, evaluateCondition } from './abilities';
+import { isFetchAbility, fetchAbilityText, fetchedLandTapped, fetchTargets } from './landEntry';
+import { soleModalClause, spellResolutionAbilities, AIMED_BY_AN_OPPONENT_RE, triggerTargetSpec, recursionFilterOf, compileAbilities, parseEffectAtoms, toMutations, toCount, evaluateCondition, graveyardExileRiderShape, printedAims, compiledSpellTargetSpec } from './abilities';
 import { matchesFilter } from './abilityCosts';
+import { announcedGraveCard, announcedSeat } from './zoneTargets';
+import { printedTargets } from './triggerReading';
+import { spellSlots } from './spellSlots';
+import { targetReadingHolds } from './triggerChecks';
 import { ownerOf } from './ownership';
+import { hasBlinkClause } from './blinkShape';
 import { canTarget } from './targeting';
 import { seatsOf, zoneKey, asSeat, allOf, seatOfPermanent, opponentsOf, seatIsAi, seatIsHuman, labelFor } from './seats';
 import { chooseOpponent } from './threat';
@@ -190,7 +195,7 @@ export const recursionHandFilter = (text) => {
  * enactor, which reads the clause properly, have it.
  */
 export const isSelfRecursion = (filter) =>
-  /^(this|it|that|these|those)$/i.test(String(filter || '').trim());
+  /^(this|it|that|these|those|the \w+)$/i.test(String(filter || '').trim());
 
 // ---- S5/S6 shapes ----------------------------------------------------------
 
@@ -300,11 +305,64 @@ const PROBE_STATE = {
   stack: [], logHistory: [], activePlayer: 'player', turn: 1
 };
 
+// Every sentence beside the recursion that the `reanimate` entry carries out
+// itself (or that only says when the ability may be used).
+const REANIMATE_RETURN = /^(?:then )?(?:you )?(?:may )?(?:return|put)s? (?:target |a )(?:legendary )?creature card from (?:your|a) graveyard (?:to|onto) the battlefield(?: under your control)?(?: with an? [a-z+/-]+ counter on it)?(?: and attach (?:this enchantment|it) to (?:it|that creature))?$/i;
+// "Then if the gift was promised and that creature isn't legendary, create a token that's a copy of that creature, except it's 1/1" (CR 702.174).
+const GIFTED_COPY = /\bthen if the gift was promised and that creature isn['’]t legendary, (create a token that['’]s a copy of that creature(?:, except it['’]s \d+\/\d+)?)\.?$/i;
+const REANIMATE_RIDERS = [GIFTED_COPY, /^(?:it|that creature) gains haste$/i, /^(?:exile|sacrifice) (?:it|that creature) at the beginning of the next end step$/i,
+  /^at the beginning of the next end step, sacrifice (?:it|that creature)$/i, /^if (?:it|that creature) would leave the battlefield, exile it instead of putting it anywhere else$/i,
+  /^you (?:lose|gain) life equal to (?:its|that card['’]s|that creature['’]s) mana value$/i, /^suspect it$/i, /^you take the initiative$/i,
+  // (What it becomes "in addition to its other types" is another rung's.)
+  /^that creature is an? [a-z ]+ in addition to its other (?:colors and )?types$/i,
+  /^activate only\b/i, /^if it['’]s on the battlefield, it becomes an aura with "[^"]*"?$/i];
+const reanimateReadsAll = (card) => {
+  // A spell's own instructions; a trigger's or ability's wrapper carries one.
+  const wrapped = card?.isTrigger || card?.isAbility;
+  if (wrapped && !card.ability) return true; // (the whole card's text, not one instruction's)
+  const texts = wrapped ? [registryTextOf(card)] : spellResolutionAbilities(card).map(a => String(a.raw || ''));
+  return texts.every(t => t.split(/\n|(?<=\.["”]?)\s+/).map(s => s.trim().replace(/^[^—"]{0,40} — /, '').replace(/\.(["”]?)$/, '$1')).filter(Boolean)
+    .every(s => REANIMATE_RETURN.test(s) || REANIMATE_RIDERS.some(re => re.test(s)) ||
+      (!wrapped && !RECURSION_TO_FIELD.test(s) && parseEffectAtoms(`${s}.`).every(e => e.kind !== 'unparsed'))));
+};
+
+/**
+ * A clause beside the entry's own that nobody reads ("If it's a Zombie card,
+ * draw a card"; "… deals damage equal to that card's power to target
+ * creature"). An entry that does one thing must not claim such a text: the
+ * rest of it would be dropped without a word. `known` are the clauses the
+ * entry carries out itself.
+ */
+const leavesAClauseUnread = (card, known = () => false) => {
+  const wrapped = card?.isTrigger || card?.isAbility, source = card?.originalCard || card;
+  const parts = !wrapped ? spellResolutionAbilities(card)
+    : card.ability ? [card.ability] : compileAbilities({ ...source, rulesText: registryTextOf(card) });
+  return parts.some(a => (a.effects || []).some(e => e.kind === 'unparsed' && !/^activate only\b/i.test(e.raw || '') && !known(String(e.raw || ''))));
+};
+
+/**
+ * What a spell does after its one "Return target … card from your graveyard to
+ * your hand", when that is only drawing, life, scry or surveil, with or
+ * without an "if" (Recover, Resourceful Return); null for anything else.
+ */
+const afterRegrowth = (card) => {
+  // Of a trigger only what an opponent then takes back (Skullwinder).
+  const wrapped = card?.isTrigger || card?.isAbility;
+  const [own, ...rest] = wrapped ? card.ability?.effects || [] : spellResolutionAbilities(card).flatMap(a => a.effects || []);
+  const plain = e => wrapped ? e.kind === 'seatRegrowth' : (e.kind === 'conditional' ? !e.otherwise?.length && (e.then || []).length > 0 && e.then.every(plain) : ['draw', 'life', 'scry', 'surveil'].includes(e.kind) && !/\btarget\b/i.test(e.raw || ''));
+  // One card, never "X target creature cards" (Shattered Crypt).
+  return own?.kind === 'regrowth' && !/\b(?:X|up to|any number|two|three|four)\b/i.test(own.filter || '') && rest.length && rest.every(plain) ? rest : null;
+};
+
 const dropsAnEmittingSibling = (card, ownKinds, recursionRe, isRider = () => false) => {
   const text = registryTextOf(card);
   if (!text) return false;
   const source = card?.originalCard || card;
-  return compileAbilities({ ...source, rulesText: text }).some(a => {
+  const abilities = compileAbilities({ ...source, rulesText: text });
+  // A spell's own instructions are one list, whatever paragraph they stand in
+  // ("Return target creature card … to your hand." / "Draw a card.", Recover).
+  const paragraphs = !card?.isTrigger && !card?.isAbility && abilities.filter(a => a.kind === 'spell');
+  return (paragraphs?.length > 1 ? [{ ...paragraphs[0], raw: paragraphs.map(a => a.raw).join(' '), effects: paragraphs.flatMap(a => a.effects || []) }, ...abilities.filter(a => a.kind !== 'spell')] : abilities).some(a => {
     const effects = a.effects || [];
     // Which ability is the entry about to serve? Anchor on the recursion ATOM
     // when the compiler read the clause, and on the entry's own TEXT pattern
@@ -323,7 +381,17 @@ const dropsAnEmittingSibling = (card, ownKinds, recursionRe, isRider = () => fal
     const isOurs = effects.some(holdsOwn) ||
       (recursionRe && recursionRe.test(String(a.raw || a.effectText || '')));
     if (!isOurs) return false;
-    return effects.some(e => !holdsOwn(e) && !isRider(e) && e.kind !== 'unparsed' &&
+    // "You may discard a card. If you do, return …" (Toph, Hardheaded Teacher):
+    // a price emits nothing by itself, and nothing comes back without it.
+    if (effects.some(e => e.kind === 'payGate')) return true;
+    // What asks someone something as it resolves emits nothing either (Grave
+    // Exchange's sacrifice, Under the Skin's two cards).
+    if (effects.some(e => ['keepSacrifice', 'manifestDread'].includes(e.kind))) return true;
+    // "You may exile it. When you do, return …" (Undead Butler): nothing comes
+    // back, and nothing is aimed, before the card itself is exiled.
+    if (effects.some(e => e.kind === 'exileTarget' && e.target === 'that')) return true;
+    // An "if" is asked at the table, never on the empty board of this probe.
+    return effects.some(e => !holdsOwn(e) && !isRider(e) && e.kind === 'conditional') || effects.some(e => !holdsOwn(e) && !isRider(e) && e.kind !== 'unparsed' &&
       // A LOG_MESSAGE-only emission is the emitter ANNOUNCING it did nothing
       // (the 0.3.3 U4 "condition not met" line). Nothing is being dropped, so
       // it must not be read as a sibling worth refusing the whole card over.
@@ -391,71 +459,6 @@ const conditionNotMetLine = (source, cond) => ({
 });
 
 /**
- * The blink family's clause reader (the 0.7.19 review folded NINE confirmed
- * findings into this one shape). It finds THE blink sentence inside the text
- * the entry serves — `registryTextOf`, so a stamped wrapper reads its own
- * clause, never a sibling's — and reads everything from that sentence:
- * which types are legal, whether the target is controller-only, whether the
- * source itself is excluded ("another"), and whether an intervening-if
- * guards the clause.
- *
- * Returns NULL when the clause cannot be read faithfully:
- *   - an intervening-if between the trigger prelude and the exile verb
- *     (Airbender Ascension's quest-counter gate — CR 603.4);
- *   - a target noun phrase outside the closed vocabulary;
- *   - an UNSTAMPED trigger wrapper whose card text carries several trigger
- *     clauses (the wrapper cannot say which fired, and serving the blink to
- *     the wrong one resolved Airbender's any-creature airbend as an
- *     own-only self-blink).
- * A null clause makes resolve() a logged no-op — the pre-0.7.19 behaviour —
- * rather than declining match(), because a declined match would fall to
- * generic-removal, which happily exiles without the return.
- */
-const blinkClauseFor = (card) => {
-  const clauseText = registryTextOf(card);
-  if (!clauseText || MULTI_BLINK_RE.test(clauseText)) return null;
-  const idx = clauseText.search(BLINK_RE);
-  if (idx === -1) return null;
-  if (card?.isTrigger && !card.ability) {
-    const heads = (clauseText.match(/(?:^|\.\s+|\n)\s*(?:whenever|when|at the beginning of)\b/gi) || []).length;
-    if (heads > 1) return null;
-  }
-  // The sentence prefix ahead of the exile verb, with the trigger prelude
-  // stripped: what remains must not be a condition.
-  const sentencePrefix = (clauseText.slice(0, idx).split(/(?<=\.["']?)\s+|\n/).pop() || '')
-    .replace(/^at the beginning of [^,]{0,40},\s*/i, '')
-    .replace(/^(?:whenever|when) [^,]{0,60},\s*/i, '')
-    .replace(/^you may\s*/i, '');
-  if (/^(?:then\s+)?if\b/i.test(sentencePrefix)) return null;
-  const region = clauseText.slice(idx);
-  const m = region.match(/^exile\s+(up to one\s+)?(another\s+|other\s+)?target\s+([a-z' -]+?)(?=[,.]|\s+then\b)/i);
-  if (!m) return null;
-  const optional = !!m[1];
-  const excludeSelf = !!m[2];
-  const phrase = (m[3] || '').trim();
-  const own = /\byou control\b/i.test(phrase);
-  const noun = phrase.replace(/\s*you control\s*$/i, '').trim().toLowerCase();
-  // Closed noun vocabulary. Anything else is a clause this family cannot
-  // aim, and null NARROWS (resolve no-ops) instead of widening.
-  const nounPred = {
-    'creature': (tl) => tl.includes('creature'),
-    'permanent': () => true,
-    'nonland permanent': (tl) => !tl.includes('land'),
-    'artifact': (tl) => tl.includes('artifact'),
-    'artifact or creature': (tl) => tl.includes('artifact') || tl.includes('creature'),
-  }[noun];
-  if (!nounPred) return null;
-  const sourceId = (card?.originalCard || card)?.instanceId;
-  return {
-    legal: (c) => !!c && nounPred(String(c.typeLine || '').toLowerCase()) &&
-      !(excludeSelf && c.instanceId === sourceId),
-    hint: `${noun === 'permanent' ? 'a permanent' : `${excludeSelf ? 'another ' : 'a '}${noun}`}${own ? ' you control' : ''}`,
-    optional,
-    ...(own ? { side: 'own' } : {})
-  };
-};
-
-/**
  * 0.7.0 P2 — the non-wrapper type gate 0.6.0 E2 gave `reanimate`, extracted so
  * its three siblings stop being the only entries without it.
  *
@@ -469,13 +472,18 @@ const blinkClauseFor = (card) => {
  */
 const scriptedSpellShapeOk = (card) => {
   if (card?.isTrigger || card?.isAbility) return true;
-  return /\binstant\b|\bsorcery\b/.test(String(card?.typeLine || '').toLowerCase());
+  return /\binstant\b|\bsorcery\b/.test(String(card?.typeLine || '').toLowerCase()) && !isModalSpell(card);
 };
+// "Choose two —" (CR 700.2): the modes chosen as the spell was cast are what
+// happens. An entry that found its own sentence among the modes did that one
+// alone, whatever was chosen (Austere Command, Kolaghan's Command).
+const isModalSpell = (card) => !card?.isTrigger && !card?.isAbility && /^\s*•/m.test(String(card?.rulesText || '')) &&
+  compileAbilities(card).some(a => a.kind === 'modal');
 
 const rampTextOf = registryTextOf;
 
 const LAND_RAMP_RE =
-  /search your library for (?:a|an|up to (?:one|two|three))\s+((?:basic )?[\w-]+(?:\s+or\s+[\w-]+)?)\s+(?:land\s+)?cards?,?\s*(?:and\/or[^,]*,\s*)?(?:then\s+)?puts?\s+(?:that card|them|it|those cards)\s+onto the battlefield( tapped)?/i;
+  /search your library for (?:a|an|up to (?:one|two|three))\s+((?:basic )?[\w-]+(?:\s+or\s+[\w-]+)?)\s+(?:land\s+)?cards?,?\s*(?:then\s+)?puts?\s+(?:that card|them|it|those cards)\s+onto the battlefield( tapped)?/i;
 
 /**
  * "Search your library for a basic land card, put that card onto the
@@ -497,6 +505,13 @@ export const parseLandRamp = (text) => {
   const lineStart = t.lastIndexOf('\n', m.index) + 1;
   const line = t.slice(lineStart, m.index);
   if (line.includes(':')) return null;
+  // Nor behind something its controller may do first ("you may sacrifice a
+  // land. If you do, search …", Springbloom Druid): the search would be free,
+  // or it was told to do ("earthbend 2. Then search …"): that would be left out.
+  if (/\b(?:if|when) you do, $|\.\s+(?:then )?(?:you may )?$/i.test(line)) return null;
+  // Nor behind what its controller has done first: "return it to its owner's
+  // hand. If you do, you may search …" (Cartographer's Hawk) kept the Hawk.
+  if (/\bif you do, (?:[^.]*, then )?you may $/i.test(line)) return null;
   const phrase = m[1].toLowerCase().trim();
   // 0.6.3 — "a LAND card" is not "a BASIC land card". Reading the bare noun as
   // basic-only refused every nonbasic the spell is allowed to find, which went
@@ -517,39 +532,42 @@ export const parseLandRamp = (text) => {
   const isLandNoun = noun === 'land' ||
     noun.split(/\s+or\s+/).every(part => SUBTYPES.includes(part.trim()));
   if (!isLandNoun) return null;
+  // "A Forest or Plains card" (Karametra, God of Harvests) is either of them,
+  // and "a basic Forest or Island card" (Quandrix Cultivator) no Breeding Pool:
+  // this entry holds one land type and no more, the compiler reads them whole.
+  if (noun !== 'land' && (basicOnly || !SUBTYPES.includes(noun))) return null;
 
-  const subtype = SUBTYPES.find(s => phrase.includes(s)) || 'land';
+  const named = SUBTYPES.filter(s => phrase.includes(s)), subtype = named[0] || 'land';
   const count = /up to two/i.test(t) ? 2 : /up to three/i.test(t) ? 3 : 1;
-  return { basicOnly: basicOnly && !SUBTYPES.some(s => phrase.includes(s)), subtype, tapped: !!m[2], count };
+  // "A basic Plains card" (Loyal Warhound) is both, and "a basic Forest or
+  // Island card" (Quandrix Cultivator) is any land type it names.
+  return { basicOnly: basicOnly && !named.length, subtype, tapped: !!m[2], count,
+    ...(basicOnly && named.length ? { basic: true } : {}), ...(named.length > 1 ? { subtypes: named } : {}) };
+};
+
+/**
+ * This entry searches and does nothing else, so it may only take a text that
+ * says nothing else: "Sacrifice a land. Search your library …" lost the
+ * sacrifice, "… then shuffle. You gain 7 life." the life, "If this spell was
+ * kicked, instead search …" the kicker, and a bulleted mode the other modes
+ * (CR 608.2c). Such a text is the compiler's, which reads it whole or refuses it.
+ */
+const landRampIsAll = (card) => {
+  const lines = rampTextOf(card).replace(/\([^)]*\)/g, '').split('\n').map(l => l.trim()).filter(Boolean);
+  const at = lines.findIndex(l => LAND_RAMP_RE.test(l));
+  const ONLY = /^(?:you may )?search your library for [^.]+? onto the battlefield(?: tapped)?(?:,? then shuffle|\. then shuffle)?\.?(?: you take the initiative\.?)?$/i;
+  if (at < 0 || !ONLY.test(lines[at].replace(/^[^.•]*?, (?=(?:you may )?search\b)/i, ''))) return false;
+  if (card?.isTrigger || card?.isAbility && !/^(?:spell|modal)$/.test(card.ability?.kind)) return true;
+  return !/\bwas kicked\b/i.test(rampTextOf(card)) && spellResolutionAbilities(card).every(a => ONLY.test(String(a.raw || '').trim()) || /^you take the initiative\b/i.test(a.raw || '')) &&
+    // An additional cost nobody reads ("reveal a Dinosaur card from your hand or pay {1}") has not been charged.
+    !compileAbilities(card).some(a => a.kind !== 'additionalCost' && /^as an additional cost to cast this spell,/i.test(a.raw || ''));
 };
 
 // ---- S5 shapes -------------------------------------------------------------
 
-/** "Destroy all creatures with mana value 3 or less" -> {type,value,direction} */
-export const parseFilteredWipe = (text) => {
-  const m = String(text || '').match(
-    /destroy all ([a-z]+?)s?\s+with mana value (\d+) or (less|greater)/i);
-  if (!m) return null;
-  return { type: m[1].toLowerCase(), value: parseInt(m[2], 10), direction: m[3].toLowerCase() };
-};
-
-// Blink: exile a permanent and return it immediately, so its ETB fires again.
-//
-// SINGLE target only, deliberately. Displace ("up to two target creatures")
-// and Ghostly Flicker ("two target artifacts, creatures, and/or lands") blink
-// several permanents at once, and returning only the first would be worse than
-// letting the enactor read the card — the standing "refuse what you can't do
-// faithfully" rule. Flickerwisp puts the return in a SECOND sentence, so the
-// pattern has to survive a period.
-export const BLINK_RE =
-  /exile\s+(?:up to one\s+)?(?:another\s+)?target\s+(?:creature|permanent|artifact|nonland permanent)\b[^.]{0,60}\.?\s*(?:then\s+)?returns?\s+(?:it|that card)\s+to the battlefield/i;
-
-/** Multi-target blink, which we deliberately do NOT handle. */
-export const MULTI_BLINK_RE = /exile\s+(?:up to\s+)?(?:two|three|four|\d+)\s+target/i;
-
 const destroyTargetResolve = (predicate, restrictionNote) => ({ state, item, controller }) => {
   const statics = computeStatics(state);
-  const legal = target => predicate({ ...target, typeLine: effectiveTypeLine(target, statics) }, statics);
+  const legal = target => predicate({ ...target, typeLine: effectiveTypeLine(target, statics) }, statics, state, controller, item.card?.originalCard || item.card);
   let target = item.targetCardId ? findTargetAnywhere(state, item.targetCardId) : null;
   if (target && !legal(target)) {
     return { mutations: [{ type: 'LOG_MESSAGE', message: `"${item.card.name}" resolves, but its target is no longer legal (${restrictionNote}).` }] };
@@ -575,19 +593,50 @@ const destroyTargetResolve = (predicate, restrictionNote) => ({ state, item, con
 // and builds a legality predicate + cast-time targetSpec, so imported decks'
 // removal works without a per-card whitelist entry.
 const REMOVAL_VERBS = /(destroy|exile) target ([^.,;]+)/i;
+// What was built for a card, beside it and not on it: it holds a function, and a
+// state with a function in it cannot be written to the browser's database.
+const removalSpecs = new WeakMap();
 
+// Whose it has to be, whatever the line says: "the number of Plains you
+// control" (Lay Down Arms) is about the size of the target, not its side.
+const sided = (said, v) => said.alts.every(alt => alt.some(t => t.t === 'control' && t.v === v));
 const buildRemovalSpec = (card) => {
-  const text = (card?.rulesText || '').replace(/\n/g, ' ');
+  // What is quoted is an ability given to something else (Dreadmaw's Ire).
+  const text = (card?.rulesText || '').replace(/"[^"]*"/g, '""').replace(/\n/g, ' ');
   const m = text.match(REMOVAL_VERBS);
   if (!m) return null;
   // Graveyard-copy casting uses its compiled zone picker. Keep older
   // graveyard-exile wrappers on their existing routing path.
   if (/^instant or sorcery card from a graveyard and copy it\.?$/i.test(m[2].trim())) return null;
+  // An exile that returns the card is no removal: the compiled blink reads it
+  // whole (engine/blinkShape.js), or nobody does.
+  if (hasBlinkClause(text) || AIMED_BY_AN_OPPONENT_RE.test(text)) return null;
+  // Nor one that takes more than its target: "… and all other permanents with the same name as that permanent"
+  // (Maelstrom Pulse), "… and all Equipment attached to it" (Soul Nova). The compiled spell removes them all.
+  if (/ and all /i.test(m[2])) return null;
   const verb = m[1].toLowerCase();            // destroy | exile
+  // The whole printed target, when every word of it is known (CR 115.1): a
+  // list ("artifact, creature, or planeswalker") does not end at its first
+  // comma, and "an opponent controls" is part of it.
+  const said = printedTargets(text.slice(m.index), card)[0];
+  // A card in a graveyard is no permanent: the compiled spell aims there (Morbid Bloom).
+  if (said?.card && /\bgraveyards?\b/i.test(m[2]) && !card.isAbility && !card.isTrigger) return null;
+  // "… until target enchantment you control leaves the battlefield": a second
+  // target that ends the exile (CR 610.3). Alone it would be an exile for good.
+  if (/^[^.]*\buntil target\b/i.test(text.slice(m.index))) return null;
+  // "… and all other lands with the same name as that land", "… and all Equipment attached to it": more than the
+  // target goes, which the compiled atom does (engine/namesakes.js). And a condition of an exile is not the target's.
+  if (/^[^.]*\band all (?:[^.]*\bwith the same name as that\b|(?:Equipment|Auras) attached to\b)|^exile [^.]*\bif\b/i.test(text.slice(m.index))) return null;
+  if (said?.whole && !said.card) return { verb, hint: `${verb} ${said.words.toLowerCase()}`,
+    legal: (c, statics, state = null, you = null, source = null) => targetReadingHolds(said, c, { state, statics, you, source: source || card }),
+    ...(sided(said, 'you') ? { ownSideOnly: true } : sided(said, 'other') ? { opponentOnly: true } : {}) };
   // EDHREC cluster 450 — "Destroy target creature if it has mana value 2 or
   // less" (Fatal Push): an "if it has …" is read as the spell resolves, never
   // a limit on what it may target.
   const clause = m[2].toLowerCase().replace(/\s+if it has\b.*$/, '');          // e.g. "creature with power 3 or greater", "nonblack creature", "attacking creature"
+  // A limit nobody reads ("that blocked or was blocked by a Zombie this
+  // turn") is not left out: the line stays unread (CR 115.1).
+  if (/\bthat\b/.test(clause) || /^[^.]*\bwith disturb\b/i.test(text.slice(m.index))) return null;
 
   // 0.7.6 V3 — a ZONE is not a permanent. "Exile target player's graveyard"
   // (Nautiloid Ship, Bojuka Bog) names a zone, and the TYPE_WORDS scan below
@@ -605,6 +654,13 @@ const buildRemovalSpec = (card) => {
   // and would drop every "creature card in a graveyard" wording.
   const TYPE_NOUNS = /\b(?:creature|artifact|enchantment|planeswalker|land|permanent|card)\b/;
   if (/\b(?:graveyard|hand|library|exile)\b/.test(clause) && !TYPE_NOUNS.test(clause)) return null;
+  // Nor is "a card" in one: "exile target card from a graveyard and …" took a
+  // creature from the battlefield (Armored Scrapgorger), "exile target creature
+  // card from a graveyard" could be aimed at nothing (Shamble Back).
+  if (/^(?:(?!(?:if|with|of|whose|that)\b)[\w-]+,? )*?cards?\b.*\b(?:from|in)\b.*\b(?:graveyards?|hand|library|exile)\b/.test(clause) &&
+    (card.isAbility || card.isTrigger || compileAbilities(card).some(graveyardExileRiderShape))) return null;
+  // "… of their choice" (The Abyss): another player's to choose.
+  if (/\bof (?:their|an opponent's) choice\b/.test(clause)) return null;
 
   // Base type requirement
   const TYPE_WORDS = ['creature', 'artifact', 'enchantment', 'planeswalker', 'land', 'permanent'];
@@ -717,10 +773,9 @@ export const EFFECT_REGISTRY = [
 
   {
     id: 'ramp-search',
-    match: nameIncludes('grow from the ashes', 'cultivate', "kodama's reach", 'rampant growth'),
+    match: nameIncludes('cultivate', "kodama's reach", 'rampant growth'),
     resolve: ({ state, item, controller }) => {
       const nameLower = (item.card.name || '').toLowerCase();
-      const kicked = item.card.isKicked || false;
 
       // EDHREC cluster 319 — under an opponent's Opposition Agent the search is
       // the policy's below, and its finds are exiled for the Agent's controller.
@@ -728,9 +783,7 @@ export const EFFECT_REGISTRY = [
       if (seatIsHuman(state, controller) && !agent) {
         // The player picks via the library-search modal
         let slotConfig;
-        if (nameLower.includes('grow from the ashes')) {
-          slotConfig = [{ id: 'battlefield', label: 'To Battlefield (Tapped)', count: kicked ? 2 : 1, tapped: true }];
-        } else if (nameLower.includes('rampant growth')) {
+        if (nameLower.includes('rampant growth')) {
           slotConfig = [{ id: 'battlefield', label: 'To Battlefield (Tapped)', count: 1, tapped: true }];
         } else {
           slotConfig = [
@@ -742,11 +795,11 @@ export const EFFECT_REGISTRY = [
           requests: [{
             type: 'search',
             slotConfig,
-            sourceCardName: item.card.name + (kicked ? ' [Kicked]' : ''),
-            // 0.6.3 — all four of these read "basic land card", and this
+            sourceCardName: item.card.name,
+            // 0.6.3 — all of these read "basic land card", and this
             // request used to carry no filter at all. It was correct in the
             // picker only because the picker's name heuristic happens to
-            // substring-match "cultivate"/"reach"/"growth"/"ashes"; a reprint
+            // substring-match "cultivate"/"reach"/"growth"; a reprint
             // under any other name silently offered the whole library. Say
             // what the card says instead of relying on what it is called.
             cardFilter: { types: ['land'], basicOnly: true },
@@ -774,9 +827,7 @@ export const EFFECT_REGISTRY = [
         return different ? [first, different] : basics.slice(0, 2);
       };
 
-      if (nameLower.includes('grow from the ashes')) {
-        (kicked ? pickTwoDifferent() : basics.slice(0, 1)).forEach(c => toBattlefield.push(c));
-      } else if (nameLower.includes('rampant growth')) {
+      if (nameLower.includes('rampant growth')) {
         basics.slice(0, 1).forEach(c => toBattlefield.push(c));
       } else {
         const picks = pickTwoDifferent();
@@ -806,7 +857,8 @@ export const EFFECT_REGISTRY = [
       // the creature never arrived.
       if (!scriptedSpellShapeOk(card)) return false;
       const text = registryTextOf(card).toLowerCase();
-      return /(when|whenever).{0,40}enters/.test(text) &&
+      // A spell that enters nothing: the words are its token's (Call the Mountain Chocobo).
+      return !/"[^"]*\benters\b/.test(text) && /(when|whenever).{0,40}enters/.test(text) &&
         /search your library for an? (\w+) card/.test(text) &&
         text.includes('into your hand');
     },
@@ -854,17 +906,19 @@ export const EFFECT_REGISTRY = [
     id: 'fetch-land',
     // Activated sac-search ability (Evolving Wilds / true fetches). The ability
     // stack item wraps the land as originalCard; the fetch itself was already
-    // sacrificed by the activation-cost path. True fetches pay 1 life.
+    // sacrificed, and a printed "Pay 1 life" already paid, by the
+    // activation-cost path of either seat (CR 602.2b): never again here.
     match: (card) => {
       const source = card?.originalCard || card;
       // This legacy resolver finds one land. Multi-card searches use the
       // compiled search path, which preserves count and shared-type rules.
-      return !!(card?.isAbility && isFetchLand(source) && !/search your library for up to (?:two|three|four|\d+)\b/i.test(source.rulesText || ''));
+      // So does a search with more printed behind it (Demolition Field).
+      return !!(card?.isAbility && isFetchAbility(card) && !/search your library for up to (?:two|three|four|\d+)\b/i.test(source.rulesText || ''));
     },
     resolve: ({ state, item, controller }) => {
       const source = item.card?.originalCard || item.card;
-      const { subtypes, basicOnly } = fetchTargets(source);
-      const lifeCost = isTrueFetch(source) ? 1 : 0;
+      const read = fetchAbilityText(item.card), tapped = fetchedLandTapped(read);
+      const { subtypes, basicOnly } = fetchTargets(read);
       const subtypeLabel = basicOnly ? 'basic land' : subtypes.join(' or ');
 
       const matches = (lib) => (lib || []).filter(c => {
@@ -872,12 +926,9 @@ export const EFFECT_REGISTRY = [
         const nm = (c.name || '').toLowerCase();
         if (!tl.includes('land')) return false;
         if (basicOnly && !tl.includes('basic')) return false;
-        return subtypes.some(s => tl.includes(s) || nm.includes(s));
+        // "a Forest card" has the land type (CR 205.3i): Misty Rainforest is none.
+        return subtypes.some(s => tl.includes(s) || nm === s);
       });
-
-      const lifeMutation = lifeCost > 0
-        ? [{ type: 'CHANGE_LIFE', target: controller, amount: -lifeCost }]
-        : [];
 
       if (seatIsHuman(state, controller) && !searchAgentOf(state, asSeat(controller, 'ai'))) {
         return {
@@ -892,7 +943,7 @@ export const EFFECT_REGISTRY = [
             // again here would double it — which is what shipped through
             // 0.2.2, where the old handler also paid 1 life on activation.
             lifeCost: 0,
-            slotConfig: [{ id: 'battlefield', label: `To Battlefield (${subtypeLabel})`, count: 1, tapped: !isTrueFetch(source) }]
+            slotConfig: [{ id: 'battlefield', label: `To Battlefield (${subtypeLabel})`, count: 1, tapped }]
           }]
         };
       }
@@ -904,16 +955,15 @@ export const EFFECT_REGISTRY = [
       const who = labelFor(controller);
       const mutations = [
         {type:'LIBRARY_SEARCHED',controller},
-        { type: 'LOG_MESSAGE', message: `${who} sacrifices "${source.name}" to search its library for a ${subtypeLabel} card.` },
-        ...lifeMutation
+        { type: 'LOG_MESSAGE', message: `${who} sacrifices "${source.name}" to search its library for a ${subtypeLabel} card.` }
       ];
       // EDHREC cluster 319 — an opponent's Opposition Agent exiles the find for its controller.
       const agent = searchAgentOf(state, asSeat(controller, 'ai'));
       if (found && agent) {
         mutations.push({ type: 'AGENT_EXILE', cardId: found.instanceId, owner: asSeat(controller, 'ai'), agent });
       } else if (found) {
-        mutations.push({ type: 'MOVE_CARD', cardId: found.instanceId, to: 'battlefield', controller, tapped: !isTrueFetch(source), summoningSickness: false });
-        mutations.push({ type: 'LOG_MESSAGE', message: `${who} puts "${found.name}" onto the battlefield${isTrueFetch(source) ? '' : ' tapped'}.` });
+        mutations.push({ type: 'MOVE_CARD', cardId: found.instanceId, to: 'battlefield', controller, tapped, summoningSickness: false });
+        mutations.push({ type: 'LOG_MESSAGE', message: `${who} puts "${found.name}" onto the battlefield${tapped ? ' tapped' : ''}.` });
       } else {
         mutations.push({ type: 'LOG_MESSAGE', message: `${who} fails to find a matching land.` });
       }
@@ -972,42 +1022,6 @@ export const EFFECT_REGISTRY = [
   },
 
   {
-    id: 'board-wipe',
-    // Wrath of God / Day of Judgment / Damnation: destroy all creatures.
-    // Blasphemous Act (13 dmg): approximated as toughness <= 13.
-    // In Garruk's Wake: creatures you don't control. Toxic Deluge -X/-X:
-    // approximated as toughness <= X (X from cast).
-    match: nameIncludes('wrath of god', 'day of judgment', 'damnation',
-      'blasphemous act', "in garruk's wake", 'toxic deluge'),
-    resolve: ({ item }) => {
-      const name = (item.card.name || '').toLowerCase();
-      let filter = { types: ['creature'], excludeIndestructible: true };
-      let note = 'destroys all creatures';
-
-      if (name.includes('blasphemous act')) {
-        filter = { types: ['creature'], toughnessMax: 13, excludeIndestructible: true };
-        note = 'deals 13 damage to each creature (toughness 13 or less dies)';
-      } else if (name.includes("in garruk's wake")) {
-        // `'opponents'` — every live seat but the caster's, resolved by the
-        // applier against the batch's controller.
-        filter = { types: ['creature'], side: 'opponents', excludeIndestructible: true };
-        note = "destroys each creature you don't control";
-      } else if (name.includes('toxic deluge')) {
-        const x = item.card.xValue || 0;
-        filter = { types: ['creature'], toughnessMax: x, excludeIndestructible: true };
-        note = `gives each creature -${x}/-${x} (toughness ${x} or less dies)`;
-      }
-
-      return {
-        mutations: [
-          { type: 'LOG_MESSAGE', message: `"${item.card.name}" resolves: ${note}. Indestructible creatures survive.` },
-          { type: 'DESTROY_ALL', filter, noRegeneration:/can'?t be regenerated/i.test(item.card.rulesText||'') }
-        ]
-      };
-    }
-  },
-
-  {
     // 0.7.19 — Martial Coup: "Create X 1/1 white Soldier creature tokens. If
     // X is 5 or more, destroy all other creatures." Registry rather than
     // compiled ON PURPOSE: "other" means other than the new Soldiers, so the
@@ -1059,9 +1073,10 @@ export const EFFECT_REGISTRY = [
       // the line is today's.
       const opponents = opponentsOf(state, controller);
       const withAttackers = opponents.filter(s => (state[zoneKey(s, 'Battlefield')] || []).some(c => c.attacking));
-      const victim = withAttackers.length > 1
+      const aimed = announcedSeat(state, item);
+      const victim = aimed || (withAttackers.length > 1
         ? chooseOpponent(state, controller, { purpose: 'wipe', candidates: withAttackers })
-        : (withAttackers[0] || opponents[0] || null);
+        : (withAttackers[0] || opponents[0] || null));
       const attackers = victim ? (state[zoneKey(victim, 'Battlefield')] || []).filter(c => c.attacking) : [];
       if (attackers.length === 0) {
         return {
@@ -1073,7 +1088,7 @@ export const EFFECT_REGISTRY = [
           }]
         };
       }
-      const policyNote = withAttackers.length > 1 ? ' (policy: largest board)' : '';
+      const policyNote = !aimed && withAttackers.length > 1 ? ' (policy: largest board)' : '';
       const fieldKey = zoneKey(victim, 'Battlefield');
       const toughnessOf = (c) => {
         const t = effectiveStats(state, c).toughness;
@@ -1127,8 +1142,13 @@ export const EFFECT_REGISTRY = [
       const gyKey = zoneKey(asSeat(controller, 'ai'), 'Graveyard');
       const fieldKey = zoneKey(asSeat(controller, 'ai'), 'Battlefield');
       const isCreatureCard = (c) => (c.typeLine || '').toLowerCase().includes('creature');
-      const gyCreatures = (state[gyKey] || []).filter(isCreatureCard);
+      const announced = Array.isArray(item.targetCardIds) && item.targetCardIds.length ? item.targetCardIds : null;
+      const gyCreatures = (state[gyKey] || []).filter(isCreatureCard).filter(c => !announced || announced.includes(c.instanceId));
       const fieldCreatures = (state[fieldKey] || []).filter(isCreatureCard);
+      // The two were targeted as it was cast (CR 601.2c): only the sacrifice is left to choose.
+      if (announced && gyCreatures.length && fieldCreatures.length && seatIsHuman(state, controller)) return { requests: [{
+        type: 'cardPick', zone: fieldKey, filterTypes: ['creature'], count: 1, min: 1, action: 'sacrificeThenReturn', tapped: true, autoPick: 'smallest',
+        rider: { stashIds: gyCreatures.map(c => c.instanceId) }, label: 'sacrifice a creature — the targeted cards return tapped', sourceCardName: item.card.name }] };
       if (gyCreatures.length === 0 || fieldCreatures.length === 0) {
         return { mutations: [{ type: 'LOG_MESSAGE', message: `"${item.card.name}": ${gyCreatures.length === 0 ? 'no creature card in the graveyard' : 'no creature to sacrifice'} — the spell does nothing.` }] };
       }
@@ -1183,22 +1203,8 @@ export const EFFECT_REGISTRY = [
       // MOVE_CARD below consults, or the shuffle and the reveal could run
       // on a different library than the tuck (review-caught drift).
       const ownerSide = ownerOf(target, seatOfPermanent(state, targetId) || 'ai');
-      // CR 903.9b — a commander headed for the library may go to the
-      // command zone instead, and this engine cannot recover a commander
-      // from a library at all. Policy: the owner always takes the zone
-      // (the near-universal real choice, declared); the reveal half still
-      // happens — the library was never searched or changed, no shuffle.
-      if (target.isCommander) {
-        return {
-          mutations: [
-            { type: 'LOG_MESSAGE', message: `"${item.card.name}": "${target.name}" goes to the Command Zone instead of the library (CR 903.9b).` },
-            // EDHREC cluster 551 — a merged commander's other cards are shuffled in (engine/mutate.js).
-            { type: 'MOVE_CARD', cardId: targetId, to: 'commandZone', insteadOf: 'library' },
-            ...(target.mergedCards ? [{ type: 'SHUFFLE_LIBRARY', controller: ownerSide }] : []),
-            { type: 'REVEAL_TOP_ROUTE', controller: ownerSide, match: 'permanent', matchTo: 'battlefield', otherTo: 'top' }
-          ]
-        };
-      }
+      // A commander may go to the command zone instead (CR 903.9b): the
+      // MOVE_CARD answers that. The library is shuffled either way (CR 701.24d).
       return {
         mutations: [
           { type: 'LOG_MESSAGE', message: `"${item.card.name}": "${target.name}" is shuffled into its owner's library.` },
@@ -1207,25 +1213,6 @@ export const EFFECT_REGISTRY = [
           { type: 'REVEAL_TOP_ROUTE', controller: ownerSide, match: 'permanent', matchTo: 'battlefield', otherTo: 'top' }
         ]
       };
-    }
-  },
-
-  {
-    id: 'beast-within',
-    match: nameIncludes('beast within'),
-    targetSpec: { legal: () => true, hint: 'any permanent' },
-    resolve: (args) => {
-      const result = destroyTargetResolve(() => true, 'any permanent')(args);
-      if (result.destroyedTarget) {
-        // "That permanent's controller creates" — the seat whose field it sat on.
-        const holder = seatOfPermanent(args.state, result.destroyedTarget.instanceId) || 'ai';
-        result.mutations.push({
-          type: 'CREATE_TOKEN', controller: holder, name: 'Beast',
-          typeLine: 'Token Creature — Beast', power: 3, toughness: 3, amount: 1,
-          rulesText: '3/3 green Beast creature token.'
-        });
-      }
-      return result;
     }
   },
 
@@ -1263,51 +1250,6 @@ export const EFFECT_REGISTRY = [
         mutations: [
           { type: 'LOG_MESSAGE', message: `"${item.card.name}": ${labelFor(controller)}'s permanents gain hexproof and indestructible until end of turn.` },
           { type: 'GRANT_TEMP', cardIds: ids, flags: ['hexproof', 'indestructible', 'hasHeroicStatus'] }
-        ]
-      };
-    }
-  },
-
-  {
-    id: 'overwhelming-stampede',
-    match: nameIncludes('overwhelming stampede'),
-    resolve: ({ state, item, controller }) => {
-      const fieldKey = zoneKey(asSeat(controller, 'ai'), 'Battlefield');
-      const creatures = (state[fieldKey] || []).filter(isCreature);
-      const greatestPower = creatures.reduce((max, c) => Math.max(max, effectiveStats(state, c).power), 0);
-      return {
-        mutations: [
-          { type: 'LOG_MESSAGE', message: `"${item.card.name}": ${labelFor(controller)}'s creatures get +${greatestPower}/+${greatestPower} and trample until end of turn.` },
-          {
-            type: 'GRANT_TEMP',
-            cardIds: creatures.map(c => c.instanceId),
-            tempPower: greatestPower,
-            tempToughness: greatestPower,
-            flags: ['hasTrampleStatus']
-          }
-        ]
-      };
-    }
-  },
-
-  {
-    id: 'elvish-promenade',
-    match: nameIncludes('elvish promenade'),
-    resolve: ({ state, item, controller }) => {
-      const fieldKey = zoneKey(asSeat(controller, 'ai'), 'Battlefield');
-      const elfCount = (state[fieldKey] || [])
-        .filter(c => (c.typeLine || '').toLowerCase().includes('elf')).length;
-      if (elfCount === 0) {
-        return { mutations: [{ type: 'LOG_MESSAGE', message: `"${item.card.name}" resolves, but ${labelFor(controller)} controls no Elves.` }] };
-      }
-      return {
-        mutations: [
-          { type: 'LOG_MESSAGE', message: `"${item.card.name}": creating ${elfCount} 1/1 Elf Warrior token(s).` },
-          {
-            type: 'CREATE_TOKEN', controller, name: 'Elf Warrior',
-            typeLine: 'Token Creature — Elf Warrior', power: 1, toughness: 1,
-            amount: elfCount, rulesText: '1/1 green Elf Warrior creature token.'
-          }
         ]
       };
     }
@@ -1357,6 +1299,10 @@ export const EFFECT_REGISTRY = [
       // owns that sentence group.
       if (sentence && /\bunder their control\b/.test(sentence)) return false;
       if (!RECURSION_TO_FIELD.test(text)) return false;
+      // The rest of the text is refused with it: "Return X target creature
+      // cards", "… all Zombie creature cards … tapped", "If this spell was
+      // kicked, …" came back as one creature card and nothing else.
+      if (!reanimateReadsAll(card)) return false;
       // 0.7.7 review — the same rule-9 refusal O2 gave `recursion-to-hand`,
       // which was wired into ONE of the two recursion entries and should
       // always have been in both. Incarnation Technique ("Mill five cards,
@@ -1436,13 +1382,20 @@ export const EFFECT_REGISTRY = [
       // it anywhere else." The counter and the exile replacement ride the
       // returned card (mutations.js `leavesToExile`, unearth's replacement
       // alone); the initiative is taken once it has returned.
-      const entryCounter = (text.match(/onto the battlefield under your control with an? ([a-z+/-]+) counter on it/) || [])[1] || null;
+      // "… to the battlefield with a -1/-1 counter on it" (Persist), "with two
+      // additional +1/+1 counters on it" (Evil Reawakened): it enters with them.
+      const entryCounterSaid = text.match(/(?:onto|to) the battlefield(?: under your control)? with (an?|one|two|three|four)(?: additional)? ([a-z+/0-9-]+) counters? on it/) || [];
+      const entryCounter = entryCounterSaid[2] || null, entryCounterCount = toCount(entryCounterSaid[1]) || 1;
       const takesInitiative = /(?:^|[.\n]\s*)you take the initiative\b/.test(text);
-      const leavesToExile = /\bif that creature would leave the battlefield, exile it instead of putting it anywhere else\b/.test(text);
-      const grantHaste = /\bthat creature gains haste\b/i.test(text);
+      const leavesToExile = /\bif (?:that creature|it) would leave the battlefield, exile it instead of putting it anywhere else\b/.test(text);
+      // "It gains haste." (Whip of Erebos) is the same creature.
+      const grantHaste = /\b(?:that creature|it) gains haste\b(?! until end of turn)/i.test(text), hasteThisTurn = !grantHaste && /\b(?:that creature|it) gains haste until end of turn\b/i.test(text);
       const exileAtEndStep = /\bexile it at the beginning of the next end step\b/i.test(text);
-      const putRiders = (grantHaste || exileAtEndStep)
-        ? { ...(grantHaste ? { haste: true } : {}), ...(exileAtEndStep ? { departure: 'exile', sourceName: source.name } : {}), sourceName: source.name }
+      // … or a sacrifice then (Footsteps of the Goryo, Apprentice Necromancer).
+      const sacrificeAtEndStep = /\bsacrifice (?:it|that creature) at the beginning of the next end step\b|\bat the beginning of the next end step, sacrifice (?:it|that creature)\b/i.test(text);
+      const departure = exileAtEndStep ? 'exile' : sacrificeAtEndStep ? 'sacrifice' : null;
+      const putRiders = (grantHaste || hasteThisTurn || departure)
+        ? { ...(grantHaste ? { haste: true } : hasteThisTurn ? { hasteThisTurn: true } : {}), ...(departure ? { departure, sourceName: source.name } : {}), sourceName: source.name }
         : null;
       const named = item.targetCardId ? creatures.find(c => c.instanceId === item.targetCardId) : null;
 
@@ -1452,12 +1405,13 @@ export const EFFECT_REGISTRY = [
             type: 'graveyardPick',
             destination: 'battlefield',
             sourceCardName: source.name,
+            ...(returnIsMandatory(text) ? { required: true } : {}),
             lifePerMv,
             gainPerMv,
             attachSource,
             suspectIt,
             ...(putRiders ? { riders: putRiders } : {}),
-            ...(entryCounter ? { entryCounter } : {}), ...(takesInitiative ? { takesInitiative } : {}), ...(leavesToExile ? { leavesToExile } : {}),
+            ...(entryCounter ? { entryCounter, ...(entryCounterCount > 1 ? { entryCounterCount } : {}) } : {}), ...(takesInitiative ? { takesInitiative } : {}), ...(leavesToExile ? { leavesToExile } : {}),
             candidates: creatures.map(c => ({
               instanceId: c.instanceId, name: c.name, manaCost: c.manaCost,
               cmc: c.cmc || 0, power: c.power, toughness: c.toughness,
@@ -1476,13 +1430,17 @@ export const EFFECT_REGISTRY = [
         { type: 'LOG_MESSAGE', message: `"${source.name}": ${labelFor(controller)} returns "${best.name}" from ${fromFoe ? `${labelFor(fromSeat)}'s` : 'its'} graveyard to the battlefield.` },
         { type: 'MOVE_CARD', cardId: best.instanceId, to: 'battlefield', controller,
           ...(putRiders ? { putRiders } : {}),
-          ...(entryCounter ? { entryCounters: { [entryCounter]: 1 } } : {}), ...(leavesToExile ? { leavesToExile: { sourceName: source.name } } : {}) }
+          ...(entryCounter ? { entryCounters: { [entryCounter]: entryCounterCount } } : {}), ...(leavesToExile ? { leavesToExile: { sourceName: source.name } } : {}) }
       ];
       // EDHREC — the AI's Necromancy attaches itself too (0.7.7 W3 gave the
       // human path this; the AI's entered unattached, so its printed
       // leave-sacrifice could never find the creature).
       if (attachSource) mutations.push({ type: 'ATTACH_AURA', auraId: source.instanceId, hostId: best.instanceId, sourceName: source.name });
       if (suspectIt) mutations.push({ type: 'SUSPECT', cardId: best.instanceId, sourceName: source.name });
+      const giftedCopy = GIFTED_COPY.exec(String(source.rulesText || '').trim());
+      if (giftedCopy && item.card.giftPromised && !graveyardLibraryEntryLock(state) && !/\blegendary\b/i.test(best.typeLine || '')) {
+        mutations.push(...toMutations({ effects: parseEffectAtoms(`${giftedCopy[1]}.`) }, { controller, sourceCard: source, state, subject: best }));
+      }
       if (lifePerMv && (best.cmc || 0) > 0) {
         mutations.push({ type: 'CHANGE_LIFE', target: controller, amount: -(best.cmc || 0) });
       }
@@ -1507,7 +1465,7 @@ export const EFFECT_REGISTRY = [
     // Untapped variants ("put it onto the battlefield" with no "tapped") are
     // honoured too — Wood Elves fetches an untapped Forest.
     // 0.7.0 P2 — same gate. rampTextOf IS registryTextOf now.
-    match: (card) => scriptedSpellShapeOk(card) && !!parseLandRamp(rampTextOf(card)),
+    match: (card) => scriptedSpellShapeOk(card) && !!parseLandRamp(rampTextOf(card)) && landRampIsAll(card),
     resolve: ({ state, item, controller }) => {
       const source = item.card?.originalCard || item.card;
       const spec = parseLandRamp(rampTextOf(item.card));
@@ -1516,7 +1474,7 @@ export const EFFECT_REGISTRY = [
       const takesInitiative = /(?:^|[.\n]\s*)you take the initiative\b/i.test(rampTextOf(item.card));
       const label = spec.basicOnly
         ? `To Battlefield (Basic land${spec.tapped ? ', tapped' : ''})`
-        : `To Battlefield (${spec.subtype}${spec.tapped ? ', tapped' : ''})`;
+        : `To Battlefield (${spec.basic ? 'basic ' : ''}${(spec.subtypes || [spec.subtype]).join(' or ')}${spec.tapped ? ', tapped' : ''})`;
 
       if (seatIsHuman(state, controller) && !searchAgentOf(state, asSeat(controller, 'ai'))) {
         return {
@@ -1536,7 +1494,7 @@ export const EFFECT_REGISTRY = [
             cardFilter: spec.basicOnly
               ? { types: ['land'], basicOnly: true }
               : (spec.subtype && spec.subtype !== 'land'
-                ? { types: ['land'], subtypes: [spec.subtype] }
+                ? { types: ['land'], subtypes: spec.subtypes || [spec.subtype], ...(spec.basic ? { basicOnly: true } : {}) }
                 : { types: ['land'] }),
             slotConfig: [{ id: 'battlefield', label, count: spec.count, tapped: spec.tapped }],
             ...(takesInitiative ? { afterSearchEffects: [{ kind: 'takeInitiative' }] } : {})
@@ -1549,8 +1507,8 @@ export const EFFECT_REGISTRY = [
       const matches = lib.filter(c => {
         const tl = (c.typeLine || '').toLowerCase();
         if (!tl.includes('land')) return false;
-        if (spec.basicOnly) return tl.includes('basic');
-        return tl.includes(spec.subtype) || (c.name || '').toLowerCase().includes(spec.subtype);
+        if (spec.basicOnly || spec.basic && !tl.includes('basic')) return tl.includes('basic');
+        return (spec.subtypes || [spec.subtype]).some(s => tl.includes(s) || (c.name || '').toLowerCase().includes(s));
       });
       const found = matches.slice(0, spec.count);
       const mutations = [{type:'LIBRARY_SEARCHED',controller},{
@@ -1572,146 +1530,6 @@ export const EFFECT_REGISTRY = [
   },
 
   {
-    id: 'filtered-wipe',
-    // "Destroy all creatures with mana value 3 or less" (Austere Command's
-    // modes, Culling Ritual-class). Oracle-pattern so imported decks work
-    // without a named entry; DESTROY_ALL already understands mvMax (0.3.1 S5).
-    match: (card) => {
-      const source = card?.originalCard || card;
-      return !!parseFilteredWipe(source?.rulesText || '');
-    },
-    resolve: ({ item, controller }) => {
-      const source = item.card?.originalCard || item.card;
-      const spec = parseFilteredWipe(source.rulesText || '');
-      const bound = spec.direction === 'less' ? `mana value ${spec.value} or less` : `mana value ${spec.value} or greater`;
-      return {
-        mutations: [
-          { type: 'LOG_MESSAGE', message: `"${source.name}" destroys all ${spec.type}s with ${bound}.` },
-          {
-            type: 'DESTROY_ALL',
-            filter: spec.direction === 'less'
-              ? { types: [spec.type], mvMax: spec.value, excludeIndestructible: true }
-              // "or greater" has no mvMin, so express it as everything the
-              // engine can see minus the cheap half: bound it generously.
-              : { types: [spec.type], mvMin: spec.value, excludeIndestructible: true },
-            controller
-          }
-        ]
-      };
-    }
-  },
-
-  {
-    id: 'yshtola-extra-end-step',
-    // Y'shtola Rhul: "At the beginning of your end step, exile target
-    // creature you control, then return it to the battlefield under its
-    // owner's control. Then if it's the first end step of the turn, there is
-    // an additional end step after this step."
-    //
-    // A NAMED entry ABOVE 'blink' (matchEffect is first-match), because blink
-    // was swallowing the additional-end-step sentence silently — reported
-    // live, together with the trigger resolving with no target ever asked.
-    // The extra step is granted only when the blink actually resolves (a
-    // trigger whose target is gone does not resolve, CR 608.2b), and only on
-    // the first end step of the turn, read from `endStepOrdinal` at
-    // resolution time.
-    asksTriggerTarget: true,
-    match: (card) => {
-      if (!scriptedSpellShapeOk(card)) return false;
-      const source = card?.originalCard || card;
-      const text = String(source?.rulesText || '');
-      return /there is an additional end step after this step/i.test(text) && BLINK_RE.test(text);
-    },
-    targetSpecFor: (card) => blinkClauseFor(card),
-    resolve: ({ state, item }) => {
-      const source = item.card?.originalCard || item.card;
-      const targetId = item.targetCardIds?.[0] || item.targetCardId;
-      const target = findTargetAnywhere(state, targetId);
-      if (!target) {
-        return { mutations: [{ type: 'LOG_MESSAGE', message: `"${source.name}" resolves with no target to blink.` }] };
-      }
-      // "under its OWNER's control" — the review drove a stolen creature
-      // being returned to the thief permanently. Battlefield side survives
-      // only as the fallback hint for unstamped fixtures (the chaos-warp
-      // pattern).
-      const owner = ownerOf(target, seatOfPermanent(state, targetId) || 'ai');
-      const firstEndStep = (state.endStepOrdinal || 1) === 1;
-      return {
-        mutations: [
-          { type: 'LOG_MESSAGE', message: `"${source.name}" blinks "${target.name}" — it leaves and returns.` },
-          { type: 'MOVE_CARD', cardId: targetId, to: 'exile', controller: owner },
-          // EDHREC cluster 551 — a merged permanent returns as each of its cards (engine/mutate.js).
-          ...mergedCardIds(target).map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'battlefield', controller: owner, summoningSickness: true })),
-          ...(firstEndStep
-            ? [{ type: 'ADD_END_STEP' }]
-            : [{ type: 'LOG_MESSAGE', message: `"${source.name}": not the first end step of the turn — no additional end step.` }])
-        ]
-      };
-    }
-  },
-
-  {
-    id: 'blink',
-    // "Exile target creature, then return it to the battlefield under its
-    // owner's control" — Displace, Felidar Guardian, Flickerwisp, Ghostly
-    // Flicker, Far Traveler. Five cards across two real decks (0.3.1 S5).
-    //
-    // Modelled as a re-entry rather than a true exile round trip: the card
-    // leaves and comes straight back, which is what makes its ETB fire again.
-    asksTriggerTarget: true,
-    match: (card) => {
-      // 0.7.3 S1 — the P2 gate, here too: a PERMANENT whose trigger says
-      // "exile target creature, then return it" (Y'shtola Rhul's end step)
-      // is not itself a blink SPELL. Casting her used to ask for a target
-      // and resolve as a blink. The wrapper stays matchable — there the
-      // ability really is what is resolving.
-      if (!scriptedSpellShapeOk(card)) return false;
-      // registryTextOf, NOT the whole original card: a STAMPED wrapper must
-      // match on the clause that actually fired (0.7.19 review — a card's
-      // other trigger was being served this entry's template). Routing for
-      // unstamped wrappers and spells is unchanged (whole-card fallback).
-      const text = registryTextOf(card);
-      return BLINK_RE.test(text) && !MULTI_BLINK_RE.test(text);
-    },
-    // The per-card narrowing lives in targetSpecFor (blinkClauseFor); this
-    // static spec survives as the fallback for callers that never pass the
-    // card.
-    targetSpec: {
-      // "another target permanent" is the common wording, so this is broader
-      // than creatures — Flickerwisp and Felidar Guardian both blink any
-      // permanent.
-      legal: (c) => !!c,
-      hint: 'a permanent'
-    },
-    targetSpecFor: (card) => blinkClauseFor(card),
-    // The blinked permanent returns under ITS OWN owner's control, not the
-    // spell controller's, so `controller` is deliberately unused here.
-    resolve: ({ state, item }) => {
-      const source = item.card?.originalCard || item.card;
-      const targetId = item.targetCardIds?.[0] || item.targetCardId;
-      const target = findTargetAnywhere(state, targetId);
-      if (!target) {
-        return { mutations: [{ type: 'LOG_MESSAGE', message: `"${source.name}" resolves with no target to blink.` }] };
-      }
-      // "under its OWNER's control" — battlefield side is the CONTROLLER,
-      // and returning a stolen creature to the thief made a temporary steal
-      // permanent (0.7.19 review). Side survives only as the owner hint.
-      const owner = ownerOf(target, seatOfPermanent(state, targetId) || 'ai');
-      return {
-        mutations: [
-          { type: 'LOG_MESSAGE', message: `"${source.name}" blinks "${target.name}" — it leaves and returns.` },
-          { type: 'MOVE_CARD', cardId: targetId, to: 'exile', controller: owner },
-          // Returning through MOVE_CARD re-runs enterBattlefield, so the
-          // creature's ETB trigger fires again — the point of blinking.
-          // EDHREC cluster 551 — a merged permanent returns as each of its
-          // cards, permanents of their own (engine/mutate.js).
-          ...mergedCardIds(target).map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'battlefield', controller: owner, summoningSickness: true }))
-        ]
-      };
-    }
-  },
-
-  {
     id: 'recursion-to-hand',
     // "Return target <type> card from your graveyard to your hand" — Eternal
     // Witness, Regrowth, Myr Retriever, Buried Ruin, Stitch Together. Measured
@@ -1723,6 +1541,9 @@ export const EFFECT_REGISTRY = [
       // entered the battlefield.
       if (!scriptedSpellShapeOk(card)) return false;
       const text = registryTextOf(card).toLowerCase();
+      // "Return X target creature cards …" (Death Denied): this entry returns one,
+      // and asks nobody to pay ("unless any player pays {X}", Soul Strings).
+      if (/\breturn x target\b|\bunless any player pays\b/.test(text)) return false;
       // 0.7.15 ZI — this comment used to read "battlefield recursion wins when a
       // card does both (Stitch Together's threshold mode)", and it was wrong on
       // its own example: RECURSION_TO_FIELD demands the noun phrase "creature
@@ -1739,7 +1560,9 @@ export const EFFECT_REGISTRY = [
       // An "if" the compiler could not read must send the whole card to the
       // enactor, not resolve unconditionally here (see interveningIfFor).
       if (interveningIfFor(card, ['regrowth'], RECURSION_TO_HAND).unreadable) return false;
-      return !dropsAnEmittingSibling(card, ['regrowth'], RECURSION_TO_HAND);
+      // The battlefield mode of a threshold card is this entry's own (below).
+      if (leavesAClauseUnread(card, raw => RECURSION_UPGRADE.test(raw))) return false;
+      return !!afterRegrowth(card) || !dropsAnEmittingSibling(card, ['regrowth'], RECURSION_TO_HAND);
     },
     resolve: ({ state, item, controller }) => {
       const source = item.card?.originalCard || item.card;
@@ -1748,12 +1571,18 @@ export const EFFECT_REGISTRY = [
       if (gate.condition && !evaluateCondition(state, gate.condition, controller, source)) {
         return { mutations: [conditionNotMetLine(source, gate.condition)] };
       }
-      const filter = recursionHandFilter(source.rulesText || '');
+      // The ability's own text where it says what comes back: Nucklavee has one
+      // ability for a red sorcery and one for a blue instant.
+      const own = registryTextOf(item.card);
+      const filter = recursionHandFilter((item.card?.ability?.modeSlice ? item.card.rulesText : RECURSION_TO_HAND.test(own) ? own : source.rulesText) || '');
       const graveKey = zoneKey(asSeat(controller, 'ai'), 'Graveyard');
       // 0.7.7 O1 — `matchesFilter`, not a substring test: the filter can now be
       // a disjunction with a negated half, and `.includes('non-avatar creature
       // or planeswalker')` is false for every card ever printed.
-      let matches = (state[graveKey] || []).filter(c => !filter || matchesFilter(c, filter, source));
+      const aimed = announcedGraveCard(state, item);
+      // "Return another target Elf card" (Morcant's Loyalist) is never itself.
+      const another = /\breturns? another\b/i.test(RECURSION_TO_HAND.exec(own)?.[0] || '');
+      let matches = (state[graveKey] || []).filter(c => c.instanceId === aimed?.instanceId || (!filter || matchesFilter(c, filter, source)) && !(another && c.instanceId === source.instanceId));
 
       // 0.7.15 ZI — the MODE, chosen here from live state.
       //
@@ -1766,6 +1595,8 @@ export const EFFECT_REGISTRY = [
       // Threshold is checked as the spell resolves, and the spell is still on
       // the stack at this point (resolve runs before popStack), so it does not
       // count itself — which is exactly what `state[graveKey]` holds now.
+      const after = afterRegrowth(item.card);
+      const further = after ? toMutations({ effects: after }, { controller, sourceCard: source, state }) : [];
       const upgradeMin = recursionUpgradeMin(source.rulesText || '');
       const upgradeUnreadable = Number.isNaN(upgradeMin);
       const upgraded = !upgradeUnreadable && upgradeMin !== null
@@ -1791,7 +1622,7 @@ export const EFFECT_REGISTRY = [
         return { mutations: [...notes, {
           type: 'LOG_MESSAGE',
           message: `"${source.name}" resolves, but ${labelFor(controller)} has no ${filter || 'card'} in their graveyard.`
-        }] };
+        }, ...further] };
       }
 
       const named = item.targetCardId ? matches.find(c => c.instanceId === item.targetCardId) : null;
@@ -1803,6 +1634,8 @@ export const EFFECT_REGISTRY = [
             destination,
             sourceCardName: source.name,
             filter,
+            ...(returnIsMandatory(source.rulesText) ? { required: true } : {}),
+            ...(further.length ? { afterMutations: further } : {}),
             candidates: matches.map(c => ({
               instanceId: c.instanceId, name: c.name, manaCost: c.manaCost,
               cmc: c.cmc || 0, power: c.power, toughness: c.toughness,
@@ -1816,7 +1649,8 @@ export const EFFECT_REGISTRY = [
       const best = named || [...matches].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
       return { mutations: [...notes,
         { type: 'LOG_MESSAGE', message: `"${source.name}": ${labelFor(controller)} returns "${best.name}" from its graveyard to ${destination === 'hand' ? 'its hand' : 'the battlefield'}.` },
-        { type: 'MOVE_CARD', cardId: best.instanceId, to: destination, controller }
+        { type: 'MOVE_CARD', cardId: best.instanceId, to: destination, controller },
+        ...further
       ] };
     }
   },
@@ -1866,13 +1700,19 @@ export const EFFECT_REGISTRY = [
       // which can do destroy+life and destroy+token properly — and if it
       // can't either, the card is honestly non-executable.
       if (removalRiders(card).length > 0) return false;
+      // Nor is a card in a graveyard a permanent to pick from the battlefield
+      // (Zombie Cannibal's "exile target card from that player's graveyard").
+      if ((card.isTrigger || card.isAbility) && /\bcards?\b.*\bgraveyard/i.test(registryTextOf(card).match(REMOVAL_VERBS)?.[2] || '')) return false;
+      if (leavesAClauseUnread(card)) return false;
+      // "Destroy target artifact or enchantment, then populate."
+      if (/, then\s/i.test(registryTextOf(card).replace(/\([^)]*\)/g, ''))) return false;
 
-      card.__removalSpec = spec; // memoize for targetSpec/resolve
+      removalSpecs.set(card, spec); // for targetSpec/resolve
       return true;
     },
     get targetSpec() { return null; }, // per-card via getEffectTargetSpec below
     resolve: (args) => {
-      const spec = args.item.card.__removalSpec || buildRemovalSpec(args.item.card);
+      const spec = removalSpecs.get(args.item.card) || buildRemovalSpec(args.item.card);
       const result = destroyTargetResolve(spec.legal, spec.hint)(args);
       // Exile instead of destroy
       if (spec.verb === 'exile' && result.destroyedTarget) {
@@ -1901,10 +1741,15 @@ export const reanimatePiles = (state, card, controller) => {
 /** The creature cards those piles hold — the pool the rung picks from. */
 export const reanimateCandidates = (state, card, controller) => {
   const legendaryOnly = /\btarget\s+legendary\s+creature\s+card\b/i.test(String(card?.rulesText || ''));
+  // The rest of what the target is held to ("target nonlegendary creature
+  // card", "with mana value 3 or less"), CR 115.4.
+  const own = asSeat(controller, 'ai');
+  const aims = targetedReanimateSpell(card) ? compileAbilities(card).filter(a => a.kind === 'spell').flatMap(a => printedAims(a.raw, card) || []).filter(s => s.zone === 'graveyard') : [];
+  const admits = aims.length === 1 ? c => aims[0].legal(c, null, state, own, card) : () => true;
   return reanimatePiles(state, card, controller).flatMap(seat => (state[zoneKey(seat, 'Graveyard')] || [])
     .filter(c => {
       const tl = (c.typeLine || '').toLowerCase();
-      return tl.includes('creature') && (!legendaryOnly || /\blegendary\b/.test(tl));
+      return tl.includes('creature') && (!legendaryOnly || /\blegendary\b/.test(tl)) && admits(c);
     }));
 };
 
@@ -1934,6 +1779,12 @@ export const matchEffect = (card) => {
   // EDHREC cluster 550 — a card whose text reads what a draft noted or chose
   // (Regicide's "colors chosen as you drafted") is no entry's: nothing was noted.
   if (String(card.rulesText || '').split('\n').some(line => draftMemoryClause(line, card))) return null;
+  // Nor is a trigger with a word nobody enforces (abilityTriggers.js settleTrigger):
+  // an entry reads the effect and would never have looked at that word.
+  if (card.ability?.unreadTrigger) return null;
+  // Nor is a modal ability whose mode is still to be chosen: an entry found its
+  // sentence among the modes and carried it out unasked (Junji, the Midnight Sky).
+  if ((card.isTrigger || card.isAbility) && card.ability?.modes) return null;
   return EFFECT_REGISTRY.find(entry => entry.match(card)) || null;
 };
 
@@ -1947,8 +1798,8 @@ const rawEffectTargetSpec = (card) => {
     if (entry.targetSpec) return entry.targetSpec;
     // Generic removal carries a per-card spec memoized during match()
     if (entry.id === 'generic-removal') {
-      const spec = card.__removalSpec || buildRemovalSpec(card);
-      return spec ? { legal: spec.legal, hint: spec.hint } : null;
+      const spec = removalSpecs.get(card) || buildRemovalSpec(card);
+      return removalTargetSpec(spec);
     }
     return null;
   }
@@ -1973,12 +1824,17 @@ const rawEffectTargetSpec = (card) => {
   // so the Obelisk itself died to the graveyard when its pointless target
   // left the battlefield, and an empty board made a 3-mana rock uncastable.
   if (!scriptedSpellShapeOk(card)) return null;
-  const spec = buildRemovalSpec(card);
-  return spec ? { legal: spec.legal, hint: spec.hint } : null;
+  // A card in a graveyard is no permanent ("Exile target card that's an
+  // instant or a sorcery from your graveyard", Mizzix's Mastery).
+  return /^[^.]*\bcards?\b[^.]*\b(?:from|in) [^.]*\bgraveyard/i.test(String(card.rulesText || '').match(REMOVAL_VERBS)?.[2] || '') ? null : removalTargetSpec(buildRemovalSpec(card));
 };
+const removalTargetSpec = spec => spec && Object.fromEntries(Object.entries(spec).filter(([key]) => key !== 'verb'));
 
 export const getEffectTargetSpec = card => {
-  const spec = rawEffectTargetSpec(card);
-  return spec ? { ...spec, legal: (target, statics) => spec.legal(target && statics
-    ? { ...target, typeLine: effectiveTypeLine(target, statics) } : target, statics) } : null;
+  // A kick that names another target instead (Tear Asunder) comes first.
+  const kicked = card?.isKicked ? compiledSpellTargetSpec(card) : null;
+  if (kicked?.kickedTarget) return kicked;
+  const spec = spellSlots(card) ? null : rawEffectTargetSpec(card);
+  return spec ? { ...spec, legal: (target, statics, ...who) => spec.legal(target && statics
+    ? { ...target, typeLine: effectiveTypeLine(target, statics) } : target, statics, ...who) } : null;
 };

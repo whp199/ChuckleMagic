@@ -46,6 +46,7 @@ class BrowserWindow {
 }
 const electron = {
   app: {
+    commandLine: { hasSwitch: () => false, appendSwitch() {} },
     getPath: () => profile, getVersion: () => '0.0.0', isPackaged: false, whenReady: async () => {},
     on: (name, fn) => { events[name] = fn; },
     quit: () => { say('quit'); process.exit(0); },

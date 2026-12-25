@@ -100,7 +100,7 @@ describe('3A — the transposition serves every seat; the rule-11 guards are wir
     expect((pass.match(/dropped\(prev\)/g) || []).length).toBe(3);            // RESOLVE, ADVANCE_STEP, HAND_OVER
     expect((pass.match(/dropped\(prev\) \? prev :/g) || []).length).toBe(2);  // ADVANCE_STEP, HAND_OVER
     expect(pass).toContain('if (dropped(prev)) { passApplied = false; return prev; }');
-    expect(pass).toContain('scheduleStackResolution(undefined, 0, () => passApplied);');
+    expect(pass).toContain('scheduleStackResolution({ run: runsAllowed() }, 0, () => passApplied);');
     // A committed pass authorizes only this table's delayed resolution.
     // Restoring a capture keeps engine IDs, so the scheduler also checks the
     // table generation before invoking the latest resolver.
@@ -188,7 +188,9 @@ describe('3A (fix pass) — the queue resumes for its tagged seat; every model c
     // 0.51.0 fix pass — and a FIFTH plain one: a step that failed leaves the
     // run through the ordinary exit (the catch around `await runNext(0,
     // owned)`), instead of rejecting with the token and the flag still set.
-    expect((run.match(/parkRunExit\(seat, owned\)/g) || []).length).toBe(5);   // the two completions, the two PASS_PHASE exits and the failed step
+    // 0.102 — and a sixth: a list whose plays were all refused ends without its
+    // pass, and the seat is asked again (refusedPlays.js).
+    expect((run.match(/parkRunExit\(seat, owned\)/g) || []).length).toBe(6);   // the two completions, the three PASS_PHASE exits and the failed step
     // Faceoff 2026-09-16 — the move-to-combat exit is a FIFTH `parkRunExit`,
     // with a remainder: the declaration and everything after it are parked
     // and the wake-up timer brings them back once the table has walked to
@@ -272,8 +274,9 @@ describe('3A (fix pass) — the queue resumes for its tagged seat; every model c
     // so that a second one has to be justified rather than slipped in.
     // 0.51.0 fix pass — and the attackers hand-over's updater, another
     // nested pure function (the seat's pass in declare attackers, CR 508.2).
+    // 0.102 — and the answer of `asksAgain`, a helper declared before the run.
     expect(lines.filter(l => /^\s*return .+;\s*$/.test(l) && !/=>/.test(l)))
-      .toEqual(['        return noted(action === PASS_RESULT.ADVANCE_STEP ? progressPhase(state) : state);', '          return res.state;']);
+      .toEqual(['        return noted(action === PASS_RESULT.ADVANCE_STEP ? progressPhase(state) : state);', '      return again;', '          return res.state;']);
     expect(run).not.toMatch(/\bthrow\b/);
   });
   it('SECOND fix pass (problems 4 and 5): a swallowed wake-up is remembered, and one is refused while the run still owns the queue', () => {

@@ -112,7 +112,7 @@ describe('shared enchant restrictions have explicit supported boundaries',()=>{
   expect(canEnchant(aura,state.aiBattlefield[0])).toBe(false);
   expect(auraEntryPlan(state,aura,'player')).toMatchObject({status:'blocked'});
  });
- it.each(['Enchant creature with flying','Enchant creature you control or creature an opponent controls','Enchant instant spell','Enchant creature\nEnchant artifact',''])('does not guess a host domain for %j',clause=>{
+ it.each(['Enchant creature with a grudge','Enchant creature you control or creature an opponent controls','Enchant instant spell','Enchant creature\nEnchant artifact',''])('does not guess a host domain for %j',clause=>{
   const aura=synthetic(clause),state=table();
   expect(enchantSpec(aura)).toBeNull();expect(enchantScope(aura)).toBeNull();
   expect(canEnchant(aura,state.aiBattlefield[0])).toBe(false);

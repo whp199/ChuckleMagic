@@ -10,16 +10,18 @@
 // whose reminder says "It's an artifact creature at N+." is an artifact
 // creature while it has N or more charge counters.
 //
-// A leaf (no engine imports), so the compiler, the statics scan, hasKeyword,
+// A leaf (but for rememberedReads.js), so the compiler, the statics scan, hasKeyword,
 // the mana reader and the extra-land reader in services/triggers.js can all
 // ask it without a cycle.
+
+import { rememberRules, rememberText } from './rememberedReads';
 
 export const STATION_BAND_RE = /^(\d+)\+\s*\|\s*/;
 const BAND_LINE_RE = /(?:^|\n)\s*\d+\+\s*\|/;
 const STATION_LINE_RE = /(?:^|\n)\s*Station\b/;
 // A d20 table prints "15+ | …" rows too (Wyll's Reversal): a band is a band
 // only on a card that prints the Station keyword.
-const hasBands = (text) => BAND_LINE_RE.test(text) && STATION_LINE_RE.test(text);
+const hasBands = rememberText((text) => BAND_LINE_RE.test(text) && STATION_LINE_RE.test(text));
 const CREATURE_AT_RE = /\bit['’]s an artifact creature at (\d+)\+/i;
 
 /** The charge counters on a permanent (a legacy numeric `counters` holds +1/+1s, never charge). */
@@ -37,10 +39,7 @@ export const chargeCountersOf = (card) => {
 export const LEVEL_BAND_RE = /^level (\d+)(?:-(\d+)|\+)\s*$/i;
 const LEVEL_UP_RE = /(?:^|\n)\s*level up\b/i;
 const LEVEL_PT_RE = /^\d+\/\d+$/;
-export const hasLevelBands = (card) => {
-  const text = String(card?.rulesText || '');
-  return LEVEL_UP_RE.test(text) && text.split('\n').some(line => LEVEL_BAND_RE.test(line.trim()));
-};
+export const hasLevelBands = rememberRules((text) => LEVEL_UP_RE.test(text) && text.split('\n').some(line => LEVEL_BAND_RE.test(line.trim())));
 export const levelCountersOf = (card) => {
   const raw = card?.counters;
   return raw && typeof raw === 'object' && Number(raw.level) > 0 ? Number(raw.level) : 0;
@@ -103,10 +102,10 @@ export const liveStationText = (card, text = card?.rulesText) => {
 };
 
 /** The N of "It's an artifact creature at N+.", or null (a Planet, a Spacecraft with no P/T box). */
-export const stationCreatureThreshold = (card) => {
-  const m = CREATURE_AT_RE.exec(String(card?.rulesText || ''));
+export const stationCreatureThreshold = rememberRules((text) => {
+  const m = CREATURE_AT_RE.exec(text);
   return m ? Number(m[1]) : null;
-};
+});
 
 /** Is this Spacecraft an artifact creature right now? */
 export const stationIsCreature = (card) => {
@@ -115,14 +114,16 @@ export const stationIsCreature = (card) => {
 };
 
 const KEYWORD_WORDS = new Set(['flying', 'vigilance', 'trample', 'lifelink', 'deathtouch', 'reach', 'menace', 'haste',
-  'first strike', 'double strike', 'hexproof', 'indestructible', 'defender', 'ward']);
+  'first strike', 'double strike', 'hexproof', 'indestructible', 'defender', 'ward', 'shroud',
+  'protection', 'islandwalk', 'swampwalk', 'forestwalk', 'mountainwalk', 'plainswalk']);
 
 /**
  * A keyword printed in a band ("8+ | Flying"): true while the band is reached,
  * false while it is not, null when no band prints it — so the caller knows a
  * keyword its Scryfall array may list is not unconditional.
  */
-const keywordWordsOf = line => line.trim().replace(/\.$/, '').toLowerCase().split(/,\s*(?:and\s+)?|\s+and\s+/).map(w => w.trim()).filter(Boolean);
+// "Protection from instants" is the keyword protection here; what it is from is read off the live text (Hexdrinker).
+const keywordWordsOf = line => line.replace(/\([^)]*\)/g, '').trim().replace(/\.$/, '').toLowerCase().replace(/^protection from .+$/, 'protection').split(/,\s*(?:and\s+)?|\s+and\s+/).map(w => w.trim()).filter(Boolean);
 export const stationBandKeyword = (card, keyword) => {
   const raw = String(card?.rulesText || '');
   const kw = String(keyword || '').toLowerCase();

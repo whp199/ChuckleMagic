@@ -28,7 +28,7 @@ describe('melee counts declared opponents',()=>{
  });
  it('keeps the declaration count after other attackers leave, new creatures enter attacking, or a defender leaves',()=>{
   let s=setup();s=attack(s,s.ai2Battlefield.map((c,i)=>({cardId:c.instanceId,defender:['ai3','ai','player'][i]})));
-  s.ai2Battlefield=[{...s.ai2Battlefield[0],attacking:false},card('Grizzly Bears','ai2',{instanceId:'new',isToken:true,attacking:true,attackingPlayer:'ai3'})];s.eliminatedSeats=['ai3'];expect(power(resolve(resolve(s)))).toBe(10);
+  s.ai2Battlefield=[{...s.ai2Battlefield[0],attacking:false},card('Grizzly Bears','ai2',{instanceId:'new',isToken:true,attacking:true,attackingPlayer:'ai3'})];s.seats={...s.seats,ai3:{...s.seats.ai3,eliminated:{reason:'life'}}};expect(power(resolve(resolve(s)))).toBe(10);
  });
  it('does not give the bonus to a new object that left and returned',()=>{
   let s=setup();s=attack(s,[{cardId:'ai2_'+WULF,defender:'ai3'}]);s=applyMutations(s,[{type:'MOVE_CARD',cardId:'ai2_'+WULF,to:'hand'},{type:'MOVE_CARD',cardId:'ai2_'+WULF,to:'battlefield',controller:'ai2'}],'ai2');expect(power(resolve(resolve(s)))).toBe(4);

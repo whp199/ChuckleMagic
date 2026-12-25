@@ -13,14 +13,17 @@ export const byHandTask = (state) => (state?.byHand && !state.gameOver && humanS
 /**
  * 0.101 — a toast for each effect that did not happen, as its notice arrives
  * on the game state (engine/unreadNotices.js). A game opened from a save, and
- * one rolled back by Undo, start from what they already said.
+ * one rolled back by Undo, start from what they already said. A notice of the
+ * player's own trigger has a button that does it by hand (`onByHand`): the card
+ * may be gone, and its menu with it.
  */
-export const useUnreadNotices = (gameState) => {
+export const useUnreadNotices = (gameState, onByHand = null) => {
   const seen = useRef(null);
   const last = gameState ? (gameState.unreadNotices || []).at(-1)?.id || 0 : null; // null until there is a game to start from
   useEffect(() => {
     if (!gameState) return;
-    if (seen.current !== null) newNotices(seen.current, gameState).forEach(notice => toast(notice.text, 'warn'));
+    if (seen.current !== null) newNotices(seen.current, gameState).forEach(notice => (notice.byHand && onByHand
+      ? toast(notice.text, 'warn', { action: { label: 'Do it by hand', run: () => onByHand(notice.byHand) } }) : toast(notice.text, 'warn')));
     seen.current = last;
   }, [last]); // eslint-disable-line react-hooks/exhaustive-deps -- only a new notice says anything
 };

@@ -635,7 +635,8 @@ describe("Illusionist's Gambit (EDHREC cluster 542)", () => {
 
   it('the human casts it in the window after their blocks; with no other player to attack, those creatures stay home in the second combat', () => {
     const { s, wurm, giant, cast, foe } = gambit('player');
-    const two = { ...human(s, 'player'), ai2Life: 0, ai3Life: 0, eliminated: { ai2: { reason: 'life' }, ai3: { reason: 'life' } } };
+    const at = human(s, 'player'), left = seat => ({ ...at.seats[seat], eliminated: { reason: 'life' } });
+    const two = { ...at, ai2Life: 0, ai3Life: 0, seats: { ...at.seats, ai2: left('ai2'), ai3: left('ai3') } };
     expect(legal(two, 'player', cast)).toBe(true);
     const done = drain(act(two, 'player', cast));
     const begin = walk(done, 3).state;

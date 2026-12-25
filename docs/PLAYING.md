@@ -21,6 +21,14 @@ connected model can help resolve those cards. In Practice Mode the game tells
 you before you pay for one: keep the card, or play it and do the effect by
 hand. In **Sandbox mode** you can adjust the board freely.
 
+The same list names the few cards with a known fault and says what they do
+differently. If the game can't tell when an ability triggers, it says so once
+at the table. When the ability should trigger, choose **Do its trigger by
+hand** in the card's menu.
+
+If your commander would go to your hand or library, the game asks whether you
+want it in the command zone instead.
+
 ## At the table
 
 - Hover to read a card. Click to see actions and their costs. Double-click a

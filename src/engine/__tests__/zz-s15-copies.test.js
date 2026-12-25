@@ -54,7 +54,7 @@ describe('S15 — the Enduring cycle', () => {
     const after = applyMutations(s, muts, 'player', { tokensData: [] });
     expect(after.playerGraveyard).toEqual([]);
     const back = after.playerBattlefield.find(c => c.instanceId === 'p_vit');
-    expect(back.typeLine).toBe('Enchantment — Glimmer');
+    expect(back.typeLine).toBe('Enchantment'); // Glimmer is a creature type (CR 205.1a, 205.3m)
     // dying as an enchantment: "if it was a creature" fails, nothing returns
     expect(toMutations(trig, { controller: 'player', sourceCard: back, subject: back, state: base({ playerGraveyard: [back] }) })).toEqual([]);
   });

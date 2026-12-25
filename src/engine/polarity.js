@@ -83,8 +83,10 @@ export const atomPolarity = (e) => {
     case 'airbendAll':
       return POLARITY.GIFT;
     // EDHREC cluster 130 — a regeneration shield is protection.
-    case 'targetAnimation':
+    // …and a grant of "can't block", "can't attack" or "attacks if able" is none.
     case 'targetGrant':
+      return e.mustAttack || (e.keywords || []).some(k => ['cantBlock', 'cantAttack'].includes(k)) ? POLARITY.HARM : POLARITY.GIFT;
+    case 'targetAnimation':
     case 'regenerateTarget':
       return POLARITY.GIFT;
     // EDHREC — a fight is removal aimed at their creature; the power sweep is

@@ -87,7 +87,8 @@ describe('S16 — the sentence and its closed vocabulary', () => {
     expect(act.confidence).toBe('parsed');
     expect(act.effects).toEqual([expect.objectContaining({ kind: 'becomeCopyFromGraveyard', filter: 'permanent', untilEndOfTurn: true })]);
     expect(act.activationCondition).toEqual({ kind: 'graveyardCardTypes', min: 4 });
-    expect(triggerTargetSpec(act)).toBeNull();
+    // CR 602.2b — a card in the graveyard is its target.
+    expect(triggerTargetSpec(act)).toMatchObject({ zone: 'graveyard', ownSideOnly: true });
     expect(soleBecomeCopyFromGraveyard(act)).toEqual({ filter: 'permanent', untilEndOfTurn: true, keepOwnAbility: false });
     // the shared answer the coverage report reads
     expect(decisionServedActivated(act)).toBe(true);

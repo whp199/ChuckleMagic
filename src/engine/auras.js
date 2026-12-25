@@ -15,6 +15,8 @@
 
 import { ownerOf } from './ownership';
 import {deathDestination,deathExileCard} from './deathDestination';
+import { readObjectWords } from './triggerReading';
+import { objectWordsHold } from './triggerChecks';
 import { isPlayerProtected, isPlayerProtectedFrom } from './playerProtection';
 import { hasProtectionFromSource } from './targeting';
 import { computeStatics } from './statics';
@@ -43,8 +45,19 @@ const type = (card) => (card?.typeLine || '').toLowerCase();
 // battlefield with Necromancy'" as its entry trigger attaches it: while
 // attached, the permanent IS an Aura (the CR 704.5p and 704.5m sweeps, every
 // host-bound reader); in hand and on the stack it is the enchantment printed.
-const BECOMES_AURA = /\bit becomes an aura with ["“]enchant creature put onto the battlefield with\b/;
+export const BECOMES_AURA = /\bit becomes an aura with ["“]enchant creature put onto the battlefield with\b/;
 export const isAura = (card) => /\baura\b/.test(type(card)) || (!!card?.attachedTo && BECOMES_AURA.test(text(card)));
+
+// Any other permanent the clause describes in known words: "Enchant Forest"
+// (Utopia Sprawl), "basic land you control", "legendary creature", "red or
+// green creature" (CR 303.4a, 702.5a). A word nobody knows leaves it unread.
+const LAND_KIND=/^(?:plains|island|swamp|mountain|forest|cave|desert|gate|lair|locus|sphere|town)$/;
+const kindOf=tests=>tests.find(t=>t.t==='type'&&!t.not)?.v||(tests.some(t=>t.t==='sub'&&!t.not)?tests.some(t=>t.t==='sub'&&LAND_KIND.test(t.v))?'land':'creature':'permanent');
+const wordedEnchantSpec=clause=>{
+  const [,words,whose]=clause.match(/^enchant (.+?)(?: (you control|an opponent controls))?$/)||[];
+  const alts=words&&!/\b(?:card|spell|token)s?\b|\bcontrols?\b/.test(words)?readObjectWords(words):null;
+  return alts&&{zone:'battlefield',types:[...new Set(alts.map(kindOf))],alts,said:words,controller:whose==='you control'?'own':whose?'opponent':null};
+};
 
 /** Read only supported enchant clauses. Graveyard Auras and richer printed
  * restrictions need their own rules before they become battlefield choices. */
@@ -56,14 +69,16 @@ export const enchantSpec = card => {
   // (Necromancy): once attached it enchants exactly the creature it returned.
   if (clauses.length===0 && BECOMES_AURA.test(text(card))) return {zone:'graveyard',types:['creature'],controller:null,granted:true};
   if (clauses.length!==1) return null;
-  const clause=clauses[0];
+  // "Enchant creature with another Aura attached to it" (Daybreak Coronet).
+  const clause=clauses[0].replace(/ with another aura attached to it$/,''),besides=clause!==clauses[0];
+  if (besides) return /^enchant creature$/.test(clause)?{zone:'battlefield',types:['creature'],said:'creature with another Aura attached to it',controller:null,anotherAura:true}:null;
   const player=clause.match(/^enchant (player|opponent)$/);
   if (player) return {zone:'players',audience:player[1]};
   // EDHREC — the reanimation Aura (Animate Dead): its target is a creature
   // card in ANY graveyard; engine/reanimationAura.js owns the cast and entry.
   if (/^enchant creature card in a graveyard$/.test(clause)) return {zone:'graveyard',types:['creature'],controller:null};
   const permanent=clause.match(/^enchant (nonland permanent|(?:creature|planeswalker|permanent|land|artifact|enchantment)(?: or (?:creature|planeswalker|permanent|land|artifact|enchantment))?)(?: (you control|an opponent controls))?$/);
-  if (!permanent) return null;
+  if (!permanent) return wordedEnchantSpec(clause);
   return {zone:'battlefield',types:permanent[1].replace(/^nonland /,'').split(' or '),
     nonland:permanent[1].startsWith('nonland '),
     controller:permanent[2]==='you control'?'own':permanent[2]?'opponent':null};
@@ -75,6 +90,8 @@ export const enchantScope = card => {
   const spec=enchantSpec(card);
   return !spec?null:spec.zone==='players'?'player':spec.zone==='graveyard'?'graveyard':spec.types.length>1?'permanent':spec.types[0];
 };
+/** The words a player is shown for what this Aura enchants ("Forest"), or its scope. */
+export const enchantWords = card => enchantSpec(card)?.said||enchantScope(card);
 export const enchantAudience = card => enchantSpec(card)?.audience||null;
 export const enchantControllerRestriction = card => enchantSpec(card)?.controller||null;
 
@@ -109,11 +126,20 @@ const enchantsNobody = (card, why) => {
   return out;
 };
 
+// "…has protection from white. This effect doesn't remove this Aura." (the
+// Wards): the protection this very Aura gives does not count against it, any
+// other does (CR 702.16n).
+const staticsKeepingAura = (state, aura, statics) => {
+  if (!/\bthis effect doesn['’]t remove this aura\b/i.test(aura.rulesText || '')) return statics;
+  const seat = findPermanent(state, aura.instanceId)?.seat;
+  return seat ? computeStatics({ ...state, [`${seat}Battlefield`]: state[`${seat}Battlefield`].filter(c => c.instanceId !== aura.instanceId) }) : statics;
+};
+
 /** Attachment legality uses the host's current type and controller. Casting
  *  also checks targetability and phasing; those do not break an attachment. */
 export const canEnchant = (aura, host, statics = null, {state=null,auraController=null,hostController=null} = {}) => {
   if(!host||aura?.instanceId&&aura.instanceId===host.instanceId||/\bcreature\b/i.test(effectiveTypeLine(aura,statics)))return false;
-  if (hasProtectionFromSource(host, aura, statics)) return false;
+  if (hasProtectionFromSource(host, aura, state && aura?.attachedTo === host.instanceId ? staticsKeepingAura(state, aura, statics) : statics)) return false;
   const spec = enchantSpec(aura);
   // EDHREC — a reanimation Aura's enchant ability becomes "enchant creature
   // put onto the battlefield with this Aura": legal only on the creature it
@@ -130,6 +156,8 @@ export const canEnchant = (aura, host, statics = null, {state=null,auraControlle
     if(restriction==='own'&&auraSide!==hostSide)return false;
     if(restriction==='opponent'&&(state?!opponentsOf(state,auraSide).includes(hostSide):auraSide===hostSide))return false;
   }
+  if(spec.alts)return objectWordsHold(spec.alts,host,{state,statics});
+  if(spec.anotherAura&&!(state&&allOf(state,'Battlefield').some(c=>c.attachedTo===host.instanceId&&c.instanceId!==aura.instanceId&&!c.phasedOut&&isAura(c))))return false;
   const hostType=String(effectiveTypeLine(host,statics)).toLowerCase().split('—')[0];
   if(spec.nonland&&/\bland\b/.test(hostType))return false;
   return spec.types.some(t=>t==='permanent'||new RegExp(`\\b${t}\\b`).test(hostType));

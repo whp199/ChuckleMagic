@@ -33,6 +33,8 @@ const SHIPPED_FILE = new URL('../../data/engine-support.json', import.meta.url);
 const SHIPPED_TEXT = readFileSync(SHIPPED_FILE, 'utf8');
 const SHIPPED = JSON.parse(SHIPPED_TEXT);
 
+const KNOWN = JSON.parse(readFileSync(new URL('../../../scripts/known-faults.json', import.meta.url), 'utf8'));
+
 const REAL = JSON.parse(readFileSync(new URL('./fixtures/hangout-engine-support.json', import.meta.url), 'utf8'));
 /** A real card the shared pool lacks: a first printing released two days after the pool date. */
 const laterCard = (name) => catalogueCard(REAL.cards.find(card => card.name === name));
@@ -67,12 +69,22 @@ describe('the shipped engine index', () => {
     expect(listed).toBeLessThan(SHIPPED.poolSize / 2);
   });
 
-  it('gives a partly served card its served and total rows: some of them, never all', () => {
+  it('gives a partly served card its served and total rows: some of them, never all, and a known fault its sentence', () => {
     for (const [name, row] of Object.entries(SHIPPED.partial)) {
-      const [served, total] = row;
-      const sound = row.length === 2 && Number.isInteger(served) && Number.isInteger(total) && served > 0 && served < total;
+      const [served, total, fault] = row;
+      const sound = (row.length === 2 || (row.length === 3 && typeof fault === 'string' && fault.trim() === fault && fault !== '')) && Number.isInteger(served) && Number.isInteger(total) && served > 0 && served < total;
       expect(sound, `${name}: ${JSON.stringify(row)}`).toBe(true);
     }
+  });
+
+  it('holds every card of the list of known faults, each with its sentence', () => {
+    for (const [name, fault] of Object.entries(KNOWN)) {
+      expect(fault, name).toMatch(/^[A-Z"“].{10,160}[.”"]$/);
+      expect(SHIPPED.partial[name]?.[2] || (SHIPPED.none.includes(name) ? fault : `${name} is not in the index`), name).toBe(fault);
+    }
+    const told = Object.entries(SHIPPED.partial).filter(([, row]) => row.length === 3).map(([name]) => name);
+    expect(told.filter(name => !(name in KNOWN))).toEqual([]);
+    expect(Object.keys(KNOWN)).toEqual(Object.keys(KNOWN).sort(byCodeUnit));
   });
 
   it('names no card twice, in either list or across the two', () => {
@@ -490,31 +502,49 @@ describe('build-engine-support — a report as the index', () => {
 });
 
 describe('build-engine-support — a spell the engine refuses whole', () => {
-  // The rows of the pool report of 2026-11-11, and the cards' real text.
+  // Rows as a pool report writes them, and the cards' real text.
   const row = (name, bucket, total) => ({ name, bucket, served: total, total });
-  const rows = [row('Slip Through Space', 'spellRefused', 3), row('Many Partings', 'spellRefused', 1), row('Guerrilla Tactics', 'spellRefused', 2), row('Divination', 'spellExecutes', 1)];
+  const rows = [row('Blood for Bones', 'spellRefused', 3), row('Hidden Strings', 'spellRefused', 1), row('Dark Intimations', 'spellRefused', 2), row('Divination', 'spellExecutes', 1)];
   const engine = { isUnreadSpell, isUnreadAbility, compileAbilities, castableFaces, faceForCast };
   const spell = (name, typeLine, manaCost, rulesText, more = {}) => ({ instanceId: `probe_${name}`, owner: 'player', name, typeLine, manaCost, rulesText, keywords: [], colors: [], ...more });
-  const slip = spell('Slip Through Space', 'Sorcery', '{U}', "Devoid (This card has no color.)\nTarget creature can't be blocked this turn.\nDraw a card.", { keywords: ['Devoid'] });
-  const partings = spell('Many Partings', 'Sorcery', '{G}', 'Search your library for a basic land card, reveal it, put it into your hand, then shuffle. Create a Food token. (It\'s an artifact with "{2}, {T}, Sacrifice this token: You gain 3 life.")');
+  const bones = spell('Blood for Bones', 'Sorcery', '{3}{B}', "As an additional cost to cast this spell, sacrifice a creature.\nReturn a creature card from your graveyard to the battlefield, then return another creature card from your graveyard to your hand.");
+  const strings = spell('Hidden Strings', 'Sorcery', '{1}{U}', "You may tap or untap target permanent, then you may tap or untap another target permanent.\nCipher (Then you may exile this spell card encoded on a creature you control. Whenever that creature deals combat damage to a player, its controller may cast a copy of the encoded card without paying its mana cost.)");
   const tactics = spell('Guerrilla Tactics', 'Instant', '{1}{R}', 'Guerrilla Tactics deals 2 damage to any target.\nWhen a spell or ability an opponent controls causes you to discard this card, it deals 4 damage to any target.');
+  const intimations = spell('Dark Intimations', 'Sorcery', '{2}{U}{B}{R}', 'Each opponent sacrifices a creature or planeswalker of their choice, then discards a card. You return a creature or planeswalker card from your graveyard to your hand, then draw a card.\nWhen you cast a Bolas planeswalker spell, exile this card from your graveyard. That planeswalker enters with an additional loyalty counter on it.');
   const divination = spell('Divination', 'Sorcery', '{2}{U}', 'Draw two cards.');
 
   it('is asked of the engine itself, and what works without a cast is not lost', () => {
-    expect(refusalOf(slip, engine)).toBe('all');
-    expect(refusalOf(partings, engine)).toBe('all');
-    expect(refusalOf(tactics, engine)).toBe('some');
+    expect(refusalOf(bones, engine)).toBe('all');
+    expect(refusalOf(strings, engine)).toBe('all');
+    expect(refusalOf(intimations, engine)).toBe('some');
+    // A cast of Guerrilla Tactics deals its damage; the line about discarding it is a row of its own.
+    expect(refusalOf(tactics, engine)).toBeNull();
     expect(refusalOf(divination, engine)).toBeNull();
     // Cycling is used from the hand: the card still does that.
-    expect(refusalOf({ ...partings, rulesText: `${partings.rulesText}\nCycling {2} ({2}, Discard this card: Draw a card.)` }, engine)).toBe('some');
+    expect(refusalOf({ ...strings, rulesText: `${strings.rulesText}\nCycling {2} ({2}, Discard this card: Draw a card.)` }, engine)).toBe('some');
   });
   it('is never left out of the index, where it would read as engine-run', () => {
-    const refused = new Map([slip, partings, tactics, divination].map(card => [card.name, refusalOf(card, engine)]));
+    const refused = new Map([bones, strings, intimations, divination].map(card => [card.name, refusalOf(card, engine)]));
     const index = buildSupportIndex(report(rows), { ...POOL, refused });
-    expect(index).toMatchObject({ poolSize: 4, partial: { 'Guerrilla Tactics': [1, 2] }, none: ['Many Partings', 'Slip Through Space'] });
-    expect(supportOf({ name: 'Slip Through Space' }, index).level).toBe('none');
+    expect(index).toMatchObject({ poolSize: 4, partial: { 'Dark Intimations': [1, 2] }, none: ['Blood for Bones', 'Hidden Strings'] });
+    expect(supportOf({ name: 'Hidden Strings' }, index).level).toBe('none');
     // One served row is still two parts when only one of them works.
-    expect(buildSupportIndex(report([row('Many Partings', 'spellExecutes', 1)]), { ...POOL, refused: new Map([['Many Partings', 'some']]) }).partial).toEqual({ 'Many Partings': [1, 2] });
+    expect(buildSupportIndex(report([row('Hidden Strings', 'spellExecutes', 1)]), { ...POOL, refused: new Map([['Hidden Strings', 'some']]) }).partial).toEqual({ 'Hidden Strings': [1, 2] });
+  });
+  it('names a card known to play wrongly though every row is served, with the sentence that says how', () => {
+    const known = { 'Sol Ring': 'It makes no mana.', Broodlord: 'Its counters are lost.', 'Master Chef': 'Nothing works.' };
+    const index = buildSupportIndex(report(), { ...POOL, known });
+    expect(index.partial['Sol Ring']).toEqual([1, 2, 'It makes no mana.']);
+    expect(index.partial.Broodlord).toEqual([1, 2, 'Its counters are lost.']);
+    expect(index.none).toContain('Master Chef');
+    expect(supportOf(fixtureCard('Sol Ring'), index)).toEqual({ level: 'partial', served: 1, total: 2, fault: 'It makes no mana.' });
+    expect(serializeSupportIndex(index)).toContain('"Sol Ring":[1,2,"It makes no mana."]');
+    expect(indexOf({ known: {} })).toEqual(indexOf());
+  });
+  it('refuses a known fault for a card it cannot find, and one that says nothing', () => {
+    expect(() => indexOf({ known: { 'Sol Rinng': 'It makes no mana.' } })).toThrow(/names Sol Rinng, which the report does not have/);
+    expect(() => indexOf({ known: { 'sol ring': 'It makes no mana.' } })).toThrow(/under that name/);
+    expect(() => indexOf({ known: { 'Sol Ring': ' ' } })).toThrow(/does not say what is wrong with Sol Ring/);
   });
   it('moves no card that is listed already', () => {
     expect(buildSupportIndex(report(), { ...POOL, refused: new Map([['Broodlord', 'all'], ['Master Chef', 'some']]) })).toEqual(indexOf());

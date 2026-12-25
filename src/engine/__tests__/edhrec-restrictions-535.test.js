@@ -121,7 +121,7 @@ describe('You may choose not to untap this artifact during your untap step (EDHR
     const early = drain(applyMutations(pending, [{ type: 'TAP_UNTAP_CARD', cardId: shackles.instanceId, tapped: false }], 'ai', ctx));
     expect([on(early, bears.instanceId), /"Vedalken Shackles" is no longer tapped — control of "Grizzly Bears" does not change\./.test(lines(early))]).toEqual(['ai2', true]);
     const grown = drain(applyMutations(pending, [{ type: 'ADD_COUNTER', cardId: bears.instanceId, counterType: '+1/+1', amount: 3 }], 'ai2', ctx));
-    expect([on(grown, bears.instanceId), /its target is no longer legal/.test(lines(grown))]).toEqual(['ai2', true]);
+    expect([on(grown, bears.instanceId), /\[Fizzle\] "Vedalken Shackles Ability"/.test(lines(grown))]).toEqual(['ai2', true]);
   });
 
   it('Rubinia Soulsinger holds a creature only while her controller controls her and she stays tapped; Seasinger asks for an Island on the other side', () => {

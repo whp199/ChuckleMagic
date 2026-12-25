@@ -149,12 +149,16 @@ describe('O2 — routing: the scripted rung refuses what it can only half-serve'
     expect(matchesFilter({ typeLine: 'Artifact' }, f)).toBe(false);
   });
 
-  it('refuses a negation it cannot evaluate rather than widening', () => {
-    // `matchesFilter` answers by looking in the TYPE LINE, so it can only judge
-    // negated types. "nonblack" negates a colour no type line mentions, which
-    // made the negation trivially true — a BLACK creature matching "nonblack".
-    // Wrong-and-wide is the forbidden direction; wrong-and-narrow is not.
-    expect(matchesFilter({ typeLine: 'Legendary Creature — Phyrexian Praetor' }, 'nonblack creature')).toBe(false);
+  it('judges a negated colour by the colour, not by the type line', () => {
+    // "nonblack" names nothing a type line mentions, which once made the
+    // negation trivially true — a BLACK creature matching "nonblack". The
+    // colour is read from the card (CR 105.2).
+    const praetor = manaCost => ({ typeLine: 'Legendary Creature — Phyrexian Praetor', manaCost });
+    expect(matchesFilter(praetor('{5}{B}{B}'), 'nonblack creature')).toBe(false);
+    expect(matchesFilter(praetor('{5}{G}{G}'), 'nonblack creature')).toBe(true);
+    expect(matchesFilter({ typeLine: 'Artifact', manaCost: '{1}' }, 'nonblack creature')).toBe(false);
+    // … and what this function cannot see still refuses.
+    expect(matchesFilter(praetor('{5}{G}{G}'), 'nonattacking creature')).toBe(false);
     // The type negations it CAN judge are untouched.
     expect(matchesFilter({ typeLine: 'Basic Land — Swamp' }, 'nonland permanent')).toBe(false);
     expect(matchesFilter({ typeLine: 'Creature — Zombie' }, 'nonland permanent')).toBe(true);
@@ -242,8 +246,7 @@ describe('O2b — the reanimate entry refuses a half-served clause too', () => {
 
   it('leaves a CLEAN reanimator exactly where it was', () => {
     ['Put target creature card from a graveyard onto the battlefield under your control. You lose life equal to its mana value.',
-      'Return target creature card from your graveyard to the battlefield.',
-      'Each player puts a creature card from their graveyard onto the battlefield.'
+      'Return target creature card from your graveyard to the battlefield.'
     ].forEach(text => {
       expect(matchEffect(spell('R', text))?.id).toBe('reanimate');
     });

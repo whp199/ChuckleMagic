@@ -204,7 +204,7 @@ const saveCachedCard = (name, cardData, token = false) => {
 // this cannot tell whose it is and the array is still the better answer. That
 // is the narrowing direction — H4's authority is preserved everywhere it can
 // still be trusted.
-const frontFaceKeywords = (raw,isDoubleFaced,index=0) => isDoubleFaced ? keywordsForFace(raw,index) : raw.keywords || [];
+const frontFaceKeywords = (raw,isDoubleFaced,index=0) => keywordsForFace(isDoubleFaced ? raw : { ...raw, card_faces: undefined },index);
 
 // 0.96.0 — Scryfall's 2026-10-14 notice: after 2027-01-01 the `normal` JPEG is
 // served under the name `jpeg`, and `large` stops being served at all. Every

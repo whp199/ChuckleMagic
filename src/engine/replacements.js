@@ -5,6 +5,7 @@ import {creatureTypeNames} from './creatureTypeEffects';
 import { hasDrawReplacement } from './drawReplacements';
 import {combatPreventionReplacements} from './combatPrevention';
 import { isShieldSpend } from './preventionRewards';
+import { shieldCounterReplacements, shieldCountersOn } from './shieldCounters';
 import { lifeGainDoublerOf, lifeLossDoublerOf } from './lifeGainShape';
 import { turnOrdinal } from './phases';
 import {WARLOCK_EXILE_LINE} from './graveyardCollectorShape';
@@ -24,6 +25,8 @@ import { staticShieldOf, shieldNames } from './shieldShape';
 import { absorbReplacementsFor } from './absorb';
 import { zoneKey, asSeat, seatsOf, liveSeats, findPermanent, seatOfPermanent } from './seats';
 import { selfNamesOf } from './cardNames';
+import { rememberBoards, rememberRules, rememberText } from './rememberedReads';
+import { saying, says } from './fieldTexts';
 // Replacement effects (CR 614). 0.5.0 B1.
 //
 // Deferred from 0.4.0, 0.4.2 and 0.4.3, each time as "structural work that
@@ -82,6 +85,10 @@ const TOKEN_MULTIPLY =
 // (state.tokenMultipliersThisTurn), so the printed line is never a static one.
 const staticTokenText = text => String(text || '').split('\n')
   .filter(line => !/^(?:[+−–-]?(?:\d+|x)\s*:\s*)?until end of turn, if one or more tokens would be created/i.test(line.trim())).join('\n');
+// "Whenever Brad Boimler becomes tapped, until end of turn, if one or more counters would be put on a permanent you
+// control, …": what an ability sets up for a while is no replacement the permanent has by itself (CR 614.1, 611.2a).
+const FOR_A_WHILE = /\buntil (?:end of turn|your next turn), if\b/i;
+const lastingText = text => FOR_A_WHILE.test(text) ? text.split('\n').filter(line => !FOR_A_WHILE.test(line)).join('\n') : text;
 
 // EDHREC — the token-creation replacements beyond the doublers, each on the
 // whole printed sentence:
@@ -147,7 +154,7 @@ const lineLevelOf = (text, re) => {
 // (Winding Constrictor's "one or more counters … that many plus one of each of
 // those kinds") and "another" leaves the source itself out (Benevolent Hydra).
 const COUNTER_PLUS =
-  /if one or more (?:([\w+/-]+) )?counters would be put on (an? |another )(artifact or creature|[a-z]+) you control, that many plus (one|two|\d+)/i;
+  /if one or more (?:([\w+/-]+) )?counters would be put on (an? |another )(artifact or creature|[a-z]+) (?:you control|your team controls), that many plus (one|two|\d+)/i;
 // EDHREC cluster 460 — a list of creature types ("on an Army, Goblin, or Orc
 // you control", Mauhúr, Uruk-hai Captain): any one of them.
 const TYPED_COUNTER_PLUS =
@@ -234,6 +241,8 @@ const DAMAGE_MULTIPLY_FROM_OWN_TO_OPP =
 const DAMAGE_MULTIPLY_FROM_OWN_ANY =
   /if a source you control would deal damage to a permanent or player, it deals (double|triple) that damage(?: to that permanent or player)? instead/i;
 
+const HELLBENT_LEAD = /\bas long as you have no cards in hand, $/i;
+
 // EDHREC — Torbran, Thane of Red Fell: a source OF A COLOUR the controller
 // controls, plus a fixed amount, to an opponent or their permanent. The
 // colour is read off the event's source card; an event that names no source
@@ -282,7 +291,8 @@ const DAMAGE_DOUBLE_TO_EQUIPPED_COMBAT =
   /^if another creature would deal combat damage to equipped creature, it deals double that damage to equipped creature instead\.?$/i;
 const DAMAGE_RAISE_TO_POWER =
   /^if a (white|blue|black|red|green) source you control would deal an amount of noncombat damage less than [^.]+?['’]s power to an opponent, that source deals damage equal to [^.]+?['’]s power instead\.?$/i;
-const lineOf = (text, re) => String(text || '').split('\n').map(line => line.trim()).find(line => re.test(line)) || null;
+const linesIn = rememberText(text => text.split('\n').map(line => line.trim()));
+const lineOf = (text, re) => linesIn(String(text || '')).find(line => re.test(line)) || null;
 
 // Losheel, Clockwork Scholar — combat-only, and only ATTACKING artifact
 // creatures on the controller's own side.
@@ -366,7 +376,8 @@ const PREVENTION_WATCH = /(?:^|\n)whenever damage that would be dealt to you is 
 const readShieldLine = line => { const read = COMBAT_PREVENT_OWN_ATTACKING_ARTIFACTS.test(line) ? null : staticShieldOf(line);
   return read ? [{ entry: { build: () => ({ mode: 'preventAll', scope: 'shield', ...read }) }, m: null }] : []; };
 const staticPreventionLines = (text, card = null) => selfWords(text, card).split('\n').map(line => line.trim())
-  .flatMap(line => { const listed = STATIC_PREVENTION.map(entry => ({ entry, m: line.match(entry.re) })).filter(({ m }) => m).slice(0, 1); return listed.length ? listed : readShieldLine(line); });
+  .flatMap(preventionsIn);
+const preventionsIn = rememberText(line => { const listed = STATIC_PREVENTION.map(entry => ({ entry, m: line.match(entry.re) })).filter(({ m }) => m).slice(0, 1); return listed.length ? listed : readShieldLine(line); });
 
 // EDHREC cluster 536 — is this damage event one a shield read as printed
 // prevents? Each side of the event is asked against the shield's groups: a
@@ -424,7 +435,16 @@ export const collectReplacements = (state) => {
   // EDHREC cluster 385 — a seat's doublers for the rest of the turn.
   Object.entries(state?.tokenMultipliersThisTurn || {}).forEach(([side, list]) => (list || []).forEach((m, i) =>
     out.push({ id: `turn:${side}:token:${i}`, source: m.source || 'this turn', side, event: 'token', mode: 'multiply', factor: Number(m.factor) || 2 })));
-  const statics = computeStatics(state);
+  if (state) out.push(...boardReplacements(state));
+  // A shield counter last (CR 122.1c): another prevention spares it.
+  out.push(...shieldCounterReplacements(state));
+  return out;
+};
+// Every replacement and prevention read below says "would" or "prevent" (CR 614.1a, 615.1a).
+const printsReplacement = rememberText(text => /\bwould\b|\bprevent/i.test(text));
+// What the permanents replace, the same for every mutation tried on one board.
+const boardReplacements = rememberBoards((state) => {
+  const out = [], statics = computeStatics(state);
   seatsOf(state).forEach(side => {
     (state?.[zoneKey(side, 'Battlefield')] || []).forEach(source => {
       if (source.phasedOut) return;
@@ -434,7 +454,7 @@ export const collectReplacements = (state) => {
       for (const r of absorbReplacementsFor(source, side, statics)) out.push(r);
       if (statics.get(source.instanceId)?.losesAbilities) return;
       // EDHREC cluster 119 — a Station permanent's reached bands only.
-      const text = liveStationText(source);
+      const prints = printsReplacement(source.rulesText || ''), text = prints ? lastingText(String(liveStationText(source) || '')) : '';
       if(!source.phasedOut&&!statics.get(source.instanceId)?.losesAbilities&&/(?:^|\n)damage can['’]?t be prevented\.?$/im.test(text))
         out.push({id:source.instanceId+':noPrevention',source:source.name,sourceInstanceId:source.instanceId,side,event:'damage',mode:'cannotPrevent',scope:'all'});
       // EDHREC cluster 354 — a host given "Prevent all damage that would be
@@ -445,6 +465,7 @@ export const collectReplacements = (state) => {
       if (protection.length) out.push({ id: `${source.instanceId}:protection`,
         source: source.name, sourceInstanceId: source.instanceId, side,
         event: 'damage', mode: 'preventAll', scope: 'protectedPermanent', protection });
+      if (!prints) return;
 
       // 0.7.23 ZO — Esix is collected so the applier consults the layer at all
       // (it skips replaceMutation on a batch with an empty collection); whether
@@ -590,7 +611,8 @@ export const collectReplacements = (state) => {
         });
       }
       const ownAnyM = text.match(DAMAGE_MULTIPLY_FROM_OWN_ANY);
-      if (ownAnyM) {
+      // "Hellbent — As long as you have no cards in hand, if …" (Anthem of Rakdos).
+      if (ownAnyM && !(HELLBENT_LEAD.test(text.slice(0, ownAnyM.index)) && (state[zoneKey(side, 'Hand')] || []).length)) {
         out.push({
           id: `${source.instanceId}:dmgOwnSrcAny`, source: source.name, side,
           sourceInstanceId: source.instanceId,
@@ -699,7 +721,7 @@ export const collectReplacements = (state) => {
     });
   });
   return out;
-};
+}, { closely: true });
 
 /** Which seat controls the permanent a counter is being placed on — any seat's battlefield, or null. */
 const sideOfCard = (state, cardId) => seatOfPermanent(state, cardId);
@@ -898,6 +920,8 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
         return event.sourceCard?.instanceId === r.sourceInstanceId || event.targetCard?.instanceId === r.sourceInstanceId;
       case 'toSelf':
         return event.targetCard?.instanceId === r.sourceInstanceId;
+      case 'shieldCounter':
+        return event.targetCard?.instanceId === r.sourceInstanceId && shieldCountersOn(event.targetCard) > 0;
       // EDHREC cluster 279 — a shield on one object only (Mutational
       // Advantage's "those permanents"), the controller and their
       // planeswalkers against sources they don't control (Comeuppance), and
@@ -1150,8 +1174,9 @@ export const replaceMutation = (state, mut, controller, replacements = null) => 
 
   if (mut.type === 'ADD_COUNTER') {
     const affected = sideOfCard(state, mut.cardId);
+    // CR 118.1: a cost is no effect, so what changes the counters an EFFECT puts (Doubling Season) leaves it alone.
     const res = replaceCounterAmount(
-      state, affected, cardById(state, mut.cardId), mut.counterType || '+1/+1', before, all, controller);
+      state, affected, cardById(state, mut.cardId), mut.counterType || '+1/+1', before, mut.cost ? all.filter(r => !r.effectOnly) : all, controller);
     return res.amount === before
       ? { mutation: mut, notes: [] }
       : { mutation: { ...mut, amount: res.amount }, notes: res.notes };
@@ -1270,7 +1295,7 @@ const tokenCount = recipe => Math.max(0, Math.ceil(Number(recipe?.amount ?? 1) |
 // What a replaced recipe keeps: the event's own facts and riders, never the
 // replaced token's characteristics (a copy's name, faces, colours, costs).
 const TOKEN_EVENT_FIELDS = ['type', 'controller', 'amount', 'esixResolved', 'tapped', 'attacking', 'defaultDefender', 'defender',
-  'mustAttackThisCombat', 'atNextEndStep', 'delayedDeparture', 'grantedKeywords', 'temporaryKeywords', 'permanentKeywords', 'auraAttachment'];
+  'mustAttackThisCombat', 'atNextEndStep', 'delayedDeparture', 'grantedKeywords', 'temporaryKeywords', 'temporarySize', 'permanentKeywords', 'nextTurnKeywords', 'auraAttachment'];
 const ARTIFACT_TOKEN = name => ({ name: `${name} Token`, typeLine: `Token Artifact — ${name}`, rulesText: undefined, power: null, toughness: null, color: null });
 
 /**
@@ -1365,7 +1390,7 @@ export const replaceTokenRecipes = (state, recipes, replacements = null) => {
 //   you control    — not the opponent's
 //   of the chosen  — the type stamped as the Throne entered (CR 614.12)
 const SHAMAN_WIZARD_TRIGGER_AGAIN = /^if a triggered ability of a Shaman or another Wizard you control triggers, that ability triggers an additional time\.?$/i;
-export const hasTypeTriggerDoubler=card=>String(card?.rulesText||'').split('\n').some(line=>SHAMAN_WIZARD_TRIGGER_AGAIN.test(line.trim()));
+export const hasTypeTriggerDoubler=rememberRules(text=>text.split('\n').some(line=>SHAMAN_WIZARD_TRIGGER_AGAIN.test(line.trim())));
 
 const TRIGGER_AGAIN =
   /if a triggered ability of another creature you control of the chosen type triggers, it triggers an additional time/i;
@@ -1391,14 +1416,15 @@ const CAUSE_EVENTS = {
 };
 
 /** The cause a doubler keys on, or null. `{ event, types, yours }`. */
-export const causeDoublerOf = (card) => {
-  const m = CAUSE_TRIGGER_AGAIN.exec(String(card?.rulesText || ''));
+export const causeDoublerOf = rememberRules((text) => {
+  const m = CAUSE_TRIGGER_AGAIN.exec(text);
   if (!m) return null;
   const yours = /\byou control\b/i.test(m[1]);
   const types = m[1].replace(/\byou control\b/i, '').split(/\s*(?:,|\bor\b)\s*/)
     .map(w => w.trim().toLowerCase()).filter(Boolean);
   return { event: CAUSE_EVENTS[m[2].toLowerCase()], types, yours };
-};
+});
+const powerTriggerDoublers = rememberRules(text => text.split('\n').map(line => powerTriggerDoublerOf(line.trim())).filter(Boolean));
 
 const causeApplies = (doubler, event, doublerSide) => {
   if (!doubler || !event) return false;
@@ -1415,19 +1441,24 @@ const causeApplies = (doubler, event, doublerSide) => {
 // A grouped "one or more" trigger survives if any contributing cause remains
 // unsuppressed. Entry uses the post-entry board; death uses the caller's
 // look-back board, including a suppressor dying in the same batch.
+const suppressesTriggers = text => triggerSuppressions({ rulesText: text }).length > 0;
 export const triggerIsSuppressed = (state, listener, side, event, statics = null) => {
   if (Array.isArray(event?.causes)) return event.causes.length > 0 && event.causes.every(cause => triggerIsSuppressed(state, listener, side, cause, statics));
   const type = event?.type === 'landfall' ? 'etb' : event?.type === 'leavesBattlefield' && event.payload?.departureZone === 'graveyard' ? 'dies' : event?.type;
   if (!['etb', 'dies'].includes(type) || !event.subject) return false;
+  const suppressors = liveSeats(state).map(controller => ({ controller, sources: saying(state[zoneKey(controller, 'Battlefield')], suppressesTriggers) })).filter(({ sources }) => sources.length);
+  if (!suppressors.length) return false;
   statics ||= computeStatics(state);
   const line = event.subject.lastKnownTypeLine || effectiveTypeLine(event.subject, statics);
   const permanent = (state[zoneKey(side, 'Battlefield')] || []).some(c => sameObject(c, listener));
-  return liveSeats(state).some(controller => (state[zoneKey(controller, 'Battlefield')] || []).some(source =>
+  return suppressors.some(({ controller, sources }) => sources.some(source =>
     !source.phasedOut && !hasLostAllAbilities(statics, source) && triggerSuppressions(source).some(rule =>
       rule.events.includes(type) && (!rule.opponentsPermanents || controller !== side && permanent) &&
       rule.types.some(t => t === 'permanent' || new RegExp(`\\b${t}\\b`, 'i').test(line)))));
 };
 
+const doublesTriggers = rememberText(text => { const source = { rulesText: text };
+  return hasTypeTriggerDoubler(source) || hasSpellTriggerDoubler(source) || !!causeDoublerOf(source) || powerTriggerDoublers(source).length > 0; });
 export const extraTriggerTimes = (state, listener, side, event = null, statics = null) => {
   if (!listener) return 0;
   statics ||= computeStatics(state);
@@ -1436,7 +1467,7 @@ export const extraTriggerTimes = (state, listener, side, event = null, statics =
   if (triggerIsSuppressed(state, listener, side, event, statics)) return -1;
   // The cause family first: it has no creature-listener requirement.
   let causeExtra = 0;
-  (state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).forEach(source => {
+  saying(state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')], doublesTriggers).forEach(source => {
     if (source.phasedOut || statics?.get(source.instanceId)?.losesAbilities) return;
     if(hasTypeTriggerDoubler(source)){
       const types=creatureTypeNames(listener,statics);
@@ -1447,7 +1478,7 @@ export const extraTriggerTimes = (state, listener, side, event = null, statics =
       (state[zoneKey(side,'Battlefield')]||[]).some(c=>c.instanceId===listener.instanceId&&(c.enteredAt??null)===(listener.enteredAt??null)))causeExtra+=1;
     const doubler = causeDoublerOf(source);
     if (doubler && causeApplies(doubler, event, side)) causeExtra += 1;
-    const powerDoubler=String(source.rulesText||'').split('\n').map(line=>powerTriggerDoublerOf(line.trim())).filter(Boolean);
+    const powerDoubler=powerTriggerDoublers(source);
     if(/\bcreature\b/i.test(effectiveTypeLine(listener,statics)))
       causeExtra+=powerDoubler.filter(d=>getStats(listener,statics.get(listener.instanceId)).power<=d.maxPower).length;
   });
@@ -1455,7 +1486,9 @@ export const extraTriggerTimes = (state, listener, side, event = null, statics =
 };
 
 const sameObject = (a, b) => a?.instanceId === b?.instanceId && (a?.enteredAt ?? null) === (b?.enteredAt ?? null);
+const doublesScoped = text => hasScopedTriggerDoubler({ rulesText: text });
 const scopedTriggerExtraTimes = (state, listener, side, event, statics) => {
+  if (!seatsOf(state).some(seat => says(state[zoneKey(seat, 'Battlefield')], doublesScoped))) return 0;
   const ownField = state[zoneKey(side, 'Battlefield')] || [];
   const permanent = ownField.find(c => !c.phasedOut && sameObject(c, listener));
   const spell = (state.stack || []).some(i => i.controller === side && i.card?.instanceId === listener.instanceId &&
@@ -1463,8 +1496,7 @@ const scopedTriggerExtraTimes = (state, listener, side, event, statics) => {
   const line = effectiveTypeLine(listener, statics);
   let extra = 0;
   for (const sourceSide of seatsOf(state)) {
-    const field = state[zoneKey(sourceSide, 'Battlefield')] || [];
-    for (const source of field) {
+    for (const source of saying(state[zoneKey(sourceSide, 'Battlefield')], doublesScoped)) {
       if (source.phasedOut || statics.get(source.instanceId)?.losesAbilities) continue;
       for (const scope of scopedTriggerDoublers(source)) {
         // Cloud's text does not say "you control": an opponent's Equipment
@@ -1494,17 +1526,17 @@ const scopedTriggerExtraTimes = (state, listener, side, event, statics) => {
   return extra;
 };
 
+const triggersAgain = text => TRIGGER_AGAIN.test(text);
 const throneExtraTimes = (state, listener, side, statics) => {
   // 0.5.1: read the DERIVED line, so a type granted by the Throne's own
   // "chosen type in addition to its other types" clause counts here too.
-  if (!/creature/i.test(effectiveTypeLine(listener, statics))) return 0;
+  const field = saying(state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')], triggersAgain);
+  if (!field.length || !/creature/i.test(effectiveTypeLine(listener, statics))) return 0;
 
-  const field = state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || [];
   let extra = 0;
   field.forEach(source => {
     if (source.phasedOut || statics?.get(source.instanceId)?.losesAbilities) return;
     if (source.instanceId === listener.instanceId) return;        // "another"
-    if (!TRIGGER_AGAIN.test(String(source.rulesText || ''))) return;
     const chosen = String(source.chosenType || '').toLowerCase();
     // No chosen type means it doubles NOTHING. An unstamped Throne doubling
     // every trigger is the over-claim direction, and the one nobody notices.
@@ -1520,7 +1552,7 @@ const throneExtraTimes = (state, listener, side, statics) => {
  * Read derived rather than written into `typeLine`, so the printed line stays
  * printed and a re-read can never compound.
  */
-const CREATURE_SUBTYPE_RE=new RegExp(`(?:^|\\s)(?:${[...creatureTypeCatalog.types].sort((a,b)=>b.length-a.length).map(type=>type.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')})(?=\\s|$)`,'ig');
+export const CREATURE_SUBTYPE_RE=new RegExp(`(?:^|\\s)(?:${[...creatureTypeCatalog.types].sort((a,b)=>b.length-a.length).map(type=>type.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')})(?=\\s|$)`,'ig');
 
 export const effectiveTypeLine = (card, staticsMap = null) => {
   // EDHREC cluster 328 — a CARD type joins the types before the dash
@@ -1578,7 +1610,8 @@ export const effectiveTypeLine = (card, staticsMap = null) => {
   const chosen = card?.chosenType;
   afterRemoval=temporaryTypeLine(card,afterRemoval,-1,-1,staticsMap?.get?.(card?.instanceId)?.typeGrants||[]);
   if (!chosen) return afterRemoval;
-  if (!/is the chosen type in addition to its other types/i.test(String(card?.rulesText || ''))) return afterRemoval;
+  // Its own line only: "each creature you control is the chosen type …" gives the type to others.
+  if (!/(?<!\byou control )\bis the chosen type in addition to its other types/i.test(String(card?.rulesText || ''))) return afterRemoval;
   return afterRemoval.toLowerCase().includes(String(chosen).toLowerCase()) ? afterRemoval : `${afterRemoval} ${chosen}`;
 };
 
@@ -1627,7 +1660,7 @@ export const entryCounterGrantOf = (line) => {
 };
 
 export const hasReplacementEffect = (card) => {
-  const text = String(card?.rulesText || '');
+  const text = lastingText(String(card?.rulesText || ''));
   if (triggerSuppressions(card).length) return true;
   // EDHREC cluster 127 — instead of the graveyard (graveyardReplacement.js).
   if (text.split('\n').some(line => graveyardReplacementLine(line.trim(), card))) return true;

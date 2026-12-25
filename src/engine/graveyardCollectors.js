@@ -6,7 +6,9 @@ import {restorePrinted} from './vanilla';
 import {endBestow} from './bestow';
 import {spellManaValue} from './delayedMana';
 import {graveyardCollectorAbility} from './graveyardCollectorShape';
-export const hasGraveyardCollector=state=>liveSeats(state).some(side=>(state[zoneKey(side,'Battlefield')]||[]).some(graveyardCollectorAbility));
+import {says} from './fieldTexts';
+const collects=text=>!!graveyardCollectorAbility({rulesText:text});
+export const hasGraveyardCollector=state=>liveSeats(state).some(side=>says(state[zoneKey(side,'Battlefield')],collects));
 
 // The arriving card has its printed characteristics, even before the
 // departure bus has restored an animated or copied permanent in its zone.
@@ -18,7 +20,7 @@ export const graveyardCharacteristics=card=>{
   }
   delete clean.copyOriginal;delete clean.cloneOf;delete clean.copyAddedAbilities;delete clean.printedName;
  }
- clean=endBestow(restorePrinted(clean));delete clean.permanentAddedTypes;
+ clean=endBestow(restorePrinted(clean));delete clean.permanentAddedTypes;delete clean.permanentAddedColors;
  return clean;
 };
 export const collectGraveyardCollectors=(before,state,owner,arriving,makeId)=>{

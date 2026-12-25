@@ -175,7 +175,7 @@ describe('the survivor wipes', () => {
     const doom = card('Mount Doom', 'ai2');
     const ability = compileAbilities(doom).find(a => a.effects?.[0]?.kind === 'survivorWipe');
     expect(parseCostAtoms('{5}{B}{R}, {T}, Sacrifice Mount Doom and a legendary artifact', doom).filter(c => c.kind === 'sacrifice'))
-      .toEqual([{ kind: 'sacrifice', self: true, count: 1, filter: null }, { kind: 'sacrifice', self: false, count: 1, filter: 'legendary artifact' }]);
+      .toEqual([{ kind: 'sacrifice', self: true, count: 1, filter: null }, { kind: 'sacrifice', self: false, count: 1, filter: 'legendary artifact', notSource: true }]);
     const done = resolve({ ...s, ai2Battlefield: [doom, ...s.ai2Battlefield] }, abilityItem(doom, ability, 'ai2'));
     expect(names(done.ai2Battlefield)).toEqual(['Mount Doom', 'Serra Angel', 'Shivan Dragon']);
   });

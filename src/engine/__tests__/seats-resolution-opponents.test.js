@@ -10,9 +10,8 @@
 // stack item and resolves it again); the combat payload's `defender` where
 // the text says "the defending / damaged player". Chaos Defiler and Demonic
 // Junker are ONE chooser making N picks (never a request addressed to the
-// picked seat); Zulaport drains every opponent and gains ONCE; Blood Artist,
-// a registry effect that cannot ask, decides by policy and says so only in a
-// pod; a Curse hops to a random OTHER live opponent; an "Enchant player"
+// picked seat); Zulaport drains every opponent and gains ONCE; a
+// Curse hops to a random OTHER live opponent; an "Enchant player"
 // Aura asks the human among every seat (self included), "Enchant opponent"
 // among the opponents; the applier's CHOOSE_PLAYER parks the human with the
 // rest of its batch and answers an AI inline; Forbidden Orchard's Spirit goes
@@ -123,6 +122,7 @@ vi.mock('../../services/gameEngine', async (importOriginal) => {
 const loadRolls = (...values) => { queue.length = 0; queue.push(...values); };
 
 import { resolveScriptedItem, legalTargetsForSpec } from '../resolution';
+import { finishResolutionCast } from '../resolutionCast';
 import { applyMutations, applyTapPlanSacrifices, CHOOSE_PLAYER_KEY } from '../mutations';
 import { poolFor } from '../cardPick';
 import { matchEffect } from '../effects';
@@ -224,7 +224,6 @@ const KOTIS = 'Indestructible\nWhenever Kotis deals combat damage to a player, e
 const SPHERE = "When this creature enters, create four 1/1 colorless Myr artifact creature tokens.\nWhenever this creature attacks, you may tap X untapped Myr you control. If you do, this creature gets +X/+0 until end of turn and deals X damage to the player or planeswalker it's attacking.";
 const MADDENING_HEX = 'Enchant player\nWhenever enchanted player casts a noncreature spell, roll a d6. This Aura deals damage to that player equal to the result. Then attach this Aura to another one of your opponents chosen at random.';
 const CURSE_OF_OPULENCE = 'Enchant player\nWhenever enchanted player is attacked, create a Gold token. Each opponent attacking that player does the same.';
-const BLOOD_ARTIST = 'Whenever Blood Artist or another creature dies, target player loses 1 life and you gain 1 life.';
 const ZULAPORT = 'Whenever Zulaport Cutthroat or another creature you control dies, each opponent loses 1 life and you gain 1 life.';
 // Not a printed card: the audience rule on the compiler's own vocabulary.
 const ENCHANT_OPPONENT = 'Enchant opponent\nEnchanted player can\'t cast creature spells.';
@@ -244,7 +243,6 @@ const sphere = (seat, over = {}) => card('Myr Battlesphere', 'Artifact Creature 
 const myr = (seat, n) => card(`Myr Token ${n}`, 'Token Creature — Myr', '', { owner: seat, instanceId: `${seat}_myr${n}`, power: '1', toughness: '1', cmc: 0 });
 const hex = (seat, attachedToPlayer) => card('Maddening Hex', 'Enchantment — Aura', MADDENING_HEX,
   { owner: seat, instanceId: `${seat}_hex`, cmc: 3, attachedToPlayer, attachedToName: attachedToPlayer ? attachedToPlayer.toUpperCase() : undefined });
-const artist = (seat) => card('Blood Artist', 'Creature — Vampire', BLOOD_ARTIST, { owner: seat, instanceId: `${seat}_artist`, power: '0', toughness: '1' });
 const zulaport = (seat) => card('Zulaport Cutthroat', 'Creature — Human Rogue Ally', ZULAPORT, { owner: seat, instanceId: `${seat}_zula`, power: '1', toughness: '1' });
 
 beforeEach(() => { queue.length = 0; });
@@ -436,7 +434,7 @@ describe('3E — Oildeep and Combustible Gearhulk: the facing seat is chosen, th
     const s = fourSeatState({ aiHand: filler('ai', 1), ai2Hand: filler('ai2', 3), ai3Hand: filler('ai3', 2) });
     const item = trigger(oildeep('player'), 'player', 'etb');
     const res = resolve(s, item);
-    expect(res.state.pendingPlayerChoice).toMatchObject({ purpose: 'handPeek', among: ['ai', 'ai2', 'ai3'] });
+    expect(res.state.pendingPlayerChoice).toMatchObject({ purpose: 'handPeek', among: ['player', 'ai', 'ai2', 'ai3'] });
     const resumed = resumeRequest(res.state, res.state.pendingPlayerChoice, 'ai2', {});
     const top = resumed.state.stack[0];
     const again = resolveScriptedItem(resumed.state, top, {});
@@ -511,7 +509,7 @@ describe('3E — Oildeep and Combustible Gearhulk: the facing seat is chosen, th
   });
 
   it('two seats: Oildeep\'s request and Combustible\'s labels are today\'s', () => {
-    const req = resolve(twoSeatState({ aiHand: filler('ai', 2) }), trigger(oildeep('player'), 'player', 'etb')).requests[0];
+    const req = resolve(twoSeatState({ aiHand: filler('ai', 2) }), { ...trigger(oildeep('player'), 'player', 'etb'), chosenSeat: 'ai' }).requests[0];
     expect(req).toEqual({ type: 'cardPick', zone: 'aiHand', count: 1, min: 0, action: 'discardThenDraw', draw: 1, sourceCardName: 'Oildeep Gearhulk' });
     const pun = resolve(twoSeatState({ aiLibrary: filler('ai', 4) }), trigger(combustible('ai'), 'ai', 'etb')).requests[0];
     expect(pun.labels).toEqual(['Let the AI draw 3 cards', 'The AI mills 3; you lose life equal to their total mana value']);
@@ -661,7 +659,8 @@ describe('3E — Kotis and Myr Battlesphere read the defender', () => {
     expect(res.requests).toBeUndefined();
     expect(res.state.ai2Library).toHaveLength(1);
     expect(res.state.ai3Library).toHaveLength(4);
-    expect(res.state.ai2Exile).toHaveLength(3);
+    // … and casts them while the trigger resolves (CR 608.2g).
+    expect(res.state.stack.map(i => i.card.name).sort()).toEqual(['ai2 filler 0', 'ai2 filler 1', 'ai2 filler 2']);
   });
 
   it('a defender that has left the game refuses with the log line', () => {
@@ -759,9 +758,9 @@ describe('3E — a Curse hops to a random OTHER live opponent', () => {
   });
 });
 
-// ═══════════════════════════════════════════ the registry: Zulaport, Blood Artist
+// ═══════════════════════════════════════════ the registry: Zulaport
 
-describe('3E — the trigger registry: each opponent is a set, target player is a policy', () => {
+describe('3E — the trigger registry: each opponent is a set', () => {
   const drain = (listener, controller, state) => fireTriggers('dies', {
     state, battlefield: state[`${controller}Battlefield`], controller, card: listener,
     subject: creature('player', 'Bear'), subjectController: controller
@@ -784,23 +783,8 @@ describe('3E — the trigger registry: each opponent is a set, target player is 
     expect(gone.map(m => m.target)).toEqual(['player', 'ai2', 'ai3']);
   });
 
-  it('Blood Artist picks the lowest life and names the policy only in a pod', () => {
-    const s = fourSeatState({ ai2Battlefield: [artist('ai2')], playerLife: 33, aiLife: 27, ai3Life: 35 });
-    const muts = drain(artist('ai2'), 'ai2', s);
-    expect(muts.filter(m => m.type === 'CHANGE_LIFE')).toEqual([
-      { type: 'CHANGE_LIFE', target: 'ai', amount: -1 },
-      { type: 'CHANGE_LIFE', target: 'ai2', amount: 1 }
-    ]);
-    expect(muts[0].message).toBe('[Trigger] Blood Artist: "Bear" died — AI loses 1 life (policy: lowest life), AI2 gains 1.');
-  });
-
   it('two seats, seatless and seated: the log lines and the mutations are today\'s', () => {
-    for (const s of [twoSeatState({ playerBattlefield: [artist('player'), zulaport('player')] }), seatedTwoState({ playerBattlefield: [artist('player'), zulaport('player')] })]) {
-      const a = drain(artist('player'), 'player', s);
-      expect(a[0].message).toBe('[Trigger] Blood Artist: "Bear" died — opponent loses 1 life, PLAYER gains 1.');
-      expect(a.filter(m => m.type === 'CHANGE_LIFE')).toEqual([
-        { type: 'CHANGE_LIFE', target: 'ai', amount: -1 }, { type: 'CHANGE_LIFE', target: 'player', amount: 1 }
-      ]);
+    for (const s of [twoSeatState({ playerBattlefield: [zulaport('player')] }), seatedTwoState({ playerBattlefield: [zulaport('player')] })]) {
       const z = drain(zulaport('player'), 'player', s);
       expect(z[0].message).toBe('[Trigger] Zulaport Cutthroat: "Bear" died — opponent loses 1 life, PLAYER gains 1.');
       expect(z.filter(m => m.type === 'CHANGE_LIFE')).toEqual([
@@ -1348,10 +1332,12 @@ describe('3E — Chaos Wand: "target opponent" is the controller\'s choice at a 
       purpose: 'librarySteal', among: ['ai', 'ai2', 'ai3'], sourceCardName: 'Chaos Wand', payload: { itemId: item.instanceId, stamp: 'chosenSeat' }
     });
     const resumed = resumeRequest(res.state, res.state.pendingPlayerChoice, 'ai2', {});
-    expect(resumed.state.stack).toEqual([]);
-    expect(resumed.state.ai2Exile.map(c => c.name)).toEqual(['Doom Blade']);
-    expect(resumed.state.ai2Exile[0].castPermission).toMatchObject({ by: 'player', free: true, includeLands: false, onLapse: 'bottomLibrary' });
-    expect(resumed.state.ai2Library.map(c => c.name).sort()).toEqual(['Sol Ring', 'Swamp']);
+    // CR 608.2g — cast while the ability resolves: the window is open over what was dug up.
+    expect(resumed.state.ai2Exile.map(c => c.name)).toEqual(['Sol Ring', 'Doom Blade']);
+    expect(resumed.state.pendingResolutionCast).toMatchObject({ controller: 'player', cardIds: [resumed.state.ai2Exile[1].instanceId] });
+    expect(resumed.state.ai2Library.map(c => c.name)).toEqual(['Swamp']);
+    const passed = finishResolutionCast(resumed.state, null, {});
+    expect([passed.stack, passed.ai2Exile, passed.ai2Library.length]).toEqual([[], [], 3]);
     expect(resumed.state.aiLibrary).toHaveLength(2);
     expect(resumed.state.ai3Library).toHaveLength(1);
     expect(log(resumed)).toMatch(/"Chaos Wand": AI2 digs for an instant or sorcery\./);
@@ -1361,8 +1347,8 @@ describe('3E — Chaos Wand: "target opponent" is the controller\'s choice at a 
     const res = resolve(fourSeatState(libs()), wandItem('ai3'));
     expect(res.requests).toBeUndefined();
     expect(res.state.pendingPlayerChoice).toBeUndefined();
-    expect(res.state.ai2Exile.map(c => c.name)).toEqual(['Doom Blade']);
-    expect(res.state.ai2Exile[0].castPermission.by).toBe('ai3');
+    expect(log(res)).toMatch(/"Chaos Wand": AI2 exiles "Sol Ring", "Doom Blade" from the top of their library\./);
+    expect(res.state.ai2Library[0].name).toBe('Swamp');
     expect(res.state.aiLibrary).toHaveLength(2);
   });
 
@@ -1379,28 +1365,27 @@ describe('3E — Chaos Wand: "target opponent" is the controller\'s choice at a 
 describe('3E — Villainous Wealth: "target opponent" is the controller\'s choice at a pod', () => {
   const libs = () => ({ aiLibrary: filler('ai', 3), ai2Library: filler('ai2', 5), ai3Library: filler('ai3', 2) });
 
-  it("the human parks a choosePlayer (exileTop); answered 'ai2' it exiles ai2's top X, stamped, and the spell is spent", () => {
+  it("the human parks a choosePlayer (exileTop); answered 'ai2' it exiles ai2's top X and offers them now; closing the window spends the spell", () => {
     const spell = spellItem(wealth('player', 2), 'player');
     const res = resolve(fourSeatState(libs()), spell);
     expect(res.requests).toBeUndefined();
     expect(res.state.pendingPlayerChoice).toMatchObject({ purpose: 'exileTop', among: ['ai', 'ai2', 'ai3'], sourceCardName: 'Villainous Wealth' });
     const resumed = resumeRequest(res.state, res.state.pendingPlayerChoice, 'ai2', {});
-    expect(resumed.state.stack).toEqual([]);
     expect(resumed.state.ai2Library).toHaveLength(3);
     expect(resumed.state.ai2Exile).toHaveLength(2);
-    expect(resumed.state.ai2Exile.map(c => c.castPermission)).toEqual([
-      { by: 'player', maxMv: 2, free: true, sourceName: 'Villainous Wealth' },
-      { by: 'player', maxMv: 2, free: true, sourceName: 'Villainous Wealth' }
-    ]);
+    expect(resumed.state.pendingResolutionCast).toMatchObject({ controller: 'player', cardIds: resumed.state.ai2Exile.map(c => c.instanceId) });
     expect(resumed.state.aiLibrary).toHaveLength(3);
-    expect(resumed.state.playerGraveyard.map(c => c.name)).toEqual(['Villainous Wealth']);
+    const done = finishResolutionCast(resumed.state);
+    expect(done.stack).toEqual([]);
+    expect(done.ai2Exile.map(c => c.castPermission)).toEqual([undefined, undefined]);
+    expect(done.playerGraveyard.map(c => c.name)).toEqual(['Villainous Wealth']);
     expect(log(resumed)).toMatch(/"Villainous Wealth" resolves \(X=2\)\./);
   });
 
   it("ai3 exiles from the largest library (ai2's) by policy; two seats: the one opponent, nothing asked", () => {
     const res = resolve(fourSeatState(libs()), spellItem(wealth('ai3', 2), 'ai3'));
     expect(res.state.pendingPlayerChoice).toBeUndefined();
-    expect(res.state.ai2Exile).toHaveLength(2);
+    expect([res.state.ai2Library.length, res.state.stack.map(i => i.card.name).sort()]).toEqual([3, ['ai2 filler 0', 'ai2 filler 1']]);
     expect(res.state.aiLibrary).toHaveLength(3);
     const two = resolve(twoSeatState({ aiLibrary: filler('ai', 3) }), spellItem(wealth('player', 2), 'player'));
     expect(two.state.pendingPlayerChoice).toBeUndefined();
@@ -1592,7 +1577,7 @@ describe("3E — the rung resumer says when the stamped item waits for the table
     const item = abilityItem(w, activated(w), 'player');
     const parkedRes = resolve(fourSeatState({ ai2Library: library('ai2', [['Doom Blade', 'Instant', 2]]), ai3Library: filler('ai3', 1) }), item);
     const resumed = resumeRequest(parkedRes.state, parkedRes.state.pendingPlayerChoice, 'ai2', {});
-    expect(resumed.state.stack).toEqual([]);
+    expect(finishResolutionCast(resumed.state, null, {}).stack).toEqual([]);
     expect(log(resumed)).not.toMatch(/next pass/);
   });
 });

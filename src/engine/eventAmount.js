@@ -31,7 +31,7 @@ export const namesRecipient = (ability) =>
 const COUNT_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 const countOf = w => COUNT_WORDS[String(w).toLowerCase()] ?? Number(w);
 // "Dragons" → dragon, "Elves" → elf, "Foxes" → fox.
-const singular = w => String(w).toLowerCase().replace(/ves$/, 'f').replace(/(ch|sh|x|ss)es$/, '$1').replace(/s$/, '');
+const singular = w => String(w).toLowerCase().replace(/ves$/, 'f').replace(/(ch|sh|x|ss|o)es$/, '$1').replace(/s$/, '');
 export const attackDeclarationOf = (trigger) => {
   const t = String(trigger || '').trim().replace(/\.$/, '');
   let m;
@@ -78,7 +78,8 @@ const batchAttackerNamed = (trigger, a) => {
   const m = t.match(/^whenever one or more (.+?) you control deal combat damage/i);
   if (!m) return true;
   const words = m[1].toLowerCase().split(/\s+/).filter(w => !/^(?:creatures?|other)$/.test(w));
-  const typeWord = w => [w, w.replace(/s$/, ''), w.replace(/ves$/, 'f')].some(x => new RegExp(`\\b${x}\\b`, 'i').test(a.typeLine || ''));
+  const typeWord = w => [w, w.replace(/s$/, ''), w.replace(/ves$/, 'f')].some(x => new RegExp(`\\b${x}\\b`, 'i').test(a.combatTypeLine || a.typeLine || '')) ||
+    (a.combatKeywords || []).includes('changeling') && !/^(?:artifact|enchantment|land|legendary|snow)s?$/.test(w);
   return words.every(w => w === 'face-down' ? !!(a.faceDown && a.faceDownFront) : /^tokens?$/.test(w) ? !!a.isToken : /^nontoken$/.test(w) ? !a.isToken : typeWord(w));
 };
 
@@ -111,6 +112,11 @@ export const eventAmountOf = (eventType, payload = {}, ability = null) => {
       const named = Array.isArray(p.attackers) ? p.attackers.filter(a => batchAttackerNamed(ability?.trigger, a)) : null;
       return named && named.every(a => Number.isFinite(a.combatDamage)) ? named.reduce((n, a) => n + a.combatDamage, 0) : finite(p.amount);
     }
+    // The tokens that entered together, those the trigger names (Woodland Champion).
+    case 'tokenEnters': {
+      const words = /^whenever one or more ((?:[\w-]+ )*)tokens\b/i.exec(ability?.trigger || '')?.[1].trim().split(/\s+/).filter(Boolean);
+      return words && Array.isArray(p.tokens) ? p.tokens.filter(c => words.every(w => new RegExp(`\\b${w}\\b`, 'i').test(c?.typeLine || ''))).length : null;
+    }
     // EDHREC cluster 215 — the X of the monstrosity that made it monstrous.
     case 'becameMonstrous': return finite(p.amount);
     case 'lifeGained': return finite(p.lifeGained);
@@ -141,6 +147,16 @@ export const eventAmountOf = (eventType, payload = {}, ability = null) => {
 };
 
 /**
+ * "That player" of a step or of something a player did ("At the beginning of
+ * each player's upkeep, that player discards a card", "Whenever a player casts
+ * a spell, that player …") is the player whose step it is or who did it. An
+ * attack is left out: there the attacked player may be meant.
+ */
+const ACTING_PLAYER = /^(?:at the beginning of (?:each|an) (?:other )?(?:player|opponent)['’]s\b|when(?:ever)? (?:a|an|another) (?:player|opponent) (?!(?:attacks|is|becomes)\b))/i;
+export const actingSeatOf = (ability, subjectController) =>
+  (subjectController && ACTING_PLAYER.test(ability?.trigger || '') ? subjectController : null);
+
+/**
  * The firing event's facts every rung hands `toMutations`: the amount, the
  * seats the event named ("that player", "defending player"), and the raw
  * numbers the older readers still take.
@@ -151,7 +167,7 @@ export const eventFactsOf = (triggerContext, ability = null) => {
   return {
     damage: p.damage, lifeLost: p.lifeLost, lifeGained: p.lifeGained, affectedPlayer: p.affectedPlayer,
     ...(Number.isFinite(p.amount) ? { amount: p.amount } : {}),
-    damaged: p.damaged ?? p.affectedPlayer ?? null,
+    damaged: p.damaged ?? p.affectedPlayer ?? actingSeatOf(ability, triggerContext?.subjectController),
     defender: p.defender ?? null,
     ...(eventAmount !== null ? { eventAmount } : {}),
     // EDHREC cluster 422 — a token batch's tokens, for "for each of them" (Kambal).

@@ -14,7 +14,7 @@
 // other entry, or the card anywhere else, has none.
 
 const SENTENCES = /(?<=\.)(?<!\bNo\.)\s+/;
-const KICKED_INSTEAD = /^If this spell was kicked, (.+?) instead( of one)?\.?$/i;
+const KICKED_INSTEAD = /^If this spell was kicked, (?:instead ((?!.*\btarget\b).+?)|(.+?) instead( of one)?)\.?$/i;
 const upperFirst = s => s.charAt(0).toUpperCase() + s.slice(1);
 const targetPhrases = s => String(s || '').match(/\btargets?\b/gi)?.length || 0;
 
@@ -85,7 +85,7 @@ export const kickedInsteadTexts = (line) => {
   const sentences = String(line || '').trim().split(SENTENCES);
   const at = sentences.findIndex(s => KICKED_INSTEAD.test(s));
   if (at < 1 || sentences.some((s, i) => i !== at && /\bkick(?:ed|er)\b/i.test(s))) return null;
-  const printed = sentences[at - 1].replace(/\.$/, ''), [, clause, ofOne] = sentences[at].match(KICKED_INSTEAD);
+  const printed = sentences[at - 1].replace(/\.$/, ''), [, search, other, ofOne] = sentences[at].match(KICKED_INSTEAD), clause = search || other;
   const kicked = kickedSentence(printed, clause, !!ofOne);
   if (!kicked || targetPhrases(kicked) !== targetPhrases(printed)) return null;
   const line2 = middle => [...sentences.slice(0, at - 1), `${middle}.`, ...sentences.slice(at + 1)].join(' ');

@@ -1,4 +1,4 @@
-import {canCastFromTop} from '../engine/libraryCasting';
+import {canCastFromTop,withTopPermission} from '../engine/libraryCasting';
 import {hasLandFace,landFaceForPlay} from '../engine/modalFaces';
 import {commanderIdentity,commanderEntry,commandersInZone} from '../engine/commandZone';
 import { playableExiledLands } from '../engine/abilities';
@@ -18,9 +18,12 @@ import {activationRestrictionError} from '../engine/namedActivations';
 import { attackOptionsFor } from '../engine/attackers';
 import { manuallyActivatedAbilities, activationSource, handActivatableAbilities, soleModalClause, modalChoiceRange, modalBudgetLegal, modalTargetSpecs, triggerTargetSpec, GRANTABLE_KEYWORDS, sequencedTargetSpecs, sequencedSpellTargetSpecs, castableFromExile, graveyardVariableSpec, graveyardCastOption, validateAdditionalCastPayment } from '../engine/abilities';
 import { modalSelectionLegal } from '../engine/modalTargets';
-import { fixedTargetSelection } from '../engine/fixedTargets';
-import { graveyardVariableSelection } from '../engine/graveyardVariable';
-import {groupedTargetSelection} from '../engine/groupedTargets';
+import { fixedSpellTargetSpec } from '../engine/abilities';
+import { fixedTargetSelection, fixedTargetCandidates } from '../engine/fixedTargets';
+import { graveyardVariableCandidates, graveyardVariableSelection } from '../engine/graveyardVariable';
+import { graveyardXProblem, graveyardXAim } from '../engine/graveyardXReturn';
+import {groupedTargetSelection, groupedTargetSpecs, groupTargetsInOrder, missingGroupedTarget} from '../engine/groupedTargets';
+import { spellSlots } from '../engine/spellSlots';
 import { bestowCard } from '../engine/bestow';
 import { bestowCostOf, castExileSelection } from '../engine/abilities';
 import { sequencedTargetLegal } from '../engine/sequencedTargets';
@@ -32,7 +35,7 @@ import { foretellActionError } from '../engine/foretell';
 import { plotActionError } from '../engine/plot';
 import { buybackCostOf } from '../engine/buyback';
 import { kickedWithFor, kickedStamps, withoutKick } from '../engine/kicker';
-import { compiledSpellTargetSpec, dashCostOf, blitzCostOf, warpCostOf, pitchOf, pitchConditionHolds, pitchDescription, evokeCostOf, canCastFree } from '../engine/abilities';
+import { compiledSpellTargetSpec, dashCostOf, blitzCostOf, warpCostOf, pitchOf, pitchConditionHolds, pitchDescription, evokeCostOf, canCastFree, manaCostOf, xBoundToTargetMv } from '../engine/abilities';
 import { onceFreeCastSource } from '../engine/onceFreeCast';
 import { hasUnpayableManaCost } from '../engine/spliceShape';
 import { validateAndPlanSplices } from '../engine/splice';
@@ -42,7 +45,7 @@ import { sequencedSpellSelection } from '../engine/fight';
 import { graveyardAuraTargetSpec } from '../engine/reanimationAura';
 import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
-import { validateCosts, candidatesFor } from '../engine/abilityCosts';
+import { validateCosts, candidatesFor, autoCostChoices, costChoicesForX, countedCostX } from '../engine/abilityCosts';
 import { isMainPhase, normalizeStep, labelOf, canDeclareAttackersIn } from '../engine/phases';
 import { isPlaneswalker, canActivateLoyalty } from '../engine/planeswalkers';
 import { battleAttackTarget, isBattle } from '../engine/battles';
@@ -70,6 +73,8 @@ import { chooseOpponent } from '../engine/threat';
 // EDHREC clusters 113/114 — a split card is cast as one face.
 import { castableFaces, castFaceOf, faceLayoutOf, withoutReturnCastStamps } from '../engine/castFaces';
 import { modalLandFaces } from '../engine/modalFaces';
+import { aimWithX, spellAimProblem, spellXAimProblem, unnamedSpellTargets } from '../engine/spellAim';
+import { noLegalTarget } from '../engine/words';
 
 const VALID_ZONES = new Set(['hand', 'battlefield', 'graveyard', 'exile', 'library']);
 // MOVE_ZONE's zone words → the AI's own per-seat key suffixes.
@@ -393,6 +398,11 @@ export const validateAiAction = (state, action) => {
         // A top-of-library permission is read for the FACE cast.
         if (fromLibrary && !canCastFromTop(state, card, 'ai'))
           return { ok: false, action, reason: `CAST_SPELL: "${card.name}" cannot be cast from the top of your library — the permission does not cover it.` };
+        if (fromLibrary) card = withTopPermission(state, card, 'ai');
+        // CR 118.9a — paid for with life, it takes no second alternative cost.
+        if (card.castPermission?.zone === 'library' && (action.isOverloaded || action.dashed || action.blitzed || action.warped || action.evoked || action.pitched || action.bestow || action.impended ||
+          action.mutated || action.emerged || action.prowled || action.surged || action.spectacled || action.awakened || action.cleaved || action.prototyped))
+          return { ok: false, action, reason: 'CAST_SPELL: alternative casting costs cannot be combined.' };
       }
       // EDHREC cluster 209 — cast face down (morph, megamorph, disguise): only
       // a card that prints it, only from the hand, never with another
@@ -586,12 +596,22 @@ export const validateAiAction = (state, action) => {
           return { ok: false, reason: `CAST_SPELL: mutate needs "mutateTargetId", a non-Human creature you own: ${JSON.stringify(hosts)}.`, action };
         card = { ...card, mutating: true };
       }
+      { // Ids in printed order name their places themselves; and each needed target has to exist (CR 601.2c).
+        const named = !action.targetGroups && spellSlots(card) ? groupTargetsInOrder(state, card, 'ai', action.targetCardIds || [action.targetCardId].filter(Boolean)) : null;
+        if (named) action = { ...action, targetGroups: named };
+        const missing = missingGroupedTarget(state, card, 'ai');
+        if (missing) return { ok: false, action, reason: `CAST_SPELL: ${noLegalTarget(`"${card.name}"`, missing)}` };
+        if (spellSlots(card) && !groupedTargetSelection(state, card, 'ai', action.targetGroups)) return { ok: false, action,
+          reason: `CAST_SPELL: "${card.name}" has several targets — pass targetGroups [{group, targetId}] with ${groupedTargetSpecs(card).map((spec, i) => `${i}=${spec.hint}${spec.min === 0 ? ' (may be left out)' : ''}`).join(', ')}.` }; }
       if (!groupedTargetSelection(state,card,'ai',action.targetGroups)) return {ok:false,action,reason:'CAST_SPELL: provide targetGroups [{group: zero-based printed category, targetId: graveyard card id}]; each category is optional and may occur once.'};
+      const asCast = c => (action.isOverloaded ? { ...c, isOverloaded: true } : c);
+      // A list of one id where one target is asked for names that target.
+      if (!action.targetCardId && Array.isArray(action.targetCardIds) && action.targetCardIds.length === 1 && unnamedSpellTargets(state, asCast(card), 'ai')) action = { ...action, targetCardId: action.targetCardIds[0] };
       const zoneSpec=compiledSpellTargetSpec(card);
       if(zoneSpec && (!zoneSpec.zone || zoneSpec.zone==='battlefield') && action.targetCardId &&
           !zoneTargetLegal(state,{...zoneSpec,zone:'battlefield',sourceCard:card},'ai',action.targetCardId))
         return {ok:false,action,reason:`CAST_SPELL requires a legal ${zoneSpec.hint || 'permanent'} target.`};
-      if(['graveyard','damageTargets'].includes(zoneSpec?.zone)&&!zoneTargetLegal(state,zoneSpec,'ai',action.targetCardId))return {ok:false,action,reason:`CAST_SPELL requires a legal ${zoneSpec.hint} target.`};
+      if(['graveyard','damageTargets'].includes(zoneSpec?.zone)&&(action.targetCardId||!zoneSpec.printed&&zoneSpec.min!==0)&&!targetedReanimateSpell(card)&&!zoneTargetLegal(state,zoneSpec,'ai',action.targetCardId))return {ok:false,action,reason:`CAST_SPELL requires a legal ${zoneSpec.hint} target.`};
       // EDHREC — a STACK target named by the action (a change-the-target spell,
       // a counterspell) must be one the spec admits; an action naming none is
       // left to the executor's top-of-stack pick, as it always was.
@@ -603,16 +623,26 @@ export const validateAiAction = (state, action) => {
       // resolution; a card NAME ("Archon of Cruelty") or a card outside the
       // pool is refused with the legal ids, and with no creature card to
       // target the spell cannot be cast at all (CR 601.2c).
-      if (targetedReanimateSpell(card)) {
+      if (targetedReanimateSpell(card) && !/\u2022/.test(card.rulesText || '') && !graveyardVariableSpec(card)) {
         const pool = reanimateCandidates(state, card, 'ai');
         if (!pool.length) return { ok: false, action, reason: `CAST_SPELL: "${card.name}" needs a target creature card in a graveyard it can reach, and there is none.` };
         if (action.targetCardId && !pool.some(c => c.instanceId === action.targetCardId))
           return { ok: false, action, reason: `CAST_SPELL: "${card.name}" targets a creature card in a graveyard — pass targetCardId as one of these graveyard ids: ${idList(pool)}.` };
       }
-      if (!fixedTargetSelection(state, card, 'ai', action.targetCardIds)) return {ok:false,reason:'CAST_SPELL: choose the required number of distinct legal targets.',action};
+      // CR 601.2b–c — X is announced before the targets are chosen, so "X target
+      // creatures" counts them by the X of this very action.
+      const aimedX = /\{X\}/i.test(card.manaCost || '') ? { ...card, xValue: Math.max(0, parseInt(action.xValue, 10) || 0) } : card;
+      const several = fixedSpellTargetSpec(aimedX, state, 'ai');
+      // One id named alone is a choice of one target (Unsubstantiate, Relic Crush's first).
+      if (several && action.targetCardId && !Array.isArray(action.targetCardIds)) action = { ...action, targetCardIds: [action.targetCardId] };
+      if (several?.min > 0 && several.types?.length && !fixedTargetCandidates(state, aimedX, 'ai').length)
+        return {ok:false,reason:`CAST_SPELL: ${noLegalTarget(`"${card.name}"`)}`,action};
+      if (!fixedTargetSelection(state, aimedX, 'ai', action.targetCardIds)) return {ok:false,reason:'CAST_SPELL: choose the required number of distinct legal targets.',action};
       // EDHREC cluster 109 — the graveyard X session (Agadeem's Awakening).
       if (graveyardVariableSpec(card) && !graveyardVariableSelection(state, card, 'ai', action.targetCardIds || [], Math.max(0, parseInt(action.xValue, 10) || 0)))
-        return {ok:false,reason:`CAST_SPELL: "${card.name}" returns creature cards from your graveyard with different mana values, each X or less — pass targetCardIds (any number, none included) and xValue.`,action};
+        return {ok:false,reason:graveyardVariableSpec(card).counted
+          ? `CAST_SPELL: "${card.name}" targets ${graveyardVariableSpec(card).count === 'X' ? 'exactly X' : graveyardVariableSpec(card).count} different ${graveyardVariableSpec(card).hint} — pass targetCardIds${graveyardVariableSpec(card).count === 'X' ? ' and xValue' : ''} from: ${idList(graveyardVariableCandidates(state, card, 'ai')) || 'none'}.`
+          : `CAST_SPELL: "${card.name}" returns creature cards from your graveyard with different mana values, each X or less — pass targetCardIds (any number, none included) and xValue.`,action};
       // EDHREC cluster 125 — the bite's second target may be a planeswalker; the message names both specs.
       if (!sequencedSpellSelection(state, card, 'ai', action.targetCardIds)) { const labels=(sequencedSpellTargetSpecs(card)||[]).map(s=>s.label||s.hint); return {ok:false,reason:`CAST_SPELL: "${card.name}" targets ${labels[0]||'your creature'}, then ${labels[1]||"a creature you don't control"} — pass targetCardIds in that order (the second may be omitted only when printed "up to one").`,action}; }
       if (action.bestow) {
@@ -621,9 +651,17 @@ export const validateAiAction = (state, action) => {
         }
         card = bestowCard(card);
       }
-      if (compiledSpellTargetSpec(card)?.zone === 'players' && !zoneTargetLegal(state,compiledSpellTargetSpec(card),'ai',action.targetCardId)) {
+      if (compiledSpellTargetSpec(card)?.zone === 'players' && (action.targetCardId || !compiledSpellTargetSpec(card).printed) && !zoneTargetLegal(state,compiledSpellTargetSpec(card),'ai',action.targetCardId)) {
         return { ok: false, reason: `CAST_SPELL: "${card.name}" requires a legal player target.`, action };
       }
+      // CR 601.2c — the one question the player's picker and the applier ask
+      // too: something to aim at, and the named target one of them.
+      const aimProblem = spellAimProblem(state, asCast(card), 'ai', action.targetCardId);
+      if (aimProblem) return { ok: false, action, reason: `CAST_SPELL: ${aimProblem}` };
+      // A target left out is asked for, with what it may be: a spell without
+      // one would be lost for nothing (Beast Within).
+      const unnamed = unnamedSpellTargets(state, asCast(card), 'ai', action.targetCardId);
+      if (unnamed) return { ok: false, action, reason: `CAST_SPELL: "${card.name}" needs a target and none was named. Pass targetCardId as one of: ${idList(unnamed)}.` };
       const castPayment = validateAdditionalCastPayment(card, state, 'ai', action, { checkTarget: true });
       if (!castPayment.ok) {
         return { ok: false, reason: `CAST_SPELL: "${card.name}": ${castPayment.reason}`, action };
@@ -655,14 +693,16 @@ export const validateAiAction = (state, action) => {
         return { ok: false, reason: `CAST_SPELL: ${timing}`, action };
       }
       // EDHREC cluster 132 — Void Winnower asks again with the declared X.
-      if (/\{X\}/i.test(card.manaCost || '') && Number.isFinite(Number(action.xValue))) {
-        const withX = printedCastTimingProblem({ ...card, xValue: Number(action.xValue), xChosen: true }, state, 'ai');
-        if (withX) return { ok: false, reason: `CAST_SPELL: ${withX}`, action };
+      if (/\{X\}/i.test(card.manaCost || '')) {
+        const withX = Number.isFinite(Number(action.xValue)) ? printedCastTimingProblem({ ...card, xValue: Number(action.xValue), xChosen: true }, state, 'ai') : null;
+        // An X left out is 0, as the cast itself takes it.
+        const xAim = withX || spellXAimProblem(state, asCast(card), 'ai', action.targetCardId, Number(action.xValue) || 0);
+        if (xAim) return { ok: false, reason: `CAST_SPELL: ${xAim}`, action };
       }
       // 0.5.2 — a modal cast. The model only CHOOSES (rule 4): the modal
       // shape, the choice range and every per-mode target spec are re-derived
       // from the card's own text, and a bad choice is rejected, not repaired.
-      if (modalTargetSpecs(card)?.some(spec => spec?.max !== undefined) &&
+      if (modalTargetSpecs(card)?.some(spec => spec?.max !== undefined || ['graveyard', 'players', 'damageTargets', 'spellOrPermanent'].includes(spec?.zone) || spec?.counterFilter) &&
           (!Array.isArray(action.chosenModes) || !action.chosenModes.length))
         return {ok:false,action,reason:'CAST_SPELL requires modes and targets to be announced before payment.'};
       if (Array.isArray(action.chosenModes) && action.chosenModes.length > 0) {
@@ -697,12 +737,12 @@ export const validateAiAction = (state, action) => {
         }
         for (let k = 0; k < targeted.length; k++) {
           const spec = specs[targeted[k]];
-          if (['graveyard','players','damageTargets'].includes(spec.zone) || (spec.zone === 'stack' && spec.counterFilter)) {
+          if (['graveyard','players','damageTargets','spellOrPermanent'].includes(spec.zone) || (spec.zone === 'stack' && spec.counterFilter)) {
             if (!zoneTargetLegal(state, spec, 'ai', ids[k])) return {ok:false,action,reason:`CAST_SPELL requires a legal ${spec.zone} target for the selected mode.`};
             continue;
           }
           const found = findOnBattlefield(state, ids[k]);
-          if (!found || !spec.legal(found.card, computeStatics(state), state)) {
+          if (!found || !spec.legal(found.card, computeStatics(state), state, 'ai', card)) {
             return { ok: false, reason: `CAST_SPELL: ${ids[k]} is not a legal target for mode "${modal.modes[targeted[k]].text}".`, action };
           }
           if (!canTarget(card, 'ai', found.card, found.side, computeStatics(state))) {
@@ -993,7 +1033,12 @@ export const validateAiAction = (state, action) => {
 
       // EDHREC — with the SOURCE, so "another target creature" (Brash Taunter's
       // fight) refuses the source itself, as the player's picker does.
-      const abilitySpec = triggerTargetSpec(ability, found.card);
+      // "Sacrifice X Treasures": as many as X names, and the target that X allows (CR 601.2b, 601.2c).
+      let paidChoices = autoCostChoices(state, ability, found.card, 'ai', action.costChoices || {});
+      if (!action.costChoices && action.xValue) paidChoices = costChoicesForX(ability, found.card, paidChoices, Number(action.xValue));
+      if (!paidChoices) return { ok: false, action, reason: `ACTIVATE_ABILITY: "${found.card.name}": X can't be ${action.xValue}, there is not that much to pay with.` };
+      const abilitySpec = aimWithX(triggerTargetSpec(ability, found.card), found.card,
+        countedCostX(ability, found.card, paidChoices) ?? (action.xValue != null && !xBoundToTargetMv(ability) && manaCostOf(ability)?.x > 0 ? Number(action.xValue) : null));
       // EDHREC cluster 543 — "up to N" with no target named; a list of targets
       // passed alone (Tamiyo, Field Researcher's two creatures) is checked below.
       if (abilitySpec?.min===0 && !action.targetCardId && !(abilitySpec.max > 1 && Array.isArray(action.targetCardIds) && action.targetCardIds.length)) return {ok:true,action:{...action,abilityId:ability.id}};
@@ -1016,14 +1061,18 @@ export const validateAiAction = (state, action) => {
         if (abilitySpec.sharedCreatureType && !shareCreatureType(state, ids)) return { ok: false, reason: `ACTIVATE_ABILITY: "${found.card.name}"'s targets must share a creature type.`, action };
         return { ok: true, action: { ...action, abilityId: ability.id, targetCardIds: ids, targetCardId: action.targetCardId || ids[0] } };
       }
+      // A target read from its printed words alone, left unnamed, is chosen as it resolves: it has to be there (CR 602.2b).
+      if (abilitySpec?.printed && !action.targetCardId && ['graveyard','players'].includes(abilitySpec.zone) && zoneTargetCandidates(state,{...abilitySpec,sourceCard:found.card},'ai').length)
+        return {ok:true,action:{...action,abilityId:ability.id}};
       if (['graveyard','players','damageTargets','stack'].includes(abilitySpec?.zone)) return zoneTargetLegal(state,{...abilitySpec,sourceCard:found.card},'ai',action.targetCardId)
         ? {ok:true,action:{...action,abilityId:ability.id}} : {ok:false,action,reason:`ACTIVATE_ABILITY: "${found.card.name}"'s ability targets ${abilitySpec.hint || `something in the ${abilitySpec.zone} zone`} — pass targetCardId as one of: ${idList(zoneTargetCandidates(state,{...abilitySpec,sourceCard:found.card},'ai')) || 'none is legal right now'}.`};
       if (abilitySpec) {
         const tid = action.targetCardId || null;
         const hit = tid ? findOnBattlefield(state, tid) : null;
+        const wrongSide = hit && ((abilitySpec.ownSideOnly && hit.side !== 'ai') || (abilitySpec.opponentOnly && hit.side === 'ai'));
         // 0.8.5 S19 — with the statics map: a spec may carry a power cap.
         // EDHREC cluster 331 — the state too, for a target that entered this turn (Forge of Heroes).
-        if (!hit || !abilitySpec.legal(hit.card, computeStatics(state), state)) {
+        if (!hit || !wrongSide && !abilitySpec.legal(hit.card, computeStatics(state), state, 'ai', found.card)) {
           return {
             ok: false,
             reason: `ACTIVATE_ABILITY: "${found.card.name}"'s ability targets ${abilitySpec.hint}, and ${tid ? `"${hit?.card?.name || tid}" is not one` : 'no target was named'}.`,
@@ -1035,7 +1084,7 @@ export const validateAiAction = (state, action) => {
         // picker has narrowed on these since 0.7.0 P4 (legalTargetsForSpec);
         // the AI's activation was checked for type and targetability only,
         // so the rule bound one side.
-        if ((abilitySpec.ownSideOnly && hit.side !== 'ai') || (abilitySpec.opponentOnly && hit.side === 'ai')) {
+        if (wrongSide) {
           return {
             ok: false,
             reason: `ACTIVATE_ABILITY: "${found.card.name}"'s ability targets ${abilitySpec.hint}, and "${hit.card.name}" is on the wrong side.`,
@@ -1163,6 +1212,8 @@ export const validateAiAction = (state, action) => {
       // is bound by the same rule as an activation: the id must satisfy the
       // ability's spec, be on the right side and be targetable; a spec with
       // no target is refused outright (CR 601.2c).
+      const cycleX = Math.max(0, parseInt(action.xValue, 10) || 0), cycleAim = graveyardXProblem(state, ability, 'ai', graveyardXAim(state, ability, 'ai', action, cycleX), cycleX);
+      if (cycleAim) return { ok: false, action, reason: `CYCLE_CARD: "${card.name}" returns X cards — pass xValue and that many targetCardIds; ${cycleAim}.` };
       const cycleSpec = triggerTargetSpec(ability);
       if (cycleSpec?.min === 0 && !action.targetCardId) return { ok: true, action: { ...action, abilityId: ability.id } };
       if (['graveyard', 'players', 'damageTargets', 'stack'].includes(cycleSpec?.zone)) {
@@ -2286,6 +2337,8 @@ export const unappliedClauseNotes = (card, accepted) => {
     : String(card?.originalCard?.rulesText || card?.rulesText || '');
   if (!text) return [];
   const muts = accepted || [];
+  // A judge that says a trigger nobody could read did not trigger has left nothing undone.
+  if (card?.ability?.unreadTrigger && muts.every(m => m?.type === 'LOG_MESSAGE')) return [];
   // The strip removes clauses the enactor was NEVER handed. A wrapper carrying
   // its own narrowed text has none.
   const bare = usedWrapperText ? text : unconditionalClauseText(text);

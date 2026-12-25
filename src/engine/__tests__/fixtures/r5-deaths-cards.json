@@ -1,0 +1,1021 @@
+{
+ "Air Elemental": {
+  "name": "Air Elemental",
+  "typeLine": "Creature — Elemental",
+  "rulesText": "Flying",
+  "manaCost": "{3}{U}{U}",
+  "cmc": 5,
+  "power": "4",
+  "toughness": "4",
+  "loyalty": null,
+  "keywords": [
+   "Flying"
+  ],
+  "colors": [
+   "U"
+  ],
+  "colorIdentity": [
+   "U"
+  ],
+  "layout": "normal"
+ },
+ "Alhammarret's Archive": {
+  "name": "Alhammarret's Archive",
+  "typeLine": "Legendary Artifact",
+  "rulesText": "If you would gain life, you gain twice that much life instead.\nIf you would draw a card except the first one you draw in each of your draw steps, draw two cards instead.",
+  "manaCost": "{5}",
+  "cmc": 5,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [],
+  "colorIdentity": [],
+  "layout": "normal"
+ },
+ "All Will Be One": {
+  "name": "All Will Be One",
+  "typeLine": "Enchantment",
+  "rulesText": "Whenever you put one or more counters on a permanent or player, this enchantment deals that much damage to target opponent, creature an opponent controls, or planeswalker an opponent controls.",
+  "manaCost": "{3}{R}{R}",
+  "cmc": 5,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "R"
+  ],
+  "colorIdentity": [
+   "R"
+  ],
+  "layout": "normal"
+ },
+ "Anger of the Gods": {
+  "name": "Anger of the Gods",
+  "typeLine": "Sorcery",
+  "rulesText": "Anger of the Gods deals 3 damage to each creature. If a creature dealt damage this way would die this turn, exile it instead.",
+  "manaCost": "{1}{R}{R}",
+  "cmc": 3,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "R"
+  ],
+  "colorIdentity": [
+   "R"
+  ],
+  "layout": "normal"
+ },
+ "Arc Trail": {
+  "name": "Arc Trail",
+  "typeLine": "Sorcery",
+  "rulesText": "Arc Trail deals 2 damage to any target and 1 damage to any other target.",
+  "manaCost": "{1}{R}",
+  "cmc": 2,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "R"
+  ],
+  "colorIdentity": [
+   "R"
+  ],
+  "layout": "normal"
+ },
+ "Banisher Priest": {
+  "name": "Banisher Priest",
+  "typeLine": "Creature — Human Cleric",
+  "rulesText": "When this creature enters, exile target creature an opponent controls until this creature leaves the battlefield.",
+  "manaCost": "{1}{W}{W}",
+  "cmc": 3,
+  "power": "2",
+  "toughness": "2",
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "W"
+  ],
+  "colorIdentity": [
+   "W"
+  ],
+  "layout": "normal"
+ },
+ "Blood Artist": {
+  "name": "Blood Artist",
+  "typeLine": "Creature — Vampire",
+  "rulesText": "Whenever this creature or another creature dies, target player loses 1 life and you gain 1 life.",
+  "manaCost": "{1}{B}",
+  "cmc": 2,
+  "power": "0",
+  "toughness": "1",
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "B"
+  ],
+  "colorIdentity": [
+   "B"
+  ],
+  "layout": "normal"
+ },
+ "Chain Reaction": {
+  "name": "Chain Reaction",
+  "typeLine": "Sorcery",
+  "rulesText": "Chain Reaction deals X damage to each creature, where X is the number of creatures on the battlefield.",
+  "manaCost": "{2}{R}{R}",
+  "cmc": 4,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "R"
+  ],
+  "colorIdentity": [
+   "R"
+  ],
+  "layout": "normal"
+ },
+ "Chandra's Ignition": {
+  "name": "Chandra's Ignition",
+  "typeLine": "Sorcery",
+  "rulesText": "Target creature you control deals damage equal to its power to each other creature and each opponent.",
+  "manaCost": "{3}{R}{R}",
+  "cmc": 5,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "R"
+  ],
+  "colorIdentity": [
+   "R"
+  ],
+  "layout": "normal"
+ },
+ "Darksteel Myr": {
+  "name": "Darksteel Myr",
+  "typeLine": "Artifact Creature — Myr",
+  "rulesText": "Indestructible (Damage and effects that say \"destroy\" don't destroy this creature. If its toughness is 0 or less, it still dies.)",
+  "manaCost": "{3}",
+  "cmc": 3,
+  "power": "0",
+  "toughness": "1",
+  "loyalty": null,
+  "keywords": [
+   "Indestructible"
+  ],
+  "colors": [],
+  "colorIdentity": [],
+  "layout": "normal"
+ },
+ "Defossilize": {
+  "name": "Defossilize",
+  "typeLine": "Sorcery",
+  "rulesText": "Return target creature card from your graveyard to the battlefield. That creature explores, then it explores again. (Reveal the top card of your library. Put that card into your hand if it's a land. Otherwise, put a +1/+1 counter on that creature, then put the card back or put it into your graveyard. Then repeat this process.)",
+  "manaCost": "{4}{B}",
+  "cmc": 5,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [
+   "Explore"
+  ],
+  "colors": [
+   "B"
+  ],
+  "colorIdentity": [
+   "B"
+  ],
+  "layout": "normal"
+ },
+ "Disfigure": {
+  "name": "Disfigure",
+  "typeLine": "Instant",
+  "rulesText": "Target creature gets -2/-2 until end of turn.",
+  "manaCost": "{B}",
+  "cmc": 1,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "B"
+  ],
+  "colorIdentity": [
+   "B"
+  ],
+  "layout": "normal"
+ },
+ "Divination": {
+  "name": "Divination",
+  "typeLine": "Sorcery",
+  "rulesText": "Draw two cards.",
+  "manaCost": "{2}{U}",
+  "cmc": 3,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "U"
+  ],
+  "colorIdentity": [
+   "U"
+  ],
+  "layout": "normal"
+ },
+ "Doomed Traveler": {
+  "name": "Doomed Traveler",
+  "typeLine": "Creature — Human Soldier",
+  "rulesText": "When this creature dies, create a 1/1 white Spirit creature token with flying.",
+  "manaCost": "{W}",
+  "cmc": 1,
+  "power": "1",
+  "toughness": "1",
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "W"
+  ],
+  "colorIdentity": [
+   "W"
+  ],
+  "layout": "normal"
+ },
+ "Doubling Season": {
+  "name": "Doubling Season",
+  "typeLine": "Enchantment",
+  "rulesText": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.\nIf an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead.",
+  "manaCost": "{4}{G}",
+  "cmc": 5,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "G"
+  ],
+  "colorIdentity": [
+   "G"
+  ],
+  "layout": "normal"
+ },
+ "Drivnod, Carnage Dominus": {
+  "name": "Drivnod, Carnage Dominus",
+  "typeLine": "Legendary Creature — Phyrexian Horror",
+  "rulesText": "If a creature dying causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.\n{B/P}{B/P}, Exile three creature cards from your graveyard: Put an indestructible counter on Drivnod. ({B/P} can be paid with either {B} or 2 life.)",
+  "manaCost": "{3}{B}{B}",
+  "cmc": 5,
+  "power": "8",
+  "toughness": "3",
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "B"
+  ],
+  "colorIdentity": [
+   "B"
+  ],
+  "layout": "normal"
+ },
+ "Earthquake": {
+  "name": "Earthquake",
+  "typeLine": "Sorcery",
+  "rulesText": "Earthquake deals X damage to each creature without flying and each player.",
+  "manaCost": "{X}{R}",
+  "cmc": 1,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "R"
+  ],
+  "colorIdentity": [
+   "R"
+  ],
+  "layout": "normal"
+ },
+ "Elesh Norn, Grand Cenobite": {
+  "name": "Elesh Norn, Grand Cenobite",
+  "typeLine": "Legendary Creature — Phyrexian Praetor",
+  "rulesText": "Vigilance\nOther creatures you control get +2/+2.\nCreatures your opponents control get -2/-2.",
+  "manaCost": "{5}{W}{W}",
+  "cmc": 7,
+  "power": "4",
+  "toughness": "7",
+  "loyalty": null,
+  "keywords": [
+   "Vigilance"
+  ],
+  "colors": [
+   "W"
+  ],
+  "colorIdentity": [
+   "W"
+  ],
+  "layout": "normal"
+ },
+ "Ghoulish Procession": {
+  "name": "Ghoulish Procession",
+  "typeLine": "Enchantment",
+  "rulesText": "Whenever one or more nontoken creatures die, create a 2/2 black Zombie creature token with decayed. This ability triggers only once each turn. (A creature with decayed can't block. When it attacks, sacrifice it at end of combat.)",
+  "manaCost": "{1}{B}",
+  "cmc": 2,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "B"
+  ],
+  "colorIdentity": [
+   "B"
+  ],
+  "layout": "normal"
+ },
+ "Goblin Chainwhirler": {
+  "name": "Goblin Chainwhirler",
+  "typeLine": "Creature — Goblin Warrior",
+  "rulesText": "First strike\nWhen this creature enters, it deals 1 damage to each opponent and each creature and planeswalker they control.",
+  "manaCost": "{R}{R}{R}",
+  "cmc": 3,
+  "power": "3",
+  "toughness": "3",
+  "loyalty": null,
+  "keywords": [
+   "First strike"
+  ],
+  "colors": [
+   "R"
+  ],
+  "colorIdentity": [
+   "R"
+  ],
+  "layout": "normal"
+ },
+ "Grafdigger's Cage": {
+  "name": "Grafdigger's Cage",
+  "typeLine": "Artifact",
+  "rulesText": "Creature cards in graveyards and libraries can't enter the battlefield.\nPlayers can't cast spells from graveyards or libraries.",
+  "manaCost": "{1}",
+  "cmc": 1,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [],
+  "colorIdentity": [],
+  "layout": "normal"
+ },
+ "Grave Pact": {
+  "name": "Grave Pact",
+  "typeLine": "Enchantment",
+  "rulesText": "Whenever a creature you control dies, each other player sacrifices a creature of their choice.",
+  "manaCost": "{1}{B}{B}{B}",
+  "cmc": 4,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "B"
+  ],
+  "colorIdentity": [
+   "B"
+  ],
+  "layout": "normal"
+ },
+ "Great Fierce Bee": {
+  "name": "Great Fierce Bee",
+  "typeLine": "Creature — Insect",
+  "rulesText": "Flying\nWhenever one or more other creatures die, scry 1. (Look at the top card of your library. You may put that card on the bottom.)",
+  "manaCost": "{2}{B}",
+  "cmc": 3,
+  "power": "2",
+  "toughness": "2",
+  "loyalty": null,
+  "keywords": [
+   "Scry",
+   "Flying"
+  ],
+  "colors": [
+   "B"
+  ],
+  "colorIdentity": [
+   "B"
+  ],
+  "layout": "normal"
+ },
+ "Hollow Trees": {
+  "name": "Hollow Trees",
+  "typeLine": "Land",
+  "rulesText": "This land enters tapped.\nYou may choose not to untap this land during your untap step.\nAt the beginning of your upkeep, if this land is tapped, put a storage counter on it.\n{T}, Remove any number of storage counters from this land: Add {G} for each storage counter removed this way.",
+  "manaCost": "",
+  "cmc": 0,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [],
+  "colorIdentity": [
+   "G"
+  ],
+  "layout": "normal"
+ },
+ "Hushbringer": {
+  "name": "Hushbringer",
+  "typeLine": "Creature — Faerie",
+  "rulesText": "Flying, lifelink\nCreatures entering or dying don't cause abilities to trigger.",
+  "manaCost": "{1}{W}",
+  "cmc": 2,
+  "power": "1",
+  "toughness": "2",
+  "loyalty": null,
+  "keywords": [
+   "Flying",
+   "Lifelink"
+  ],
+  "colors": [
+   "W"
+  ],
+  "colorIdentity": [
+   "W"
+  ],
+  "layout": "normal"
+ },
+ "Immolation Shaman": {
+  "name": "Immolation Shaman",
+  "typeLine": "Creature — Lizard Shaman",
+  "rulesText": "Whenever an opponent activates an ability of an artifact, creature, or land that isn't a mana ability, this creature deals 1 damage to that player.\n{3}{R}{R}: This creature gets +3/+3 and gains menace until end of turn.",
+  "manaCost": "{1}{R}",
+  "cmc": 2,
+  "power": "1",
+  "toughness": "3",
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "R"
+  ],
+  "colorIdentity": [
+   "R"
+  ],
+  "layout": "normal"
+ },
+ "Jace Beleren": {
+  "name": "Jace Beleren",
+  "typeLine": "Legendary Planeswalker — Jace",
+  "rulesText": "+2: Each player draws a card.\n−1: Target player draws a card.\n−10: Target player mills twenty cards.",
+  "manaCost": "{1}{U}{U}",
+  "cmc": 3,
+  "power": null,
+  "toughness": null,
+  "loyalty": "3",
+  "keywords": [
+   "Mill"
+  ],
+  "colors": [
+   "U"
+  ],
+  "colorIdentity": [
+   "U"
+  ],
+  "layout": "normal"
+ },
+ "Lae'zel, Vlaakith's Champion": {
+  "name": "Lae'zel, Vlaakith's Champion",
+  "typeLine": "Legendary Creature — Gith Warrior",
+  "rulesText": "If you would put one or more counters on a creature or planeswalker you control or on yourself, put that many plus one of each of those kinds of counters on that permanent or player instead.\nChoose a Background (You can have a Background as a second commander.)",
+  "manaCost": "{2}{W}",
+  "cmc": 3,
+  "power": "3",
+  "toughness": "3",
+  "loyalty": null,
+  "keywords": [
+   "Choose a background"
+  ],
+  "colors": [
+   "W"
+  ],
+  "colorIdentity": [
+   "W"
+  ],
+  "layout": "normal"
+ },
+ "Lightning Bolt": {
+  "name": "Lightning Bolt",
+  "typeLine": "Instant",
+  "rulesText": "Lightning Bolt deals 3 damage to any target.",
+  "manaCost": "{R}",
+  "cmc": 1,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "R"
+  ],
+  "colorIdentity": [
+   "R"
+  ],
+  "layout": "normal"
+ },
+ "Living Death": {
+  "name": "Living Death",
+  "typeLine": "Sorcery",
+  "rulesText": "Each player exiles all creature cards from their graveyard, then sacrifices all creatures they control, then puts all cards they exiled this way onto the battlefield.",
+  "manaCost": "{3}{B}{B}",
+  "cmc": 5,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "B"
+  ],
+  "colorIdentity": [
+   "B"
+  ],
+  "layout": "normal"
+ },
+ "Luminous Broodmoth": {
+  "name": "Luminous Broodmoth",
+  "typeLine": "Creature — Insect",
+  "rulesText": "Flying\nWhenever a creature you control without flying dies, return it to the battlefield under its owner's control with a flying counter on it.",
+  "manaCost": "{2}{W}{W}",
+  "cmc": 4,
+  "power": "3",
+  "toughness": "4",
+  "loyalty": null,
+  "keywords": [
+   "Flying"
+  ],
+  "colors": [
+   "W"
+  ],
+  "colorIdentity": [
+   "W"
+  ],
+  "layout": "normal"
+ },
+ "Massive Raid": {
+  "name": "Massive Raid",
+  "typeLine": "Instant",
+  "rulesText": "Massive Raid deals damage to any target equal to the number of creatures you control.",
+  "manaCost": "{1}{R}{R}",
+  "cmc": 3,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "R"
+  ],
+  "colorIdentity": [
+   "R"
+  ],
+  "layout": "normal"
+ },
+ "Memorial to Folly": {
+  "name": "Memorial to Folly",
+  "typeLine": "Land",
+  "rulesText": "This land enters tapped.\n{T}: Add {B}.\n{2}{B}, {T}, Sacrifice this land: Return target creature card from your graveyard to your hand.",
+  "manaCost": "",
+  "cmc": 0,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [],
+  "colorIdentity": [
+   "B"
+  ],
+  "layout": "normal"
+ },
+ "Midnight Reaper": {
+  "name": "Midnight Reaper",
+  "typeLine": "Creature — Zombie Knight",
+  "rulesText": "Whenever a nontoken creature you control dies, this creature deals 1 damage to you and you draw a card.",
+  "manaCost": "{2}{B}",
+  "cmc": 3,
+  "power": "3",
+  "toughness": "2",
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "B"
+  ],
+  "colorIdentity": [
+   "B"
+  ],
+  "layout": "normal"
+ },
+ "Morbid Opportunist": {
+  "name": "Morbid Opportunist",
+  "typeLine": "Creature — Human Rogue",
+  "rulesText": "Whenever one or more other creatures die, draw a card. This ability triggers only once each turn.",
+  "manaCost": "{2}{B}",
+  "cmc": 3,
+  "power": "1",
+  "toughness": "3",
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "B"
+  ],
+  "colorIdentity": [
+   "B"
+  ],
+  "layout": "normal"
+ },
+ "Murder": {
+  "name": "Murder",
+  "typeLine": "Instant",
+  "rulesText": "Destroy target creature.",
+  "manaCost": "{1}{B}{B}",
+  "cmc": 3,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "B"
+  ],
+  "colorIdentity": [
+   "B"
+  ],
+  "layout": "normal"
+ },
+ "Notion Thief": {
+  "name": "Notion Thief",
+  "typeLine": "Creature — Human Rogue",
+  "rulesText": "Flash\nIf an opponent would draw a card except the first one they draw in each of their draw steps, instead that player skips that draw and you draw a card.",
+  "manaCost": "{2}{U}{B}",
+  "cmc": 4,
+  "power": "3",
+  "toughness": "1",
+  "loyalty": null,
+  "keywords": [
+   "Flash"
+  ],
+  "colors": [
+   "B",
+   "U"
+  ],
+  "colorIdentity": [
+   "B",
+   "U"
+  ],
+  "layout": "normal"
+ },
+ "Pestilence": {
+  "name": "Pestilence",
+  "typeLine": "Enchantment",
+  "rulesText": "At the beginning of the end step, if no creatures are on the battlefield, sacrifice this enchantment.\n{B}: This enchantment deals 1 damage to each creature and each player.",
+  "manaCost": "{2}{B}{B}",
+  "cmc": 4,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "B"
+  ],
+  "colorIdentity": [
+   "B"
+  ],
+  "layout": "normal"
+ },
+ "Phial of Galadriel": {
+  "name": "Phial of Galadriel",
+  "typeLine": "Legendary Artifact",
+  "rulesText": "If you would draw a card while you have no cards in hand, draw two cards instead.\nIf you would gain life while you have 5 or less life, you gain twice that much life instead.\n{T}: Add one mana of any color.",
+  "manaCost": "{3}",
+  "cmc": 3,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [],
+  "colorIdentity": [],
+  "layout": "normal"
+ },
+ "Phyrexian Delver": {
+  "name": "Phyrexian Delver",
+  "typeLine": "Creature — Phyrexian Zombie",
+  "rulesText": "When this creature enters, return target creature card from your graveyard to the battlefield. You lose life equal to that card's mana value.",
+  "manaCost": "{3}{B}{B}",
+  "cmc": 5,
+  "power": "3",
+  "toughness": "2",
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "B"
+  ],
+  "colorIdentity": [
+   "B"
+  ],
+  "layout": "normal"
+ },
+ "Pyroclasm": {
+  "name": "Pyroclasm",
+  "typeLine": "Sorcery",
+  "rulesText": "Pyroclasm deals 2 damage to each creature.",
+  "manaCost": "{1}{R}",
+  "cmc": 2,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "R"
+  ],
+  "colorIdentity": [
+   "R"
+  ],
+  "layout": "normal"
+ },
+ "Return Upon the Tide": {
+  "name": "Return Upon the Tide",
+  "typeLine": "Sorcery",
+  "rulesText": "Return target creature card from your graveyard to the battlefield. If it's an Elf, create two 1/1 green Elf Warrior creature tokens.\nForetell {3}{B} (During your turn, you may pay {2} and exile this card from your hand face down. Cast it on a later turn for its foretell cost.)",
+  "manaCost": "{4}{B}",
+  "cmc": 5,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [
+   "Foretell"
+  ],
+  "colors": [
+   "B"
+  ],
+  "colorIdentity": [
+   "B"
+  ],
+  "layout": "normal"
+ },
+ "Sand Silos": {
+  "name": "Sand Silos",
+  "typeLine": "Land",
+  "rulesText": "This land enters tapped.\nYou may choose not to untap this land during your untap step.\nAt the beginning of your upkeep, if this land is tapped, put a storage counter on it.\n{T}, Remove any number of storage counters from this land: Add {U} for each storage counter removed this way.",
+  "manaCost": "",
+  "cmc": 0,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [],
+  "colorIdentity": [
+   "U"
+  ],
+  "layout": "normal"
+ },
+ "Savannah Lions": {
+  "name": "Savannah Lions",
+  "typeLine": "Creature — Cat",
+  "rulesText": "",
+  "manaCost": "{W}",
+  "cmc": 1,
+  "power": "2",
+  "toughness": "1",
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "W"
+  ],
+  "colorIdentity": [
+   "W"
+  ],
+  "layout": "normal"
+ },
+ "Shivan Hellkite": {
+  "name": "Shivan Hellkite",
+  "typeLine": "Creature — Dragon",
+  "rulesText": "Flying (This creature can't be blocked except by creatures with flying or reach.)\n{1}{R}: This creature deals 1 damage to any target.",
+  "manaCost": "{5}{R}{R}",
+  "cmc": 7,
+  "power": "5",
+  "toughness": "5",
+  "loyalty": null,
+  "keywords": [
+   "Flying"
+  ],
+  "colors": [
+   "R"
+  ],
+  "colorIdentity": [
+   "R"
+  ],
+  "layout": "normal"
+ },
+ "Sister Hospitaller": {
+  "name": "Sister Hospitaller",
+  "typeLine": "Creature — Human Cleric",
+  "rulesText": "Medicus Ministorum — When this creature enters, return target creature card from your graveyard to the battlefield. You gain life equal to its mana value.",
+  "manaCost": "{4}{W}{B}",
+  "cmc": 6,
+  "power": "3",
+  "toughness": "2",
+  "loyalty": null,
+  "keywords": [
+   "Medicus Ministorum"
+  ],
+  "colors": [
+   "B",
+   "W"
+  ],
+  "colorIdentity": [
+   "B",
+   "W"
+  ],
+  "layout": "normal"
+ },
+ "Solemn Simulacrum": {
+  "name": "Solemn Simulacrum",
+  "typeLine": "Artifact Creature — Golem",
+  "rulesText": "When this creature enters, you may search your library for a basic land card, put that card onto the battlefield tapped, then shuffle.\nWhen this creature dies, you may draw a card.",
+  "manaCost": "{4}",
+  "cmc": 4,
+  "power": "2",
+  "toughness": "2",
+  "loyalty": null,
+  "keywords": [],
+  "colors": [],
+  "colorIdentity": [],
+  "layout": "normal"
+ },
+ "Spire Barrage": {
+  "name": "Spire Barrage",
+  "typeLine": "Sorcery",
+  "rulesText": "Spire Barrage deals damage to any target equal to the number of Mountains you control.",
+  "manaCost": "{4}{R}",
+  "cmc": 5,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "R"
+  ],
+  "colorIdentity": [
+   "R"
+  ],
+  "layout": "normal"
+ },
+ "Spiteful Banditry": {
+  "name": "Spiteful Banditry",
+  "typeLine": "Enchantment",
+  "rulesText": "When this enchantment enters, it deals X damage to each creature.\nWhenever one or more creatures your opponents control die, you create a Treasure token. This ability triggers only once each turn.",
+  "manaCost": "{X}{R}{R}",
+  "cmc": 2,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [
+   "Treasure"
+  ],
+  "colors": [
+   "R"
+  ],
+  "colorIdentity": [
+   "R"
+  ],
+  "layout": "normal"
+ },
+ "Steel Overseer": {
+  "name": "Steel Overseer",
+  "typeLine": "Artifact Creature — Construct",
+  "rulesText": "{T}: Put a +1/+1 counter on each artifact creature you control.",
+  "manaCost": "{2}",
+  "cmc": 2,
+  "power": "1",
+  "toughness": "1",
+  "loyalty": null,
+  "keywords": [],
+  "colors": [],
+  "colorIdentity": [],
+  "layout": "normal"
+ },
+ "Storm's Wrath": {
+  "name": "Storm's Wrath",
+  "typeLine": "Sorcery",
+  "rulesText": "Storm's Wrath deals 4 damage to each creature and each planeswalker.",
+  "manaCost": "{2}{R}{R}",
+  "cmc": 4,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "R"
+  ],
+  "colorIdentity": [
+   "R"
+  ],
+  "layout": "normal"
+ },
+ "Teferi's Ageless Insight": {
+  "name": "Teferi's Ageless Insight",
+  "typeLine": "Legendary Enchantment",
+  "rulesText": "If you would draw a card except the first one you draw in each of your draw steps, draw two cards instead.",
+  "manaCost": "{2}{U}{U}",
+  "cmc": 4,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "U"
+  ],
+  "colorIdentity": [
+   "U"
+  ],
+  "layout": "normal"
+ },
+ "Teysa Karlov": {
+  "name": "Teysa Karlov",
+  "typeLine": "Legendary Creature — Human Advisor",
+  "rulesText": "If a creature dying causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.\nCreature tokens you control have vigilance and lifelink.",
+  "manaCost": "{2}{W}{B}",
+  "cmc": 4,
+  "power": "2",
+  "toughness": "4",
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "B",
+   "W"
+  ],
+  "colorIdentity": [
+   "B",
+   "W"
+  ],
+  "layout": "normal"
+ },
+ "Thought Reflection": {
+  "name": "Thought Reflection",
+  "typeLine": "Enchantment",
+  "rulesText": "If you would draw a card, draw two cards instead.",
+  "manaCost": "{4}{U}{U}{U}",
+  "cmc": 7,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "U"
+  ],
+  "colorIdentity": [
+   "U"
+  ],
+  "layout": "normal"
+ },
+ "Vorinclex, Monstrous Raider": {
+  "name": "Vorinclex, Monstrous Raider",
+  "typeLine": "Legendary Creature — Phyrexian Praetor",
+  "rulesText": "Trample, haste\nIf you would put one or more counters on a permanent or player, put twice that many of each of those kinds of counters on that permanent or player instead.\nIf an opponent would put one or more counters on a permanent or player, they put half that many of each of those kinds of counters on that permanent or player instead, rounded down.",
+  "manaCost": "{4}{G}{G}",
+  "cmc": 6,
+  "power": "6",
+  "toughness": "6",
+  "loyalty": null,
+  "keywords": [
+   "Haste",
+   "Trample"
+  ],
+  "colors": [
+   "G"
+  ],
+  "colorIdentity": [
+   "G"
+  ],
+  "layout": "normal"
+ },
+ "Zulaport Cutthroat": {
+  "name": "Zulaport Cutthroat",
+  "typeLine": "Creature — Human Rogue Ally",
+  "rulesText": "Whenever this creature or another creature you control dies, each opponent loses 1 life and you gain 1 life.",
+  "manaCost": "{1}{B}",
+  "cmc": 2,
+  "power": "1",
+  "toughness": "1",
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "B"
+  ],
+  "colorIdentity": [
+   "B"
+  ],
+  "layout": "normal"
+ }
+}

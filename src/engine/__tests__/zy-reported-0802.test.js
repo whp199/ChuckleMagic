@@ -9,7 +9,7 @@ import {resumeRequest} from '../requests';
 import { describe, it, expect } from 'vitest';
 import { getManaProduction, solveManaPayment, parseManaCost } from '../../services/rules';
 import { applyTapPlanSacrifices, applyMutations, painForFloatedColor } from '../mutations';
-import { compileAbilities, toMutations, activatableAbilities, modalAbilityClause, variableTargetSpec } from '../abilities';
+import { compileAbilities, toMutations, activatableAbilities, modalAbilityClause, variableTargetSpec, fixedSpellTargetSpec } from '../abilities';
 import { resolveScriptedItem } from '../resolution';
 import { applyAiAction } from '../aiExecutor';
 import { validateAiAction } from '../../services/aiValidation';
@@ -114,9 +114,11 @@ describe('Curse of the Swine — X targets', () => {
   it('compiles whole and declares its X-target shape', () => {
     const swine = card('p_swine', 'Curse of the Swine', 'Sorcery', SWINE, { manaCost: '{X}{U}{U}' });
     const [spell] = compileAbilities(swine);
-    expect(spell.effects.map(e => e.kind)).toEqual(['exileTargets', 'tokenPerExiledToController']);
+    // The fixed-target session's shape: the spell's X names how many.
+    expect(spell.effects).toMatchObject([{ kind: 'fixedTargets', action: 'exile', types: ['creature'], min: 'X', max: 'X', perCasualtyToken: { subtype: 'Boar' } }]);
     expect(spell.confidence).not.toBe('unparsed');
-    expect(variableTargetSpec(swine)).toEqual({ filter: 'creature', action: 'exile' });
+    expect(fixedSpellTargetSpec({ ...swine, xValue: 2 }, base(), 'player')).toMatchObject({ min: 2, max: 2 });
+    expect(variableTargetSpec(swine)).toBeNull();
     expect(variableTargetSpec(card('x', 'Lightning Bolt', 'Instant', 'Lightning Bolt deals 3 damage to any target.'))).toBeNull();
   });
   it('exiles every target and gives each controller a Boar', () => {

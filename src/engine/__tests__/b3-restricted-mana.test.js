@@ -149,11 +149,17 @@ describe('the solver — what it REFUSES, which is the half that shipped broken'
 describe('0.5.1 — restriction phrasings beyond "only to cast" refuse rather than vanish', () => {
   // Real Scryfall text. Before this, both parsed as NO restriction — the
   // exact pre-B3 bug class: an unread qualifier widening instead of
-  // narrowing. The parser cannot express them yet, so the mana is refused.
-  it('Rosheen Meanderer ("only on costs that contain {X}") is a restriction, not a free-for-all', () => {
-    const r = parseManaRestriction('{T}: Add {C}{C}. Spend this mana only on costs that contain {X}.');
+  // narrowing. The first two are read now (engine/manaSpend.js).
+  it('an unknown use ("only to cast the last card exiled with this artifact") is a restriction, not a free-for-all', () => {
+    const r = parseManaRestriction('{T}: Add {C}{C}. Spend this mana only to cast the last card exiled with this artifact.');
     expect(r).not.toBeNull();
     expect(r.unreadable).toBe(true);
+    expect(manaRestrictionAllows(r, { typeLine: 'Sorcery' }, {})).toBe(false);
+  });
+
+  it('Rosheen Meanderer ("only on costs that contain {X}") pays for those and for nothing else', () => {
+    const r = parseManaRestriction('{T}: Add {C}{C}. Spend this mana only on costs that contain {X}.');
+    expect(manaRestrictionAllows(r, { typeLine: 'Sorcery', manaCost: '{X}{R}' }, {}, { costHasX: true })).toBe(true);
     expect(manaRestrictionAllows(r, { typeLine: 'Sorcery' }, {})).toBe(false);
   });
 

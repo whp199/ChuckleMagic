@@ -37,6 +37,9 @@ const optionOf = (text) => {
   // EDHREC cluster 402 — "pays 3 life" (Indulgent Tormentor).
   const pays = t.match(/^pays? (\d+) life$/i);
   if (pays) return { payLife: Number(pays[1]) };
+  // "has this enchantment deal 3 damage to them" (Pia's Revolution).
+  const takes = t.match(/^(?:has|have) this \w+ deal (\d+) damage to them$/i);
+  if (takes) return { takeDamage: Number(takes[1]) };
   const discard = t.match(/^discards? (a|an|one|two|three|\d+) cards?$/i);
   if (discard && num(discard[1])) return { discard: num(discard[1]) };
   // EDHREC cluster 412 — "tap that permanent" (Charismatic Conqueror): the
@@ -54,7 +57,7 @@ export const punisherAtomOf = (sentence) => {
   // EDHREC cluster 403 — or the card that died, returned to its controller's
   // hand: "return it to your hand unless target opponent pays 3 life"
   // (Athreos, God of Passage).
-  const draws = s.match(/^(?:draw (a|one|two|three) cards?|(return it to your hand)) unless (target opponent|target player|each opponent) (.+)$/i);
+  const draws = s.match(/^(?:draw (a|one|two|three) cards?|(return (?:it|that card) to your hand)) unless (target opponent|target player|each opponent) (.+)$/i);
   if (draws) {
     const options = draws[4].split(/\s+or\s+/i).map(optionOf), who = draws[3].toLowerCase();
     if (!options.length || options.some(o => !o) || (!draws[2] && !num(draws[1]))) return null;

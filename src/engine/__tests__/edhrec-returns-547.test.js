@@ -657,9 +657,9 @@ describe('the back faces (EDHREC cluster 547)', () => {
 });
 
 describe('what still refuses (EDHREC cluster 547)', () => {
-  it('Chandra, Fire of Kaladesh and Welcome to . . . keep their turning lines unread', () => {
+  it('Chandra, Fire of Kaladesh keeps her turning line unread; Welcome to . . . destroys all Walls and turns', () => {
     const unread = a => a.effects.some(e => e.kind === 'unparsed');
     expect(unread(compileAbilities(card('Chandra, Fire of Kaladesh', 'ai')).find(a => a.kind === 'activated'))).toBe(true);
-    expect(unread(compileAbilities(card('Welcome to . . .', 'ai')).find(a => a.stage?.n === 3))).toBe(true);
+    expect(compileAbilities(card('Welcome to . . .', 'ai')).find(a => a.stage?.n === 3).effects[0]).toMatchObject({ kind: 'wipe', subtypes: ['wall'] });
   });
 });

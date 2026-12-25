@@ -9,9 +9,8 @@
 // token returned to a hand is gone, a borrowed card goes to another hand, and
 // a commander is not lost to a library). Then every
 // nonland permanent that player still controls goes into its owner's library
-// and each of those libraries is shuffled: a commander goes to the command
-// zone instead (CR 903.9), as the engine's other library moves send it, and a
-// token ceases to exist. Lands, and phased-out permanents, stay.
+// and each of those libraries is shuffled: a commander's owner may put it into
+// the command zone instead (CR 903.9b), and a token ceases to exist. Lands, and phased-out permanents, stay.
 //
 // The parked request lives in state (resumeKey 'returnShuffle').
 import { applyMutations } from './mutations';
@@ -43,11 +42,9 @@ const finish = (state, item, target, chosenId, ctx) => {
     : { ...next, logHistory: [...next.logHistory, `${labelFor(target)} controls no permanent to return ("${nameOf(item)}").`] };
   // Read again: what that player controls now.
   const rest = permanentsOf(next, target).filter(c => !isLand(c));
-  // EDHREC cluster 551 — a merged commander's other cards are shuffled in (engine/mutate.js).
-  const owners = [...new Set(rest.filter(c => !c.isToken && (!c.isCommander || c.mergedCards)).map(c => ownerOf(c, target)))];
+  const owners = [...new Set(rest.filter(c => !c.isToken).map(c => ownerOf(c, target)))];
   return applyMutations(next, [
-    ...rest.flatMap(c => c.isCommander ? [{ type: 'LOG_MESSAGE', message: `"${c.name}" goes to the Command Zone instead of the library (CR 903.9).` }, { type: 'MOVE_CARD', cardId: c.instanceId, to: 'commandZone', insteadOf: 'library' }]
-      : [{ type: 'MOVE_CARD', cardId: c.instanceId, to: 'library' }]),
+    ...rest.map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'library' })),
     ...owners.map(seat => ({ type: 'SHUFFLE_LIBRARY', controller: seat })),
     ...(rest.length ? [] : [{ type: 'LOG_MESSAGE', message: `${labelFor(target)} controls no nonland permanent to shuffle away.` }])
   ], item.controller, { ...ctx, resolvingCard: item.card });

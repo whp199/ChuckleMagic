@@ -59,7 +59,7 @@ registerResumer('emptyLibraryDraw', (request, ctx) => ({
       next = apply(next, [{type:'DRAW_CARDS', controller:seat, amount:data.remainingDraws}], {deferStateBasedActions:true});
     }
     next=continueEntryInstructions(next,data.continuations||[],{...ctx,forceStackTriggers:true,deferTriggerAnnouncement:true});
-    if (!next.pendingResolutionChoice) next = applyMutations(next, [], seat, ctx);
+    if (!next.pendingResolutionChoice && !ctx.midResolution) next = applyMutations(next, [], seat, ctx);
     const baseline = data.previousStack || [];
     return next.pendingResolutionChoice ? next : orderNewControllerTriggers(orderSimultaneousTriggers(next, baseline), baseline);
   }
@@ -97,23 +97,31 @@ registerResumer('dredgeDraw', (request, ctx) => ({
       next = apply(next, [{type:'LOG_MESSAGE', message:`[Dredge] ${labelFor(seat)} mills ${chosen.amount} card${chosen.amount === 1 ? '' : 's'} instead of drawing and returns "${live.name}" to their hand.`},
         {type:'MILL', controller:seat, amount:chosen.amount}, {type:'MOVE_CARD', cardId:live.instanceId, to:'hand'}], {deferStateBasedActions:true});
     } else {
-      const drawn = drawCards(next, seat, 1, {skipDredge:true});
+      const drawn = drawCards(next, seat, 1, {skipDredge:true, stolenDraw:!!data.stolenDraw});
       next = consumeDrawEvents(drawn, {...ctx, forceStackTriggers:true, deferTriggerAnnouncement:true});
     }
     if (data.remainingDraws > 0 && !next.gameOver && !next.pendingResolutionChoice) {
       next = apply(next, [{type:'DRAW_CARDS', controller:seat, amount:data.remainingDraws}], {deferStateBasedActions:true});
     }
     next = continueEntryInstructions(next, data.continuations || [], {...ctx, forceStackTriggers:true, deferTriggerAnnouncement:true});
-    if (!next.pendingResolutionChoice) next = applyMutations(next, [], seat, ctx);
+    if (!next.pendingResolutionChoice && !ctx.midResolution) next = applyMutations(next, [], seat, ctx);
     const baseline = data.previousStack || [];
     return next.pendingResolutionChoice ? next : orderNewControllerTriggers(orderSimultaneousTriggers(next, baseline), baseline);
   }
 }));
 
-/** An AI seat's parked draw replacement (the empty library, a dredge offer) is answered here, at once; a human's is left for the table. */
-export const answerAiDrawPark = (state, ctx = {}) => {
+/**
+ * An AI seat's parked draw replacement (the empty library, a dredge offer) is
+ * answered here, at once; a human's is left for the table. A draw in the middle
+ * of a resolution hands its own context over (`midResolution`): the batch that
+ * draws puts the spell into the graveyard and checks state-based actions once,
+ * after its last instruction (CR 608.2n, 704.4). The answer does neither, or
+ * each one would file the spell again.
+ */
+export const answerAiDrawPark = (state, from = {}) => {
   const req = state?.pendingResolutionChoice;
   if (!['emptyLibraryDraw', 'dredgeDraw'].includes(req?.resumeKey) || seatIsHuman(state, req.controller)) return state;
+  const ctx = from.midResolution ? {...from, resolvingCard:null, deferStateBasedActions:true} : from;
   const callbacks = resumerFor(req.resumeKey)(req, ctx);
   const resumed = resumeRequest(state, req, callbacks.decide(state, req.controller, []), ctx);
   return resumed.request ? {...resumed.state, pendingResolutionChoice:resumed.request} : resumed.state;

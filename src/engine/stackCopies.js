@@ -1,3 +1,5 @@
+import { rememberRules } from './rememberedReads';
+
 // Copiable stack choices are separate from the facts about casting a card.
 // Battlemage's Bracers pays for its copy ("you may pay {1}. If you do, …");
 // Illusionist's Bracers copies for free, and its copy is not optional — only
@@ -52,6 +54,6 @@ export const rememberCopiedStackItem = (state,original) => ({...state,stack:(sta
 
 // A copied spell was never cast. Magecraft explicitly listens to both events.
 export const isMagecraftTrigger = text => /^whenever you cast or copy an instant or sorcery spell$/i.test(String(text||''));
-export const hasSpellTriggerDoubler = card => String(card?.rulesText||'').split('\n').some(line=>
- /^if you casting or copying an instant or sorcery spell causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time\.?$/i.test(line.trim()));
+export const hasSpellTriggerDoubler = rememberRules(text => text.split('\n').some(line=>
+ /^if you casting or copying an instant or sorcery spell causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time\.?$/i.test(line.trim())));
 export const isInstantSorcerySpell = item => !!item?.card && !(item.isAbility||item.isTrigger||item.card.isAbility||item.card.isTrigger)&&/\b(?:instant|sorcery)\b/i.test(item.card.typeLine||'');

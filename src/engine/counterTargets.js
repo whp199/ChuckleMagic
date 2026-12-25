@@ -94,7 +94,16 @@ export const matchesCounterFilter = (item, filter = { any:true }, state = null, 
 export const counterTargetSpec = (ability, excludeStackId = null) => {
   const effects = ability?.effects || [];
   // EDHREC — the counter-unless-pay tax aims the same way; its rung decides.
-  if (effects.length !== 1 || !['counterSpell', 'counterUnlessPay'].includes(effects[0].kind) || effects[0].optional) return null;
-  return { zone:'stack', hint:effects[0].filterText || 'spell', excludeStackId, counterFilter:effects[0].filter,
-    legal:(item, _statics, state, controller = null) => matchesCounterFilter(item, effects[0].filter, state, controller) };
+  const counters = effects.filter(e => ['counterSpell', 'counterUnlessPay'].includes(e.kind));
+  if (counters.length !== 1 || counters[0].optional) return null;
+  // What else the text does with it ("You gain 3 life", "Its controller creates
+  // two Treasure tokens") changes nothing about what it may be aimed at
+  // (CR 601.2c, 602.2b, 603.3d).
+  // A mode with more to it stays unread: nobody would shut it without a target (CR 700.2b).
+  if (effects.length !== 1 && !['spell', 'activated', 'loyalty', 'triggered'].includes(ability.kind)) return null;
+  return stackSpellSpec(counters[0].filter, counters[0].filterText || 'spell', excludeStackId);
 };
+
+/** A target on the stack that `filter` admits, asked of a stack object or of a spell's card. */
+export const stackSpellSpec = (filter, hint, excludeStackId = null) => ({ zone:'stack', hint, excludeStackId, counterFilter:filter,
+  legal:(item, _statics, state, controller = null) => matchesCounterFilter(item?.card ? item : { card:item }, filter, state, controller) });

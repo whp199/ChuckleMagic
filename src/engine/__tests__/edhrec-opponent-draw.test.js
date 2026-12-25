@@ -6,7 +6,7 @@
 // opponent draws a card except the first one they draw in each of their draw
 // steps" is one trigger on two events with the draw-step exception on its
 // draw half, and its "Then amass Orcs 1" rides every target the any-target
-// damage rung offers — the AMASS applier minting a 0/0 black Zombie Army
+// damage rung offers — the AMASS applier minting a 0/0 black Orc Army
 // when there is none and growing the Army it finds otherwise.
 //
 // Every oracle string below is real Scryfall text.
@@ -139,8 +139,8 @@ describe('Orcish Bowmasters', () => {
     const damaged = done.playerLife < 40 || (done.playerBattlefield.find(c => c.instanceId === 'player_theirs')?.damage || 0) > 0 || done.playerBattlefield.length === 0;
     expect(damaged).toBe(true);
     const army = done.aiBattlefield.find(c => /Army/.test(c.typeLine));
-    expect(army).toMatchObject({ isToken: true, power: '0', toughness: '0', typeLine: 'Token Creature — Zombie Orc Army', counters: { '+1/+1': 1 } });
-    expect(done.logHistory.join('\n')).toMatch(/\[Amass\] AI amasses Orcs 1: "Zombie Army Token" gets 1 \+1\/\+1 counter\(s\) and is an Orc Army\./);
+    expect(army).toMatchObject({ isToken: true, power: '0', toughness: '0', typeLine: 'Token Creature — Orc Army', counters: { '+1/+1': 1 } });
+    expect(done.logHistory.join('\n')).toMatch(/\[Amass\] AI amasses Orcs 1: "Orc Army Token" gets 1 \+1\/\+1 counter\(s\)\./);
     // A second amass grows the same Army rather than minting another.
     const again = resolveTop(drawBy(done, 'player', { drawIndex: 3, firstOfDrawStep: false })).state;
     expect(again.aiBattlefield.filter(c => /Army/.test(c.typeLine))).toHaveLength(1);
@@ -164,7 +164,7 @@ describe('Orcish Bowmasters', () => {
     expect(armies).toHaveLength(1);
     expect(armies[0].counters).toEqual({ '+1/+1': 2 });
     expect(grown.logHistory.join('\n')).toMatch(/\[Replacement\] "Doubling Season": 1 token becomes 2\./);
-    expect(grown.logHistory.join('\n')).toMatch(/"Zombie Army Token" has toughness 0 and dies/);
+    expect(grown.logHistory.join('\n')).toMatch(/"Orc Army Token" has toughness 0 and dies/);
   });
   it('entering fires the same trigger: the AI seat announces, shoots and amasses on entry', () => {
     const s = twoSeatState();

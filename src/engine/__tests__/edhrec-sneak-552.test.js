@@ -66,7 +66,7 @@ describe('Sneak {cost} (EDHREC cluster 552)', () => {
     expect(kinds(card("Splinter's Technique", 'ai'))).toEqual(['search']);
     // Leonardo's entry pumps the team only when his sneak cost was paid.
     const leo = compileAbilities(card('Leonardo, Leader in Blue', 'ai')).find(a => a.kind === 'triggered');
-    expect(leo.effects).toMatchObject([{ kind: 'conditional', condition: { kind: 'altKeywordPaid', keyword: 'sneak' }, then: [{ kind: 'massPump', power: 2, toughness: 0 }] }]);
+    expect(leo).toMatchObject({ interveningIf: { condition: { kind: 'altKeywordPaid', keyword: 'sneak' } }, effects: [{ kind: 'massPump', power: 2, toughness: 0 }] });
   });
 
   it('is open only in its caster\'s declare blockers step, blocks made, with an unblocked attacker to return', () => {
@@ -280,8 +280,8 @@ describe('Web-slinging {cost} (EDHREC cluster 552)', () => {
       expect(compileAbilities(card(name, 'ai')).find(a => a.property === 'webSlinging'), name).toMatchObject({ kind: 'property', confidence: 'exact' });
     expect([webSlingingCostOf(card('Spider-Sense', 'ai')), webSlingingCostOf(card('Silk, Web Weaver', 'ai'))]).toEqual(['{U}', '{1}{G}{W}']);
     expect(webSlingingEntryOf(card('Scarlet Spider, Ben Reilly', 'ai'))).toBe(true);
-    expect(compileAbilities(card('Spiders-Man, Heroic Horde', 'ai')).find(a => a.kind === 'triggered').effects)
-      .toMatchObject([{ kind: 'conditional', condition: { kind: 'altKeywordPaid', keyword: 'webSlinging' }, then: [{ kind: 'life', amount: 3 }, { kind: 'token', amount: 2 }] }]);
+    expect(compileAbilities(card('Spiders-Man, Heroic Horde', 'ai')).find(a => a.kind === 'triggered'))
+      .toMatchObject({ interveningIf: { condition: { kind: 'altKeywordPaid', keyword: 'webSlinging' } }, effects: [{ kind: 'life', amount: 3 }, { kind: 'token', amount: 2 }] });
     expect(compileAbilities(amazingSpiderMan('ai')).some(a => a.property === 'webSlingingGrant')).toBe(true);
   });
 

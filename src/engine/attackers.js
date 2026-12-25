@@ -47,11 +47,12 @@ import {
 } from '../services/rules';
 import { applyTapPlanSacrifices, applyMutations } from './mutations';
 import { isModified } from './modified';
+import { countedNames } from './countedLines';
 import { ownerOf } from './ownership';
 import { effectiveTypeLine } from './replacements';
 import { cantAttackItsOwner } from './selfRestrictions';
 import { emitEvent,stackPendingTappedTriggers } from './events';
-import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
+import {attackTapRecords,queueTappedTriggers} from './tappedTriggers';
 import { isPlaneswalker } from './planeswalkers';
 import { isBattle, attackableBattles, battleAttackTarget, protectorOf } from './battles';
 import { turnOrdinal } from './phases';
@@ -407,6 +408,7 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
   });
   const logs = [...boundLogs];
   const declared = [];
+  const together = new Set(); // "one or more … become tapped" (tappedTriggers.js)
   const refused = [];
 
   // 0.8.0 S11 — "attacks each combat if able" (CR 508.1d): an able creature
@@ -565,6 +567,12 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
   if (anyShy) wanted.sort((a, b) => Number(shy(a.cardId)) - Number(shy(b.cardId)));
   const alreadyAttacking = (state[fieldKey] || []).some(c => c.attacking && !c.phasedOut);
 
+  // The attackers tap together (CR 508.1f): the table is asked once what hears
+  // it, each in the order declared, and before the mana paid for a next one.
+  const tapping = [];
+  const noteTaps = () => {
+    if (tapping.length) working = queueTappedTriggers(working, attackTapRecords({ ...working, [fieldKey]: field }, tapping.splice(0), together));
+  };
   wanted.forEach((entry, index) => {
     const { cardId } = entry;
     const card = field.find(c => c.instanceId === cardId);
@@ -625,6 +633,7 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
     // EDHREC cluster 544 — no tax on attacking a player reaches a battle.
     const { tax, taxNames } = walker && isBattle(walker) ? { tax: 0, taxNames: '' } : taxFor(defender,!!walker);
     if (tax > 0) {
+      noteTaps();
       const cost = parseManaCost(`{${tax}}`);
       // The attackers themselves are about to tap; none may pay for its own
       // or a sibling's attack, the same reasoning manaSourcesFor applies.
@@ -666,7 +675,7 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
     // Vigilance through statics: the creature an Equipment just granted it
     // to stays untapped too.
     const vigilance = hasKeywordWithStatics(card, 'vigilance', statics);
-    const beforeAttackTap={...working,[fieldKey]:field};
+    if (!vigilance && !card.tapped && !card.phasedOut) tapping.push(cardId);
     field = field.map(c => c.instanceId === cardId
       ? {
         ...c,
@@ -691,9 +700,9 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
         attackedPlayersThisTurn: walker ? (c.attackedPlayersThisTurn || []) : [...new Set([...(c.attackedPlayersThisTurn || []), defender])]
       }
       : c);
-    working=queueTappedTriggers(working,collectTappedTriggers(beforeAttackTap,{...beforeAttackTap,[fieldKey]:field}));
     declared.push({ card: field.find(c => c.instanceId === cardId), walker, defender });
   });
+  noteTaps();
 
   // EDHREC cluster 121 — bands (CR 702.22c): the declaration's `band` labels,
   // each checked whole; a band that is not legal attacks unbanded.
@@ -717,15 +726,16 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
 
   refused.forEach(r => logs.push(`Combat: ${r.reason}`));
   logs.push(declared.length > 0
-    ? `Combat: ${label} declares attackers: ${declared.map(d => {
+    ? `Combat: ${label} declares attackers: ${countedNames(declared.map(d => {
       if (d.walker) return `"${d.card.name}" → attacking "${d.walker.name}"${multi ? ` (${labelFor(d.defender)})` : ''}`;
       return `"${d.card.name}"${multi ? ` → attacking ${labelFor(d.defender)}` : ''}`;
-    }).join(', ')}.`
+    })).join(', ')}.`
     : `Combat: ${label} declares no attackers.`);
 
   const previousAttackers=working.attackedCreatureRefsThisTurn || [];
-  const newlyAttacked=declared.filter(d=>!previousAttackers.some(r=>r.controller===side&&
-    r.cardId===d.card.instanceId&&r.enteredAt===(d.card.enteredAt??null)))
+  const attackedBefore=new Map();
+  for(const r of previousAttackers)if(r.controller===side)attackedBefore.set(r.cardId,[...(attackedBefore.get(r.cardId)||[]),r.enteredAt]);
+  const newlyAttacked=declared.filter(d=>!attackedBefore.get(d.card.instanceId)?.includes(d.card.enteredAt??null))
     .map(d=>({controller:side,cardId:d.card.instanceId,enteredAt:d.card.enteredAt??null}));
   // EDHREC cluster 61 — "attacks for the first time each turn" (Aurelia,
   // Godo, Scourge of the Throne) is a fact of THIS declaration, stamped on
@@ -788,6 +798,8 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
   // CR 508.2 — the triggers, after the whole declaration and in its order.
   const fired = [];
   const triggerCtx={tokensData,...(next.pendingTappedTriggers?.length?{deferTriggerAnnouncement:true,forceStackTriggers:true}:{})};
+  const opponentsAttacked = new Set(declared.filter(d => !d.walker).map(d => d.defender)).size;
+  const declaredIds = declared.map(d => d.card.instanceId), batchSubjects = declared.map(d => d.card);
   declared.forEach(({ card, defender }, i) => {
     const attacker = (next[fieldKey] || []).find(c => c.instanceId === card.instanceId);
     if (!attacker) return;
@@ -796,9 +808,10 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
         type: 'attack', controller: side, subject: attacker,
         defender, walkerId: attacker.attackingWalkerId || null,
         payload: { wasGoaded: goadersOf(next, attacker, statics).length > 0,
-          opponentsAttacked:new Set(declared.filter(d=>!d.walker).map(d=>d.defender)).size,
-          firstAttackThisTurn: firstTimeIds.has(attacker.instanceId), defender },
-        batchIndex: i, batchSize: declared.length, batchSubjects: declared.map(d=>d.card)
+          opponentsAttacked,
+          firstAttackThisTurn: firstTimeIds.has(attacker.instanceId), defender,
+          declaredIds },
+        batchIndex: i, batchSize: declared.length, batchSubjects
       },
       triggerCtx);
     next = res.state;
@@ -814,8 +827,10 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
   const equippedIds = new Set(allOf(next, 'Battlefield').filter(c => c.attachedTo && /\bequipment\b/i.test(c.typeLine || '')).map(c => c.attachedTo));
   const attackFacts = declared.map(d => {
     const live = (next[fieldKey] || []).find(c => c.instanceId === d.card.instanceId) || d.card;
+    // The printed subtypes too: a crewed Vehicle attacks as a Vehicle (CR 205.3g, Prodigy's Prototype).
+    const printed = (effectiveTypeLine(live, declaredStatics).split(/\s[—–-]\s|—/)[1] || '').split(/\s+/).filter(Boolean);
     return { cardId: d.card.instanceId, defender: d.defender, walker: !!d.walker,
-      subtypes: creatureTypeNames(live, declaredStatics).map(t => String(t).toLowerCase()),
+      subtypes: [...new Set([...creatureTypeNames(live, declaredStatics), ...printed].map(t => String(t).toLowerCase()))],
       power: effectiveStats(next, live).power, equipped: equippedIds.has(d.card.instanceId), isCommander: !!live.isCommander,
       // EDHREC cluster 362 — legendary, for Merry, Esquire of Rohan.
       legendary: /\blegendary\b/i.test(effectiveTypeLine(live, declaredStatics)),

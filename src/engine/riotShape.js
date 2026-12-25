@@ -1,3 +1,5 @@
+import {rememberRules} from './rememberedReads';
+
 const withoutReminder=text=>String(text||'').replace(/\([^)]*\)/g,'').trim();
 export const printedRiotCount=card=>withoutReminder(card?.rulesText).split(/[\n,]/).filter(line=>/^riot\.?$/i.test(line.trim())).length;
 export const riotGrantOf=text=>{
@@ -21,5 +23,5 @@ export const riotAnswerCount=(answer,count)=>{
 // counter on it. It can't block as long as it has a +1/+1 counter on it."
 // The same entry choice as riot (the request, its deferral, its answer), with
 // its own two options; the first is the engine seat's default.
-export const printedUnleash=card=>withoutReminder(card?.rulesText).split(/[\n,]/).some(line=>/^unleash\.?$/i.test(line.trim()));
+export const printedUnleash=rememberRules(text=>withoutReminder(text).split(/[\n,]/).some(line=>/^unleash\.?$/i.test(line.trim())));
 export const UNLEASH_CHOICES=['Unleash: enter with a +1/+1 counter (it can\'t block while it has one)','Don\'t unleash'];

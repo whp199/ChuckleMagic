@@ -15,9 +15,8 @@
 // the same from every chair once the seating is swapped with the active
 // player; a seatless state — this file's fixtures, every two-seat game — keeps
 // the 0.7.20 key `${turnNumber}:${activePlayer}`, byte for byte. (The mirror
-// does not relabel that seatless key — a standing limit of the two-seat
-// harness that only a state carrying its seating fixes; the bare ordinal
-// would drift by one between the chairs instead.)
+// relabels that seatless key with the seats, r5-state-names-guard.test.js; the
+// bare ordinal would drift by one between the chairs instead.)
 
 import { describe, it, expect } from 'vitest';
 import { compileAbilities } from '../abilities';

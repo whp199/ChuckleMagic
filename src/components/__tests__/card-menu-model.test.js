@@ -255,9 +255,6 @@ describe('a permanent', () => {
   });
   it.each([
     // More than the mana, or more mana than the tap gives: the entry stays.
-    ['Grove of the Burnwillows', 'Land', '{T}: Add {C}.\n{T}: Add {R} or {G}. Each opponent gains 1 life.'],
-    ['Leafkin Druid', 'Creature — Elemental Druid', '{T}: Add {G}. If you control four or more creatures, add {G}{G} instead.'],
-    ['Relic of Sauron', 'Artifact', '{T}: Add two mana in any combination of {U}, {B}, and/or {R}.'],
     ['Crypt of the Eternals', 'Land', '{T}: Add {C}.\n{1}, {T}: Add {U}, {B}, or {R}.'],
     ['Haunted Screen', 'Artifact', '{T}: Add {W} or {B}.\n{T}, Pay 1 life: Add {G}, {U}, or {R}.'],
     // The game reads this one as an ability of its own.
@@ -265,6 +262,23 @@ describe('a permanent', () => {
   ])('%s keeps its own entry', (name, typeLine, rulesText) => {
     const card = perm('player', 'source', name, typeLine, { rulesText, summoningSickness: false });
     expect(keys(cardMenuModel(myMain({ playerBattlefield: [card] }), { card })).filter(k => /^activate/.test(k)).length).toBeGreaterThan(0);
+  });
+  it.each([
+    // The tap does all of it, the opponents' life and the larger amount too.
+    ['Grove of the Burnwillows', 'Land', '{T}: Add {C}.\n{T}: Add {R} or {G}. Each opponent gains 1 life.', '{C} or {R} or {G}'],
+    ['Relic of Sauron', 'Artifact', '{T}: Add two mana in any combination of {U}, {B}, and/or {R}.', '{U}{U} or {U}{B} or {U}{R} or {B}{B} or {B}{R} or {R}{R}'],
+    ['Leafkin Druid', 'Creature — Elemental Druid', '{T}: Add {G}. If you control four or more creatures, add {G}{G} instead.', '{G}']
+  ])('%s is tapped for mana, with everything else the line does', (name, typeLine, rulesText, detail) => {
+    const card = perm('player', 'source', name, typeLine, { rulesText, summoningSickness: false });
+    const m = cardMenuModel(myMain({ playerBattlefield: [card] }), { card });
+    expect(item(m, 'tap')).toMatchObject({ label: 'Tap for mana', detail, reason: null });
+    expect(keys(m).filter(k => /^activate/.test(k))).toEqual([]);
+  });
+  it('mana that came with something else is not handed back by an untap', () => {
+    const grove = perm('player', 'source', 'Grove of the Burnwillows', 'Land', { rulesText: '{T}: Add {C}.\n{T}: Add {R} or {G}. Each opponent gains 1 life.', tapped: true, floatingFrom: { R: 1 } });
+    expect(item(cardMenuModel(myMain({ playerBattlefield: [grove] }), { card: grove }), 'untap').reason).toBeFalsy();
+    const gave = { ...grove, floatingRider: true };
+    expect(item(cardMenuModel(myMain({ playerBattlefield: [gave] }), { card: gave }), 'untap').reason).toMatch(/did more than add mana/);
   });
   it('a double-faced card can always be turned over to read', () => {
     const dfc = bears('ai', 'dfc', { backImageUrl: 'x', backRulesText: 'Back' });

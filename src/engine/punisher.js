@@ -68,6 +68,8 @@ const choicesFor = (state, seat, atom, item) => [
     // EDHREC cluster 402 — a payment of life the player can make (CR 119.4).
     : o.payLife
     ? (lifeOf(state, seat) >= o.payLife ? [{ kind: 'payLife', n: o.payLife }] : [])
+    : o.takeDamage
+    ? [{ kind: 'takeDamage', n: o.takeDamage }]
     : (sacrificeable(state, seat, o.sacrifice, o.nontoken).length >= (o.count || 1)
       ? [{ kind: 'sacrifice', type: o.sacrifice, ...(o.count > 1 ? { n: o.count } : {}), ...(o.nontoken ? { nontoken: true } : {}) }] : [])),
   { kind: 'loss', amount: lossAmount(state, item, atom) }];
@@ -80,11 +82,12 @@ const tokenWords = m => `${(m.amount || 1) === 1 ? 'a' : COUNT_WORDS[m.amount] |
 // EDHREC cluster 403 — or the card that died, returned (Athreos, God of Passage; Meathook Massacre II).
 const rewardWords = (reward, seat, item) => reward.tokenMutation ? `${seat ? labelFor(seat) : 'they'} ${seat ? 'creates' : 'create'} ${tokenWords(reward.tokenMutation)}`
   : reward.draw ? `${seat ? `${labelFor(seat)} draws` : 'they draw'} ${drawWords(reward.draw)}`
-  : `${item?.triggerContext?.subject?.name ? `"${item.triggerContext.subject.name}"` : 'the card'} returns ${reward.returnSubject === 'hand' ? 'to its owner\'s hand' : `under ${seat ? labelFor(seat) : 'their'}'s control`}`;
+  : `${item?.triggerContext?.subject?.name ? `"${item.triggerContext.subject.name}"` : 'the card'} returns ${reward.returnSubject === 'hand' ? 'to its owner\'s hand' : `under ${seat ? `${labelFor(seat)}'s` : 'their'} control`}`;
 const labelOf = (atom, c) => c.kind === 'tapSubject' ? `Tap "${c.name}"`
   : c.kind === 'discard' ? (c.n === 1 ? 'Discard a card' : `Discard ${c.n} cards`)
   : c.kind === 'sacrifice' ? (c.cardId ? `Sacrifice "${c.name}"` : `Sacrifice ${sacrificeWords(c)}`)
   : c.kind === 'payLife' ? `Pay ${c.n} life`
+  : c.kind === 'takeDamage' ? `Take ${c.n} damage`
   // EDHREC cluster 402 — declining gives the controller its cards (Rakdos, Patron of Chaos).
   : atom.reward ? `Decline (${atom.reward.draw ? `they draw ${drawWords(atom.reward.draw)}` : rewardWords(atom.reward)})`
   : atom.damage ? `Take ${atom.damage} damage` : `Lose ${c.amount ?? atom.life} life`;
@@ -101,10 +104,10 @@ export const punisherPolicy = (state, seat, atom, choices) => {
     // EDHREC cluster 412 — a fresh permanent tapped beats a token for the controller.
     const tap = choices.find(c => c.kind === 'tapSubject');
     if (tap) return { kind: 'tapSubject', cardId: tap.cardId };
-    const pay = choices.find(c => c.kind === 'payLife');
+    const pay = choices.find(c => c.kind === 'payLife' || c.kind === 'takeDamage');
     const tokens = sacrifice && !sacrifice.cardId ? sacrificeable(state, seat, sacrifice.type, sacrifice.nontoken).filter(c => c.isToken) : [];
     if (sacrifice && tokens.length >= (sacrifice.n || 1)) return { kind: 'sacrifice', cardIds: tokens.slice(0, sacrifice.n || 1).map(c => c.instanceId) };
-    if (pay && life - pay.n > 10) return { kind: 'payLife', n: pay.n };
+    if (pay && life - pay.n > 10) return { kind: pay.kind, n: pay.n };
     return { kind: 'loss' };
   }
   // EDHREC cluster 402 — several to sacrifice, or nontoken ones: the cheapest
@@ -182,6 +185,9 @@ const applyRound = (state, item, p, ctx) => {
     } else if (pick.kind === 'payLife') {
       muts.push({ type: 'CHANGE_LIFE', target: pick.seat, amount: -pick.n });
       said.push(`${labelFor(pick.seat)} pays ${pick.n} life`);
+    } else if (pick.kind === 'takeDamage') {
+      muts.push({ type: 'CHANGE_LIFE', target: pick.seat, amount: -pick.n, isDamage: true, sourceCard: source, sourceSide: item.controller });
+      said.push(`${labelFor(pick.seat)} takes ${pick.n} damage`);
     } else if (pick.kind === 'tapSubject') {
       const held = subjectToTap(state, item, pick.seat);
       if (held) muts.push({ type: 'TAP_UNTAP_CARD', cardId: held.instanceId, tapped: true });
@@ -249,7 +255,7 @@ const advance = (state, p, ctx) => {
         kind: 'options', choiceLabel: 'choice', min: 1, max: 1, labels: choices.map(c => labelOf(walk.atom, c)),
         choiceNote: `"${sourceOf(item).name}": ${walk.atom.reward ? rewardWords(walk.atom.reward, item.controller, item) : loss} unless you ${walk.atom.options.map(o => o.sacrificeTarget ? `sacrifice "${choices.find(c => c.cardId)?.name}"`
           : o.tapSubject ? `tap "${choices.find(c => c.kind === 'tapSubject')?.name}"`
-          : o.discard ? `discard ${o.discard === 1 ? 'a card' : `${o.discard} cards`}` : o.payLife ? `pay ${o.payLife} life` : `sacrifice ${sacrificeWords({ type: o.sacrifice, n: o.count, nontoken: o.nontoken })}`).join(' or ')}.${walk.rounds > 1 ? ` (${walk.round + 1} of ${walk.rounds})` : ''}` }) };
+          : o.discard ? `discard ${o.discard === 1 ? 'a card' : `${o.discard} cards`}` : o.payLife ? `pay ${o.payLife} life` : o.takeDamage ? `take ${o.takeDamage} damage` : `sacrifice ${sacrificeWords({ type: o.sacrifice, n: o.count, nontoken: o.nontoken })}`).join(' or ')}.${walk.rounds > 1 ? ` (${walk.round + 1} of ${walk.rounds})` : ''}` }) };
     }
     walk = { ...walk, picks: [...walk.picks, { seat, ...punisherPolicy(next, seat, walk.atom, choices) }], seatIndex: walk.seatIndex + 1 };
   }
@@ -273,12 +279,13 @@ registerResumer(PUNISHER_KEY, (req, ctx) => ({
     }
     const choice = (p.choices || [])[answer];
     if (!choice || choice.kind === 'loss') return record({ kind: 'loss' });
+    // EDHREC cluster 412 — the named permanent tapped: nothing to pick, and it is not sacrificed.
+    if (choice.kind === 'tapSubject') return record(subjectToTap(state, item, seat) ? { kind: 'tapSubject', cardId: choice.cardId } : { kind: 'loss' });
     // EDHREC cluster 400 — the one permanent named: no card to pick.
     if (choice.cardId) return record(findPermanent(state, choice.cardId) ? { kind: 'sacrifice', cardId: choice.cardId } : { kind: 'loss' });
     // EDHREC cluster 402 — life paid: nothing to pick either.
     if (choice.kind === 'payLife') return record(lifeOf(state, seat) >= choice.n ? { kind: 'payLife', n: choice.n } : { kind: 'loss' });
-    // EDHREC cluster 412 — the named permanent tapped: nothing to pick.
-    if (choice.kind === 'tapSubject') return record(subjectToTap(state, item, seat) ? { kind: 'tapSubject', cardId: choice.cardId } : { kind: 'loss' });
+    if (choice.kind === 'takeDamage') return record({ kind: 'takeDamage', n: choice.n });
     const pool = choice.kind === 'discard' ? hand(state, seat) : sacrificeable(state, seat, choice.type, choice.nontoken);
     const need = choice.n || 1;
     if (pool.length < need) return advance(state, { ...p, stage: 'option' }, ctx);

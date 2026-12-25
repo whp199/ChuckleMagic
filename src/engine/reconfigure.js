@@ -11,15 +11,20 @@
 // restoreModalFront, mutations.js freshOnEntry) put it back.
 //
 // A leaf: equipment.js, modalFaces.js and mutations.js import it.
+import catalog from './creatureTypes.json';
 
 export const hasReconfigure = card => (card?.keywords || []).some(k => String(k).toLowerCase() === 'reconfigure') ||
   /(?:^|\n)reconfigure\s*[—-]?\s*\{/i.test(String(card?.rulesText || ''));
 
+// Its creature subtypes go with the card type (CR 205.1a): Lizard Blades is an
+// Artifact — Equipment then, and no Lizard.
+const CREATURE_WORDS = new Set(catalog.types.map(t => t.toLowerCase()));
 const withoutCreature = line => {
   const text = String(line || '');
   const dash = text.search(/\s[—–]\s|—/);
   const head = dash === -1 ? text : text.slice(0, dash);
-  const tail = dash === -1 ? '' : text.slice(dash);
+  const kept = dash === -1 ? [] : text.slice(dash).split(/\s+/).filter(w => w && !/^[—–]$/.test(w) && !CREATURE_WORDS.has(w.toLowerCase()));
+  const tail = kept.length ? ` — ${kept.join(' ')}` : '';
   return `${head.split(/\s+/).filter(w => w && !/^creature$/i.test(w)).join(' ')}${tail}`;
 };
 

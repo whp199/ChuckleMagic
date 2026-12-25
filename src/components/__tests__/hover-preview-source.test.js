@@ -152,6 +152,6 @@ describe('the stuck preview: every hover source is tagged and has a leave', () =
     expect(PREVIEW).toContain('data-cm-card-preview=');
   });
   it('Tabletop hands the preview the RAW hover key and the stable setter', () => {
-    expect(TABLETOP).toMatch(/<CardPreview[\s\S]{0,700}sourceKey=\{hoverKeyOf\(hoveredCard\)\} setHovered=\{setHoveredCard\}/);
+    expect(TABLETOP).toMatch(/<CardPreview[\s\S]{0,700}sourceKey=\{hoverKeyOf\(hoveredCard\)\} zone=\{hoverZoneOf\(gameState, hoveredCard\)\} setHovered=\{setHoveredCard\}/);
   });
 });

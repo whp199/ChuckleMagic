@@ -76,7 +76,7 @@ describe('ZH — Imprisoned in the Moon on the opponent\'s commander', () => {
   it('is a Land with no abilities, no keywords, and taps for {C}', () => {
     const map = computeStatics(s());
     expect(hasLostAllAbilities(map, HOST)).toBe(true);
-    expect(effectiveTypeLine(HOST, map)).toBe('Land');
+    expect(effectiveTypeLine(HOST, map)).toBe('Legendary Land'); // CR 205.4b
     expect(hasKeywordWithStatics(HOST, 'flying', map)).toBe(false);
     expect(getManaProduction(HOST, { staticsMap: map })).toEqual({ options: [{ bundle: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 1 }, cost: 0 }], usableWhileSick: true });
     expect(canDeclareAttacker(HOST, map).ok).toBe(false);
@@ -105,7 +105,7 @@ describe('ZH — Imprisoned in the Moon on the opponent\'s commander', () => {
 describe('ZH — the other printings', () => {
   it('Darksteel Mutation: a 0/1 indestructible Insect artifact creature, its flying gone', () => {
     const map = computeStatics(state([DARKSTEEL('ai_host')], [HOST]));
-    expect(effectiveTypeLine(HOST, map)).toBe('Artifact Creature — Insect');
+    expect(effectiveTypeLine(HOST, map)).toBe('Legendary Artifact Creature — Insect');
     expect(getStats(HOST, map.get('ai_host'))).toMatchObject({ power: 0, toughness: 1 });
     expect(hasKeywordWithStatics(HOST, 'indestructible', map)).toBe(true);
     expect(hasKeywordWithStatics(HOST, 'flying', map)).toBe(false);
@@ -113,16 +113,16 @@ describe('ZH — the other printings', () => {
   });
   it('Song of the Dryads: a Forest that taps for {G} and nothing else', () => {
     const map = computeStatics(state([DRYADS('ai_host')], [HOST]));
-    expect(effectiveTypeLine(HOST, map)).toBe('Land — Forest');
+    expect(effectiveTypeLine(HOST, map)).toBe('Legendary Land — Forest');
     expect(getManaProduction(HOST, { staticsMap: map }).options[0].bundle.G).toBe(1);
     expect(hasLostAllAbilities(map, HOST)).toBe(true);
   });
   it('Kenrith\'s, Witness Protection, Lignify: the base P/T and the type', () => {
     const k = computeStatics(state([KENRITH('ai_host')], [HOST]));
-    expect(effectiveTypeLine(HOST, k)).toBe('Creature — Elk');
+    expect(effectiveTypeLine(HOST, k)).toBe('Legendary Creature — Elk');
     expect(getStats(HOST, k.get('ai_host'))).toMatchObject({ power: 3, toughness: 3 });
     const w = computeStatics(state([WITNESS('ai_host')], [HOST]));
-    expect(effectiveTypeLine(HOST, w)).toBe('Creature — Citizen');
+    expect(effectiveTypeLine(HOST, w)).toBe('Legendary Creature — Citizen');
     expect(getStats(HOST, w.get('ai_host'))).toMatchObject({ power: 1, toughness: 1 });
     const l = computeStatics(state([LIGNIFY('ai_host')], [HOST]));
     expect(effectiveTypeLine(HOST, l)).toBe('Legendary Creature — Treefolk');

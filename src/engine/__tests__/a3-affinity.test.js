@@ -88,8 +88,8 @@ describe('what it must NOT do', () => {
     // A discount the engine invents lets a spell be cast that could not
     // legally be paid for — the mirror image of the reported bug, and harder
     // to notice. Silence is the safe answer.
-    const card = { name: 'X', typeLine: 'Artifact', manaCost: '{4}', rulesText: 'Affinity for Clues' };
-    const s = state({ aiBattlefield: [perm('C', 'Artifact — Clue')] });
+    const card = { name: 'X', typeLine: 'Artifact', manaCost: '{4}', rulesText: 'Affinity for Wobbles' };
+    const s = state({ aiBattlefield: [perm('C', 'Artifact — Wobble')] });
     expect(selfCostReductionFor(card, s, 'ai')).toBe(0);
   });
 

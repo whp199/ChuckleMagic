@@ -2,6 +2,7 @@ import { hasKeyword } from '../services/rules';
 import {splitSecondProblem} from './splitSecond';
 import {combatDeclarationProblem} from './declarationWindow';
 import { computeStatics, hasLostAllAbilities, castForbiddenBySource } from './statics';
+import { effectiveTypeLine } from './replacements';
 import { labelFor } from './seats';
 import { zoneKey, liveSeats, opponentsOf } from './seats';
 import {FRENZY_TIMING,BEFORE_BLOCKERS_CAST_TIMING,COMBAT_CAST_TIMING,BEFORE_COMBAT_DAMAGE_TIMING,OPPONENT_LOST_LIFE_CAST,DECLARE_BLOCKERS_CAST_TIMING,DECLARE_ATTACKERS_CAST_TIMING} from './frenzyShape';
@@ -13,6 +14,7 @@ import { cardColors } from './colors';
 import { sneakWindowOpen } from './sneak';
 import { epicLockReason } from './epic';
 import { offeringAvailable } from './offering';
+import { rememberRules } from './rememberedReads';
 
 // EDHREC — the three refusals castForbiddenBySource can name, as the rules
 // line every cast site logs.
@@ -27,6 +29,8 @@ const castForbiddenReason=({name,controller,why,scope,self,mv,cardName,lands})=>
  if(why==='evenMv')return `${who}'s ${name}: you can't cast spells with even mana value (this one is ${mv}).`;
  // EDHREC cluster 522 — Lavinia, Azorius Renegade.
  if(why==='landMv')return `${who}'s ${name}: you can't cast noncreature spells with mana value greater than the number of lands you control (this one is ${mv}; you control ${lands}).`;
+ // Grafdigger's Cage names the zones; Drannith Magistrate leaves only the hand.
+ if(why==='zone'&&scope)return `${who}'s ${name}: you can't cast spells from ${scope==='library'?'your library':'a graveyard'}.`;
  if(why==='zone')return `${who}'s ${name}: you can't cast spells from anywhere other than your hand.`;
  // EDHREC cluster 260 — Megatron, Tyrant.
  if(why==='combat')return `${who}'s ${name}: you can't cast spells during combat.`;
@@ -52,6 +56,12 @@ const beingAttacked=(state,side)=>(state?.attackedThisStep?.turn===turnOrdinal(s
 export const printedCastTimingProblem=(card,state,side=null,castFrom=null)=>{
  if(/\bland\b/i.test(card?.typeLine||''))return 'A land cannot be cast as a spell. Play it as a land instead.';
  if(side&&state){const epic=epicLockReason(state,side);if(epic)return epic;}
+ // CR 205.4e — a legendary instant or sorcery needs a legendary creature or planeswalker of its caster's.
+ if(side&&state&&/\blegendary\b.*\b(?:instant|sorcery)\b/i.test(card?.typeLine||'')){
+  const statics=computeStatics(state);
+  if(!(state[zoneKey(side,'Battlefield')]||[]).some(c=>!c.phasedOut&&/\blegendary\b/i.test(effectiveTypeLine(c,statics))&&/\b(?:creature|planeswalker)\b/i.test(effectiveTypeLine(c,statics))))
+   return `"${card.name}" is legendary: you can cast it only if you control a legendary creature or planeswalker.`;
+ }
  if(card?.xChosen&&state&&String(card.rulesText||'').split('\n').some(line=>X_PLAYERS_CAP.test(line.trim()))&&Number(card.xValue)>liveSeats(state).length)
   return `X can't be greater than the number of players in the game (${liveSeats(state).length}).`;
  const split=splitSecondProblem(state);if(split)return split;
@@ -108,7 +118,8 @@ export const printedCastTimingProblem=(card,state,side=null,castFrom=null)=>{
 // of which the spell's type line must carry (Sigarda's Aid: 'aura and
 // equipment').
 export const flashPermissionClause = card => {
-  const text = String(card?.rulesText || '').trim();
+  // Reminder text may follow the sentence ("(You may cast them any time you could cast an instant.)", Hypersonic Dragon).
+  const text = String(card?.rulesText || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
   // EDHREC cluster 176 — and "colorless spells and artifact spells"
   // (Liberator), "legendary spells and artifact spells" (Gandalf the White).
   // EDHREC cluster 455 — a colour AND a type ("green creature spells", Yeva,
@@ -141,6 +152,8 @@ const scopeAdmits = (scope, type, card = null) => scope === 'spells' || scope.sp
   // EDHREC cluster 455 — "green+creature": a green creature spell.
   word.includes('+') ? word.split('+').every(part => ['white', 'blue', 'black', 'red', 'green'].includes(part)
     ? !!card && cardColors(card).has(part) : new RegExp(`\\b${part}\\b`, 'i').test(type))
+  // CR 700.6: an object is historic if it is legendary, an artifact, or a Saga (Raff Capashen).
+  : word === 'historic' ? /\b(?:legendary|artifact|saga)\b/i.test(type)
   : word === 'colorless' ? !!card && cardColors(card).size === 0
     : /^non/.test(word) ? !new RegExp(`\\b${word.slice(3)}\\b`, 'i').test(type) : new RegExp(`\\b${word}\\b`, 'i').test(type));
 
@@ -153,6 +166,8 @@ export const selfFlashClause = card => {
   const line = String(card?.rulesText || '').replace(/\([^)]*\)/g, '').split('\n').map(l => l.trim()).find(l => SELF_FLASH_LINE.test(l));
   return line ? { cleanupSacrifice: /sacrifices it at the beginning of the next cleanup step/i.test(line) } : null;
 };
+const flashPermissions = rememberRules(text => text.split('\n').map(line => flashPermissionClause({ rulesText: line })).filter(Boolean));
+const anyPlayerFlashes = rememberRules(text => text.split('\n').map(line => anyPlayerFlashClause({ rulesText: line })).filter(Boolean));
 export const hasInstantTimingPermission = (card, state, side) => {
   const type = String(card?.typeLine || '');
   if (/\bland\b/i.test(type)) return false;
@@ -163,15 +178,9 @@ export const hasInstantTimingPermission = (card, state, side) => {
   // EDHREC cluster 132 — Teferi, Time Raveler's +1, until the seat's next turn.
   if ((state?.flashUntilNextTurn || []).some(g => g.seat === side && scopeAdmits(g.scope, type))) return true;
   const sources = (state?.[zoneKey(side, 'Battlefield')] || []).filter(source =>
-    !source.phasedOut && String(source.rulesText || '').split('\n').some(line => {
-      const scope = flashPermissionClause({ rulesText: line });
-      return !!scope && scopeAdmits(scope, type, card);
-    }));
+    !source.phasedOut && flashPermissions(source).some(scope => scopeAdmits(scope, type, card)));
   const shared = liveSeats(state || {}).flatMap(seat => state?.[zoneKey(seat, 'Battlefield')] || []).filter(source =>
-    !source.phasedOut && String(source.rulesText || '').split('\n').some(line => {
-      const kind = anyPlayerFlashClause({ rulesText: line });
-      return !!kind && (kind === 'spells' || new RegExp(`\\b${kind}\\b`, 'i').test(type));
-    }));
+    !source.phasedOut && anyPlayerFlashes(source).some(kind => kind === 'spells' || new RegExp(`\\b${kind}\\b`, 'i').test(type)));
   if (!sources.length && !shared.length) return false;
   const statics = computeStatics(state);
   return [...sources, ...shared].some(source => !hasLostAllAbilities(statics, source));

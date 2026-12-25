@@ -106,9 +106,7 @@ export const isUnblockableAttacker = (attacker, staticsMap = null) => {
 //   fear 2 (Nihilith, Guiltfeeder) · landwalk 1 (Sheoldred's swampwalk)
 //   protection 4 · intimidate 0 · horsemanship 0
 //
-// Horsemanship is deliberately absent: no card in the corpus has it, and a
-// restriction nobody can test is a restriction that will be wrong when someone
-// finally does. EDHREC cluster 354 added intimidate, which the top 5,000 grants
+// Horsemanship (CR 702.31) is asked beside shadow. EDHREC cluster 354 added intimidate, which the top 5,000 grants
 // (Nim Deathmantle).
 
 const colorsOf = cardColors;
@@ -229,6 +227,9 @@ export const blockPairError = (attacker, blocker, staticsMap = null, { defending
   // shadow blocker cannot block a normal attacker either.
   const attackerShadow = hasKeywordWithStatics(attacker, 'shadow', staticsMap);
   const blockerShadow = hasKeywordWithStatics(blocker, 'shadow', staticsMap);
+  // CR 702.31b — horsemanship cuts one way: a blocker that has it may block anything.
+  if (hasKeywordWithStatics(attacker, 'horsemanship', staticsMap) && !hasKeywordWithStatics(blocker, 'horsemanship', staticsMap))
+    return `"${attacker.name}" has Horsemanship and can be blocked only by creatures with Horsemanship.`;
   if (attackerShadow !== blockerShadow) {
     return attackerShadow
       ? `"${attacker.name}" has Shadow and can be blocked only by creatures with Shadow.`
@@ -657,6 +658,9 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
   const events = [];
   const preventionRewards=[],replacementChoices=[];
   const regenerated = new Map();
+  // A shield counter prevents one damage step's damage (CR 122.1c): with both
+  // steps fought here, a single counter is gone before the second.
+  const chargedSteps = new Map();
   // CR 614.6 (0.7.19) — damage replacements (Gisela's doubling/halving,
   // Gratuitous Violence, Losheel) apply AT DEALING TIME: assignment (the
   // lethal-requirement loop below) stays on printed power per CR 510.1c-d,
@@ -673,11 +677,13 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
     // function's own `dead` set already models that for striking). A
     // non-creature source (Gratuitous Violence) is never in `dead` and
     // correctly keeps applying.
-    const live = damageReplacements.filter(r => !dead.has(r.sourceInstanceId));
+    const live = damageReplacements.filter(r => !dead.has(r.sourceInstanceId) &&
+      !(r.charges && [...(chargedSteps.get(r.id) || [])].filter(s => s !== damageStep).length >= r.charges));
     if (live.length === 0) return { amount: event.amount, notes: [] };
     const res = replaceDamageAmount(null, { ...event, isCombat: true, sourceDeathtouch: !!event.sourceCard && kwOf(event.sourceCard, 'deathtouch') }, live,{...replacementChoiceContext,step:stepFilter||'normal'});
     if(res.choice)replacementChoices.push(res.choice);
-    if(res.preventionRewards)preventionRewards.push(...res.preventionRewards);
+    if(res.preventionRewards)preventionRewards.push(...res.preventionRewards.map(x => x.reward?.kind === 'shieldCounter' ? { ...x, step: damageStep } : x));
+    res.preventionRewards?.filter(x => x.reward?.kind === 'shieldCounter').forEach(x => chargedSteps.set(x.effectId, new Set([...(chargedSteps.get(x.effectId) || []), damageStep])));
     res.notes.forEach(n => events.push(n));
     // EDHREC cluster 364 — damage dealt to a creature instead (Pariah) is
     // dealt by the redirect payoff's DAMAGE_CREATURE, whose hit carries the

@@ -286,7 +286,7 @@ describe('You take the initiative, and the lines that read who has it (EDHREC cl
   it.each(ENGINE)('%s: From the Catacombs puts an opponent’s creature card onto the battlefield under its caster’s control with a corpse counter, then takes the initiative; the creature is exiled if it would leave', who => {
     const foe = foeOf(who), wurm = card('Craw Wurm', foe), spell = card('From the Catacombs', who);
     const s = board(who, { [who + 'Hand']: [spell], [who + 'Battlefield']: Array.from({ length: 5 }, () => card('Swamp', who)), [foe + 'Graveyard']: [wurm] });
-    const done = drain(act(s, who, { type: 'CAST_SPELL', cardId: spell.instanceId }));
+    const done = drain(act(s, who, { type: 'CAST_SPELL', cardId: spell.instanceId, targetCardId: wurm.instanceId }));
     const back = done[who + 'Battlefield'].find(c => c.instanceId === wurm.instanceId);
     expect([back?.counters, back?.leavesToExile, done.initiative, at(done, who), names(done[who + 'Graveyard']), fallback(done)])
       .toEqual([{ corpse: 1 }, { sourceName: 'From the Catacombs' }, who, ['Undercity', 'Secret Entrance', []], ['From the Catacombs'], false]);
@@ -311,7 +311,8 @@ describe('You take the initiative, and the lines that read who has it (EDHREC cl
     const done = drain(act(s, who, { type: 'CAST_SPELL', cardId: spell.instanceId }));
     expect([done[who + 'Battlefield'].filter(c => c.tapped && /Basic Land/.test(c.typeLine)).length >= 2, done.initiative, at(done, who)[1], fallback(done)])
       .toEqual([true, who, 'Secret Entrance', false]);
-    const out = matchEffect(spell).resolve({ state: board('player', { seats: humanSeats }), item: { instanceId: 'x', controller: 'player', card: spell }, controller: 'player' });
+    const item = { instanceId: 'x', controller: 'player', card: spell };
+    const out = resolveScriptedItem({ ...board('player', { seats: humanSeats }), stack: [item] }, item);
     expect(out.requests[0]).toMatchObject({ type: 'search', afterSearchEffects: [{ kind: 'takeInitiative' }] });
   });
 

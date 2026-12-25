@@ -161,16 +161,15 @@ describe('S18 — The One Ring: protection from everything, only when cast', () 
 
   it('compiles the intervening-if and grants nothing to a Ring that was not cast', () => {
     const etb = compileAbilities(ring()).find(a => /enters/i.test(a.trigger || ''));
-    expect(etb.effects).toEqual([expect.objectContaining({
-      kind: 'conditional', condition: { kind: 'castSelf' },
-      then: [expect.objectContaining({ kind: 'playerProtection' })]
-    })]);
+    expect(etb.effects).toEqual([expect.objectContaining({ kind: 'playerProtection' })]);
+    expect(etb.interveningIf).toEqual({ kind: 'subjectWasCast' });
     // reanimated: MOVE_CARD from the graveyard enters without the stamp
     const s = base({ playerGraveyard: [ring()] });
     const back = applyMutations(s, [{ type: 'MOVE_CARD', cardId: 'p_ring', to: 'battlefield', controller: 'player' }], 'player', ctx);
     expect(back.playerBattlefield.find(c => c.instanceId === 'p_ring').wasCast).toBe(false);
     expect(isPlayerProtected(back, 'player')).toBe(false);
-    expect(log(back)).toMatch(/The One Ring: condition not met \(it was not cast\)/);
+    // CR 603.4 — not cast, so nothing triggered.
+    expect(back.stack).toEqual([]);
   });
 
   it('resolving from the stack IS a cast: the ETB grants protection until the player\'s next turn', () => {

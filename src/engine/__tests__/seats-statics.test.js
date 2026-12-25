@@ -4,8 +4,8 @@
 // What this pins, on APPLIED STATE where a mutation is involved:
 //
 //   * computeStatics walks every seat's battlefield: an anthem on `ai3` reaches
-//     ai3's creatures and nobody else's; the map is memoised per state object
-//     (the same object → the same Map; a spread copy → a fresh, equal one; a
+//     ai3's creatures and nobody else's; the map is remembered for a board
+//     (the same object, or a copy that shows the same board → the same Map; a
 //     zone array swapped in place → a recompute), and on a two-seat board it
 //     serialises byte-for-byte to the map the pre-step code produced.
 //   * evaluateCount reads any seat: "your opponents' graveyards" for `ai2` is
@@ -75,10 +75,11 @@ describe('1B — computeStatics over four seats', () => {
     expect(computeStatics(s)).toBe(computeStatics(s));
   });
 
-  it('a spread copy recomputes to a fresh, equal Map', () => {
+  it('a copy with the same board gets the same Map, one with another board a fresh one', () => {
     const s = board();
     const first = computeStatics(s);
-    const copy = { ...s };
+    expect(computeStatics({ ...s, logHistory: ['a line more'] })).toBe(first);
+    const copy = { ...s, aiBattlefield: s.aiBattlefield.map(c => ({ ...c })) };
     const second = computeStatics(copy);
     expect(second).not.toBe(first);
     expect(serialise(second)).toBe(serialise(first));
@@ -261,7 +262,7 @@ describe("1B — events.js reads the event controller's own seat", () => {
     // instants and sorceries (Urabrask); the key appears once counted.
     expect(after.spellsCastThisTurn).toEqual({
       player: { all: 0, noncreature: 0 }, ai: { all: 0, noncreature: 0 },
-      ai2: { all: 0, noncreature: 0 }, ai3: { all: 1, noncreature: 1, instantSorcery: 1, colors: ['blue'] }
+      ai2: { all: 0, noncreature: 0 }, ai3: { all: 1, noncreature: 1, instantSorcery: 1, colors: ['blue'], cards: [expect.objectContaining({ name: 'Windfall' })] }
     });
   });
 
@@ -269,7 +270,7 @@ describe("1B — events.js reads the event controller's own seat", () => {
     const spell = { instanceId: 'stack_1', controller: 'ai', card: spellCard('a_wf', 'Windfall', WINDFALL) };
     const s = twoSeatState({ activePlayer: 'ai', priorityPlayer: 'ai' });
     const after = pushSpellToStack(s, spell).state;
-    expect(after.spellsCastThisTurn).toEqual({ player: { all: 0, noncreature: 0 }, ai: { all: 1, noncreature: 1, instantSorcery: 1, colors: ['blue'] } });
+    expect(after.spellsCastThisTurn).toEqual({ player: { all: 0, noncreature: 0 }, ai: { all: 1, noncreature: 1, instantSorcery: 1, colors: ['blue'], cards: [expect.objectContaining({ name: 'Windfall' })] } });
     expect(Object.keys(after.spellsCastThisTurn)).toEqual(['player', 'ai']);
   });
 });

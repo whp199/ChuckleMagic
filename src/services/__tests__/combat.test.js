@@ -342,13 +342,9 @@ describe('trigger registry', () => {
     instanceId: `land${i}`, name: 'Forest', typeLine: 'Basic Land — Forest'
   }));
 
-  it('Avenger ETB creates one plant per land', () => {
-    const avenger = { instanceId: 'av1', name: 'Avenger of Zendikar' };
-    const battlefield = [...land(4), avenger];
-    expect(hasRegisteredTrigger('etb', avenger)).toBe(true);
-    const mutations = fireTriggers('etb', { battlefield, controller: 'ai', card: avenger });
-    const token = mutations.find(m => m.type === 'CREATE_TOKEN');
-    expect(token.amount).toBe(4);
+  it('a card whose printed text is read has no entry of its own beside it', () => {
+    for (const name of ['Avenger of Zendikar', 'Lathril, Blade of the Elves'])
+      for (const event of ['etb', 'landfall', 'combatDamageToPlayer']) expect(hasRegisteredTrigger(event, { instanceId: 'c1', name }), `${name} ${event}`).toBe(false);
   });
 
   it('Scute Swarm makes insects under 6 lands and copies at 6+', () => {
@@ -370,7 +366,7 @@ describe('trigger registry', () => {
   });
 
   it('Aesi grants an extra land drop', () => {
-    const aesi = { instanceId: 'a1', name: 'Aesi, Tyrant of Gyre Strait', typeLine: 'Legendary Creature' };
+    const aesi = { instanceId: 'a1', name: 'Aesi, Tyrant of Gyre Strait', typeLine: 'Legendary Creature', rulesText: 'You may play an additional land on each of your turns.' };
     expect(getExtraLandAllowance([aesi])).toBe(1);
     expect(getExtraLandAllowance(land(5))).toBe(0);
   });
@@ -379,18 +375,6 @@ describe('trigger registry', () => {
     const vanilla = { instanceId: 'v1', name: 'Grizzly Bears' };
     expect(hasRegisteredTrigger('etb', vanilla)).toBe(false);
     expect(fireTriggers('landfall', { battlefield: [vanilla, ...land(3)], controller: 'ai' })).toHaveLength(0);
-  });
-
-  it('Lathril creates Elf Warriors equal to combat damage dealt', () => {
-    const lathril = { instanceId: 'l1', name: 'Lathril, Blade of the Elves', typeLine: 'Legendary Creature — Elf Noble' };
-    expect(hasRegisteredTrigger('combatDamageToPlayer', lathril)).toBe(true);
-    const mutations = fireTriggers('combatDamageToPlayer', {
-      battlefield: [lathril], controller: 'player', card: lathril, damage: 4
-    });
-    const token = mutations.find(m => m.type === 'CREATE_TOKEN');
-    expect(token).toMatchObject({ name: 'Elf Warrior', amount: 4, controller: 'player' });
-    // No damage, no tokens
-    expect(fireTriggers('combatDamageToPlayer', { battlefield: [lathril], controller: 'player', card: lathril, damage: 0 })).toHaveLength(0);
   });
 });
 

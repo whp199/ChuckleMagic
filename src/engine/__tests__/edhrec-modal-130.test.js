@@ -46,7 +46,7 @@ describe('a mode must do something', () => {
   it('every mode of every served modal in the fixture emits, or is a decision its rung serves', () => {
     const bears = card('Grizzly Bears', 'ai'), ring = card('Sol Ring', 'ai'), dragon = card('Shivan Dragon', 'ai');
     const state = fourSeatState({ aiBattlefield: [bears, ring, dragon], playerBattlefield: [card('Llanowar Elves')],
-      aiLibrary: [card('Island', 'ai'), card('Island', 'ai')], playerLibrary: [card('Island'), card('Island')] });
+      aiLibrary: [card('Island', 'ai'), card('Island', 'ai')], playerLibrary: [card('Island'), card('Island')], playerGraveyard: [card('Grizzly Bears')] });
     const stackItem = spell(card('Divination', 'ai'), 'ai');
     const withStack = { ...state, stack: [stackItem] };
     for (const printed of fixture.cards) {
@@ -58,7 +58,7 @@ describe('a mode must do something', () => {
         if (mode.effects.some(e => MODAL_DECISIONS.includes(e.kind))) return;
         const spec = specs[i];
         const targetId = !spec ? null : spec.zone === 'stack' ? stackItem.instanceId : spec.zone === 'players' ? 'ai'
-          : [bears, ring, dragon, ...state.playerBattlefield].find(t => spec.legal?.(t, null, withStack))?.instanceId || null;
+          : [...(spec.zone === 'graveyard' ? state.playerGraveyard : [bears, ring, dragon]), ...state.playerBattlefield].find(t => spec.legal?.(t, null, withStack))?.instanceId || null;
         if (spec && !targetId) return;   // nothing on this board it could aim at
         // EDHREC cluster 530 — the rung's own context: a search mode (Tooth and Nail's, served now) emits its policy search.
         const muts = modalMutations(modal, [i], { controller: 'player', sourceCard: c, state: withStack, targetId, policySearch: true });

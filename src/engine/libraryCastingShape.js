@@ -1,15 +1,18 @@
+import { rememberText } from './rememberedReads';
+
 // Whole printed permission clauses; costs and normal timing remain unchanged.
-export const libraryCastingOf = line => {
+export const libraryCastingOf = rememberText(line => {
  const text=String(line||'').replace(/\([^()]*\)/g,'').trim();
  // EDHREC cluster 219 — "As long as The Reality Chip is attached to a
  // creature, you may play lands and cast spells from the top of your library."
  const attached=text.match(/^as long as .+? is attached to a creature, (you may .+)$/i);
  if(attached){const inner=libraryCastingOf(attached[1].replace(/^./,c=>c.toUpperCase()));return inner?{...inner,whileAttached:true}:null;}
  // EDHREC cluster 176 — "You may play lands and cast spells from the top of
- // your library." (One with the Multiverse — the whole sentence only, so
- // Bolas's Citadel's life-for-mana line is not claimed) and "… cast Bird
- // spells …" (Traveling Chocobo).
+ // your library." (One with the Multiverse) and "… cast Bird spells …"
+ // (Traveling Chocobo).
  if(/^you may play lands and cast spells from the top of your library\.?$/i.test(text))return {any:true};
+ // CR 118.9 — Bolas's Citadel: the same, each spell for life instead of its mana cost.
+ if(/^you may play lands and cast spells from the top of your library\. if you cast a spell this way, pay life equal to its mana value rather than pay its mana cost\.?$/i.test(text))return {any:true,forLife:true};
  const typed=text.match(/^[Yy]ou may play lands and cast ([A-Z][a-z]+) spells from the top of your library\.?$/);
  if(typed)return {subtype:typed[1].toLowerCase()};
  if(/^you may cast artifact spells and colorless spells from the top of your library\.?$/i.test(text))return {artifactOrColorless:true};
@@ -37,6 +40,6 @@ export const libraryCastingOf = line => {
  const once=text.match(/^once each turn, you may cast a creature spell with power (\d+) or less from the top of your library\.?$/i);
  if(once)return {creature:true,maxPower:Number(once[1]),oncePerTurn:true};
  if(/^as long as you['’]ve cast a spell this turn, you may play cards from the top of your library\.?$/i.test(text))return {any:true,ifCastThisTurn:true};
- const creature=text.match(/^you may cast creature spells( of the chosen type)? from the top of your library\.?$/i);
+ const creature=text.match(/^you may (?:play lands and )?cast creature spells( of the chosen type)? from the top of your library\.?$/i);
  return creature?{creature:true,chosenType:!!creature[1]}:null;
-};
+});

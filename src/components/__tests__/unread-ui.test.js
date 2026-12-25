@@ -165,7 +165,7 @@ describe('where Tabletop asks', () => {
     expect(body).toContain('sandboxMode || !byHandTask(settled) ? finishByHand(settled) : settled');
   });
   it('every by-hand tool is one Undo step, on an AI player\'s turn as well', () => {
-    expect(between('const recordHistory = ', 'recordHistoryRaw(customState);')).toContain('if (undoGroupActive.current && !byHandTask(live) && !live?.stack?.at(-1)?.byHand) return;');
+    expect(between('const recordHistory = ', 'recordHistoryRaw(customState, auto);')).toContain('if (undoGroupActive.current && !byHandTask(live) && !live?.stack?.at(-1)?.byHand) return;');
     for (const tool of ['manualMill', 'handleManualLookChoice', 'handleManualDraw', 'handleManualShuffle', 'handleManualUntapAll', 'handleCreateTokens', 'handleCardAddCounter', 'handleCardRemoveCounter', 'handleMoveToZone', 'handleZoneReturn', 'handleLifeChange']) {
       expect(between(`const ${tool} = `, 'setGameState(prev'), tool).toContain('recordHistory();');
     }

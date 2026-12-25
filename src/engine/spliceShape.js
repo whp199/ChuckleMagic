@@ -174,10 +174,16 @@ export const canSpliceOntoSpell = (spliceCard, hostCard) => {
   return /\b(?:instant|sorcery)\b/i.test(typeLine);
 };
 
-/** True when a spell has no printed mana cost (e.g. Evermind) and cannot be cast normally. */
+/**
+ * True when a spell has no printed mana cost (Evermind, Ancestral Vision):
+ * that cost is unpayable (CR 202.1b, 118.6), so only an alternative cost or a
+ * free cast works. {0} is a cost, and lands are never cast (CR 305.1). A
+ * card cast transformed for its disturb cost pays that one (CR 702.146a).
+ */
 export const hasUnpayableManaCost = (card) =>
-  !!card && !String(card.manaCost || '').trim() &&
-  /\bnonexistent mana costs can['’]t be paid\b/i.test(String(card.rulesText || ''));
+  !!card && !card.castDisturbed && typeof card.manaCost === 'string' && !card.manaCost.trim() &&
+  /\b(?:artifact|creature|enchantment|instant|sorcery|planeswalker|battle|kindred)\b/i.test(String(card.typeLine || '')) &&
+  !/\bland\b/i.test(String(card.typeLine || ''));
 
 /**
  * EDHREC cluster 559 — Fell Beast's Shriek ("For each opponent, tap up to one

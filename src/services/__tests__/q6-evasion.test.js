@@ -12,7 +12,7 @@
 // The vocabulary was MEASURED across the 710-card corpus cache before it was
 // built, so it is what the decks hold rather than what the CR lists:
 //   skulk 2 · shadow 1 · fear 2 · landwalk 1 · protection 4
-//   intimidate 0 · horsemanship 0   <- deliberately absent, see below
+//   intimidate 0 · horsemanship 0   <- added when cards that have them were read
 //
 // Every oracle string below is real Scryfall text.
 
@@ -151,12 +151,12 @@ describe('Q6 — PROTECTION (CR 702.16e)', () => {
   });
 });
 
-describe('Q6 — what is deliberately NOT implemented', () => {
-  it('horsemanship is absent, and no corpus card has it', () => {
-    // A restriction nobody can test is a restriction that will be wrong when
-    // someone finally does. Measured: 0 cards across all 710 cached.
+describe('Q6 — what was left out at first', () => {
+  it('horsemanship is enforced: only another creature with it may block (CR 702.31b)', () => {
     const rider = creature('Probe', 'Creature — Probe', { keywords: ['Horsemanship'] });
-    expect(blockPairError(rider, BEAR)).toBeNull();
+    expect(blockPairError(rider, BEAR)).toMatch(/Horsemanship/);
+    expect(blockPairError(rider, { ...rider, instanceId: 'q6_b3' })).toBeNull();
+    expect(blockPairError(BEAR, rider)).toBeNull();
   });
 
   it('EDHREC cluster 354 — intimidate is enforced: a colorless intimidator is blocked only by artifact creatures', () => {

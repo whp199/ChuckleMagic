@@ -310,7 +310,7 @@ describe('Jump-start (EDHREC cluster 554)', () => {
       exileOnResolve: true, additionalCosts: [{ kind: 'discard', amount: 1 }] }]);
     expect(['Quasiduplicate', "Chemister's Insight", 'Radical Idea', 'Sonic Assault'].map(n => compiledSpellEffects(card(n, 'ai')).map(a => a.effects.map(e => e.kind)).flat()))
       .toEqual([['tokenCopyOfTarget'], ['draw'], ['draw'], ['tapTarget', 'damage']]);
-    expect([graveyardCastOptions(card('Grizzly Bears', 'ai')), compiledSpellEffects(card('Gravitic Punch', 'ai'))]).toEqual([[], []]);
+    expect(graveyardCastOptions(card('Grizzly Bears', 'ai'))).toEqual([]);
   });
 
   it.each(ENGINE)('%s: Quasiduplicate is cast again from the graveyard, discarding the card its policy values least, copies the Craw Wurm, and is exiled', who => {
@@ -571,14 +571,14 @@ describe('A bite after a pump, keywords or a counter: the creature’s power, no
   const cast = (s, who, spell, ids, extra = {}) => drain(act(s, who, { type: 'CAST_SPELL', cardId: spell.instanceId, targetCardIds: ids, ...extra }));
   const damage = (s, seat, c) => { const live = s[seat + 'Battlefield'].find(x => x.instanceId === c.instanceId); return live ? live.damageMarked || 0 : 'gone'; };
 
-  it('reads the two sentences as one bite with both targets; Gravitic Punch (a player target) and Jeskai Revelation (a spell or permanent, then any target) keep refusing', () => {
+  it('reads the two sentences as one bite with both targets; Gravitic Punch aims the second at a player, Jeskai Revelation (a spell or permanent, then any target) keeps refusing', () => {
     expect(['Rabid Gnaw', 'Clear Shot', 'Bite Down on Crime', 'Nature\'s Way', 'Felling Blow', 'Throw from the Saddle', 'Self-Destruct'].map(n => {
       const e = shape(n); return [e.power, e.toughness, e.keywords || null, !!e.counterFirst, !!e.mountCounter, !!e.selfDamage, e.targets[1]]; })).toEqual([
       [1, 0, null, false, false, false, "creature you don't control"], [1, 1, null, false, false, false, "creature you don't control"],
       [2, 0, null, false, false, false, "creature you don't control"], [0, 0, ['vigilance', 'trample'], false, false, false, "creature you don't control"],
       [0, 0, null, true, false, false, 'creature an opponent controls'], [1, 1, null, false, true, false, "creature you don't control"],
       [0, 0, null, false, false, true, 'any other target']]);
-    expect([compiledSpellEffects(card('Gravitic Punch', 'ai')), compiledSpellEffects(card('Jeskai Revelation', 'ai'))]).toEqual([[], []]);
+    expect([shape('Gravitic Punch').targets, compiledSpellEffects(card('Jeskai Revelation', 'ai'))]).toEqual([['creature you control', 'target player'], []]);
   });
 
   it.each(ENGINE)('%s: Rabid Gnaw’s Grizzly Bears deals 3 to the Craw Wurm, Clear Shot’s 3 and keeps 2/3, Felling Blow’s counter makes it 3; the practice seat aims Rabid Gnaw at the kill', who => {

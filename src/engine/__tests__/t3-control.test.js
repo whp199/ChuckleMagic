@@ -362,8 +362,8 @@ describe('the wipe template refuses filters DESTROY_ALL cannot express', () => {
       // ('Destroy all tapped creatures.' and 'Destroy all Dragon creatures.' are read
       // since EDHREC cluster 130 — see edhrec-modal-130, Split Up and Crux of Fate.)
       'Destroy all creatures with flying.',
-      'Destroy all attacking creatures.',
-      'Destroy all Zombies.'
+      // ('Destroy all Zombies.' is a creature subtype: Zombie Apocalypse's Humans.)
+      'Destroy all attacking creatures.'
     ]) {
       expect(wipeOf(sorcery('Unreadable', text))).toBeUndefined();
     }

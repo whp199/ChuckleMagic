@@ -7,7 +7,7 @@ import { liveSeats, zoneKey, opponentsOf } from './seats';
 import { computeStatics, hasLostAllAbilities } from './statics';
 import { effectiveTypeLine } from './replacements';
 import { ownerOf } from './ownership';
-import { exileInsteadLine, diesExileLine, selfExileLine } from './graveyardReplacementShape';
+import { exileInsteadLine, diesExileLine, selfExileLine, exiledPlayLine } from './graveyardReplacementShape';
 import { diesIntoExile } from './dieExile';
 import { permissionTurn } from './graveyardPermissions';
 
@@ -93,6 +93,10 @@ export const replacementStamp = (card, r) => {
   // that never left the battlefield keeps both.
   if (r.counter) { out.counters = { [r.counter]: 1 }; out.replacementCounters = { [r.counter]: 1 }; }
   if (r.link) { out.exiledWith = r.source.instanceId; out.exiledWithName = r.source.name; }
+  // … which its controller may play on their turns, a spell for life, while
+  // that same permanent stays (CR 607.2a; abilities.js castableFromExile).
+  if (r.link && linesOf(r.source).some(line => exiledPlayLine(line, r.source))) out.castPermission = { by: r.seat, free: true, lifeForMana: true, includeLands: true,
+    duringTurnOf: r.seat, whileSourcePresent: r.source.instanceId, sourceEnteredAt: r.source.enteredAt ?? null, sourceName: r.source.name };
   if (r.gain > 0) out.replacementGain = { seat: r.seat, amount: r.gain, sourceName: r.source.name };
   // EDHREC cluster 472 — the token the replacement's controller creates (Kalitas, Nemata).
   if (r.token) out.replacementToken = { seat: r.seat, token: r.token, sourceName: r.source.name };

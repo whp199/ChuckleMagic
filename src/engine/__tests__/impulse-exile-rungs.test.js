@@ -606,53 +606,48 @@ describe('0.7.19 rung — Chaos Wand digs, stamps, and puts the rest back', () =
     { name: 'Shivan Dragon', typeLine: 'Creature — Dragon', cmc: 6 }
   ]);
 
-  it('stops on the first instant, exiles it free for this turn, bottoms the rest', () => {
+  // CR 608.2g — the card is cast while the ability resolves; every exiled card not cast goes to the bottom.
+  it('stops on the first instant and offers it while the ability resolves', () => {
     const res = activate('player', oppDeck());
     expect(res.handled).toBe(true);
-    expect(res.state.aiExile.map(c => c.name)).toEqual(['Lightning Bolt']);
-    expect(res.state.aiExile[0].castPermission).toMatchObject({
-      by: 'player', free: true, includeLands: false, onLapse: 'bottomLibrary'
-    });
-    expect(Number.isFinite(res.state.aiExile[0].castPermission.expiresAfterTurn)).toBe(true);
-    // Shivan Dragon was never dug; the two passed-over cards sit under it.
-    expect(res.state.aiLibrary).toHaveLength(3);
-    expect(res.state.aiLibrary[0].name).toBe('Shivan Dragon');
-    expect(res.state.aiLibrary.slice(1).map(c => c.name).sort()).toEqual(['Mountain', 'Sol Ring']);
+    expect(res.state.aiExile.map(c => c.name)).toEqual(['Mountain', 'Sol Ring', 'Lightning Bolt']);
+    expect(res.state.pendingResolutionCast).toMatchObject({ controller: 'player', cardIds: [res.state.aiExile[2].instanceId] });
+    expect(res.state.aiExile[2].castPermission).toMatchObject({ by: 'player', free: true });
+    expect(res.state.aiLibrary.map(c => c.name)).toEqual(['Shivan Dragon']);
   });
 
-  it('an UNCAST hit goes to the bottom of its OWNER’s library at end of turn', () => {
-    const res = activate('player', oppDeck());
-    const next = progressPhase({ ...res.state, currentPhase: 'end' });
+  it('an UNCAST hit goes to the bottom of its OWNER’s library at once', () => {
+    const next = finishResolutionCast(activate('player', oppDeck()).state, null, {});
     expect(next.aiExile).toEqual([]);
-    expect(next.aiLibrary.map(c => c.name)).toContain('Lightning Bolt');
-    expect(next.aiLibrary[next.aiLibrary.length - 1].name).toBe('Lightning Bolt');
+    expect(next.aiLibrary[0].name).toBe('Shivan Dragon');
+    expect(next.aiLibrary.slice(1).map(c => c.name).sort()).toEqual(['Lightning Bolt', 'Mountain', 'Sol Ring']);
     // Never into the caster's deck — that would be a card swap nobody asked for.
     expect(next.playerLibrary).toEqual([]);
-    expect(next.logHistory.join('\n')).toMatch(/puts it on the bottom of its owner's library/);
+    expect(next.stack).toEqual([]);
   });
 
-  it('a library with NO instant or sorcery is turned over and shuffled back', () => {
+  it('a library with NO instant or sorcery is turned over and put back', () => {
     const res = activate('player', libraryOf('ai', [
       { name: 'Mountain', typeLine: 'Basic Land — Mountain', cmc: 0 },
       { name: 'Sol Ring', typeLine: 'Artifact', cmc: 1 }
     ]));
     expect(res.state.aiExile).toEqual([]);
     expect(res.state.aiLibrary).toHaveLength(2);
-    expect(res.state.logHistory.join('\n')).toMatch(/finds nothing matching/);
+    expect(res.state.logHistory.join('\n')).toMatch(/no instant or sorcery card was exiled/);
   });
 
   it('an EMPTY library digs nothing and says so', () => {
     const res = activate('player', []);
     expect(res.state.aiExile).toEqual([]);
-    expect(res.state.logHistory.join('\n')).toMatch(/no library to dig through/);
+    expect(res.state.logHistory.join('\n')).toMatch(/exiles no cards/);
   });
 
-  it('and the AI’s Chaos Wand digs the PLAYER’s library for itself', () => {
+  it('and the AI’s Chaos Wand casts what it finds in the PLAYER’s library', () => {
     const res = activate('ai', libraryOf('player', [
-      { name: 'Wrath of God', typeLine: 'Sorcery', cmc: 4 }
+      { name: 'Wrath of God', typeLine: 'Sorcery', cmc: 4, rulesText: 'Destroy all creatures.' }
     ]));
-    expect(res.state.playerExile.map(c => c.name)).toEqual(['Wrath of God']);
-    expect(res.state.playerExile[0].castPermission.by).toBe('ai');
+    expect(res.state.playerExile).toEqual([]);
+    expect(res.state.stack.map(i => [i.card.name, i.controller])).toEqual([['Wrath of God', 'ai']]);
   });
 });
 

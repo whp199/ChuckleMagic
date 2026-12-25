@@ -337,8 +337,7 @@ describe('The Invasions\' enters triggers (EDHREC cluster 544)', () => {
     const fiora = compileAbilities(card('Invasion of Fiora', 'ai')).find(a => a.trigger === 'When this Siege enters');
     expect([fiora.choose, fiora.confidence, fiora.modes.map(m => m.effects)]).toEqual(['any', 'parsed', [
       [expect.objectContaining({ kind: 'wipe', filter: 'creature', side: 'both', legendary: true })], [expect.objectContaining({ kind: 'wipe', filter: 'creature', side: 'both', nonlegendary: true })]]]);
-    // Invasion of Ikoria's search of a library and/or a graveyard for X is not read, and stays unread.
-    expect(etb(card('Invasion of Ikoria', 'ai')).effects.some(e => e.kind === 'unparsed')).toBe(true);
+    expect(etb(card('Invasion of Ikoria', 'ai')).effects).toMatchObject([{ kind: 'search', destination: 'battlefield', filter: { mvMax: 'X' } }, { kind: 'shuffle', ifLibrarySearched: true }]);
   });
 
   it.each(ENGINE)('%s casts Invasion of Segovia: two 1/1 blue Krakens with trample beside a Siege of four defense', who => {

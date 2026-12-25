@@ -178,11 +178,14 @@ describe('142: review', () => {
       rulesText: 'Knights you control have "Whenever this creature deals combat damage to a player, draw a card."' });
     expect(resolveCombatDamageStep(combat({ ai2Battlefield: [knight] })).stack.length).toBeGreaterThan(0);
   });
-  it('a grant to another permanent still reaches the enactor on a death (Agent of the Iron Throne)', () => {
-    const agent = card('Agent of the Iron Throne', 'ai2'), bears = card('Grizzly Bears', 'ai2');
-    const s = fourSeatState({ ai2Battlefield: [agent, bears] });
-    const died = mutate(s, [{ type: 'MOVE_CARD', cardId: bears.instanceId, to: 'graveyard', destroy: true }], 'player');
-    expect(died.stack.some(i => /Agent of the Iron Throne/.test(i.card?.name || ''))).toBe(true);
+  it('a grant to a commander hears a death while the commander is there, and nobody hears it without one (Agent of the Iron Throne)', () => {
+    const heard = isCommander => {
+      const agent = card('Agent of the Iron Throne', 'ai2'), bears = card('Grizzly Bears', 'ai2'), chief = { ...card('Hill Giant', 'ai2'), isCommander };
+      const s = fourSeatState({ ai2Battlefield: [agent, bears, chief] });
+      const died = mutate(s, [{ type: 'MOVE_CARD', cardId: bears.instanceId, to: 'graveyard', destroy: true }], 'player');
+      return died.stack.some(i => /Agent of the Iron Throne/.test(i.card?.name || '')) || died.playerLife < s.playerLife;
+    };
+    expect([heard(true), heard(false)]).toEqual([true, false]);
   });
   it('a keyword list before a quote is read only when it is keywords; the attack is delivered after one', () => {
     const conditional = { ...card('Bear Umbra', 'ai2'), name: 'Probe Charm', rulesText: 'Enchant creature\nEnchanted creature has flying as long as you control an Island, and "Whenever this creature attacks, create a Treasure token."' };

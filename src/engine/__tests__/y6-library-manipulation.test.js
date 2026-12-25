@@ -24,13 +24,13 @@ const windfall = spell('Windfall',
 const land = (id, name, tapped) =>
   ({ instanceId: id, name, typeLine: `Basic Land — ${name}`, tapped });
 
-const muts = (card, state) =>
+const muts = (card, state, controller = 'player') =>
   compiledSpellEffects(card).flatMap(a =>
-    toMutations(a, { controller: 'player', sourceCard: card, state }));
+    toMutations(a, { controller, sourceCard: card, state }));
 
 describe('Y6 — Frantic Search', () => {
-  const state = () => ({
-    playerBattlefield: [
+  const state = (side = 'player') => ({
+    [`${side}Battlefield`]: [
       land('l1', 'Island', true), land('l2', 'Island', true),
       land('l3', 'Forest', true), land('l4', 'Mountain', true),
       { instanceId: 'c1', name: 'Bear', typeLine: 'Creature — Bear', tapped: true }
@@ -48,16 +48,20 @@ describe('Y6 — Frantic Search', () => {
   });
 
   it('untaps exactly three lands, and never a creature', () => {
-    const untaps = muts(franticSearch, state()).filter(m => m.type === 'TAP_UNTAP_CARD');
+    const untaps = muts(franticSearch, state('ai'), 'ai').filter(m => m.type === 'TAP_UNTAP_CARD');
     expect(untaps).toHaveLength(3);
     expect(untaps.every(m => m.tapped === false)).toBe(true);
     expect(untaps.map(m => m.cardId)).not.toContain('c1');
   });
 
-  it('prefers distinct lands, so the player keeps the widest colour range', () => {
+  it('asks a person which three of the four tapped lands', () => {
+    expect(muts(franticSearch, state()).filter(m => /UNTAP/.test(m.type))).toMatchObject([{ type: 'UNTAP_CHOSEN', controller: 'player', upToLands: 3 }]);
+  });
+
+  it('prefers distinct lands, so the computer keeps the widest colour range', () => {
     // Two Islands are tapped; taking both would leave {U}{U} where {U}{G}{R}
     // was available. Not the rule, but the choice a person would make.
-    const ids = muts(franticSearch, state()).filter(m => m.type === 'TAP_UNTAP_CARD').map(m => m.cardId);
+    const ids = muts(franticSearch, state('ai'), 'ai').filter(m => m.type === 'TAP_UNTAP_CARD').map(m => m.cardId);
     expect(ids).toEqual(['l1', 'l3', 'l4']);
   });
 

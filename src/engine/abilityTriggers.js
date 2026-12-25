@@ -1,12 +1,15 @@
 import { hasMutate } from './mutate';
+import { readTriggerPhrase, namesItself } from './triggerReading';
+import { triggerReadingHolds } from './triggerChecks';
 import {dealtDamageThisTurn} from './damageLedger';
 import { hiddenCardsOf } from './hideaway';
 import {soulbondConditionHolds} from './soulbondShape';
-import { eventAmountOf, attackDeclarationOf, qualifyingAttacks } from './eventAmount';
+import { eventAmountOf, actingSeatOf, attackDeclarationOf, qualifyingAttacks } from './eventAmount';
 import {HOST_DEPARTURE_RETURN} from './departureReturnShape';
 import { cardColors } from './colors';
 import {entryAttachmentShape} from './entryAttachmentShape';
 import {isMagecraftTrigger} from './stackCopies';
+import {phraseOfItsOwn} from './ownTriggers';
 import {boardTriggerConditionHolds,sourceForCondition} from './boardTriggerConditions';
 import {normalizeCounters} from '../services/rules';
 import {chapterReached} from './sagaShape';
@@ -26,8 +29,8 @@ import { spentManaProducedBy } from './spentMana';
 // Anything this module can't read returns no match, so the card falls through
 // to the enactor exactly as before. Silence is the safe answer.
 
-import { compileAbilities, toMutations, hasTargetedEffect, abilityIsLive, evaluateCondition, namesCard, mandatoryReflexive } from './abilities';
-import { zoneKey, asSeat, opponentsOf, findPermanent, liveSeats } from './seats';
+import { compileAbilities, toMutations, hasTargetedEffect, abilityIsLive, evaluateCondition, namesCard, mandatoryReflexive, isGraveyardReturnAbility } from './abilities';
+import { zoneKey, asSeat, opponentsOf, findPermanent, liveSeats, seatsOf } from './seats';
 import { goadersOf } from './goad';
 import { ownerOf } from './ownership';
 import { ownCommanderCreatures } from './commanderGrants';
@@ -37,7 +40,7 @@ import { isSaddled } from './saddle';
 import {linkedCastCard} from './linkedCastExile';
 import { effectiveTypeLine } from './replacements';
 import { hasKeyword, hasKeywordWithStatics } from '../services/rules';
-import { creatureTypeNames } from './creatureTypeEffects';
+import { creatureTypeNames, CREATURE_TYPES } from './creatureTypeEffects';
 // 2A — the positional turn clock the once-per-turn latch is keyed by.
 import { turnOrdinal, hasSeating, normalizeStep, extraTurnTag, isFirstUpkeep } from './phases';
 // 3D — the 'compiledAudience' resumer (plan §9.3): a parked CHOOSE_PLAYER
@@ -49,6 +52,8 @@ import { registerResumer } from './resumers';
 import { applyMutations as applyMutationsModule } from './mutations';
 import { entryBatchShapeOf, leaveBatchShapeOf, qualifyingBatch, batchFromGraveyard } from './battlefieldBatch';
 import {hasToxic} from './toxic';
+import { graveyardArrivalEffect } from './graveyardTriggerShape';
+import { GRAVEYARD_CARD_ARRIVED, GRAVEYARD_CARD_LEFT, graveyardCardWatchOf, graveyardCardMatches } from './graveyardCardTriggers';
 
 const lower = (s) => String(s || '').toLowerCase();
 const typeOf = (card,state=null) => lower(state?effectiveTypeLine(card,computeStatics(state)):card?.typeLine);
@@ -110,6 +115,9 @@ const EVENT_PATTERNS = [
   // EDHREC cluster 329 — "… during your turn" (Kheru Goldkeeper).
   // EDHREC cluster 446 — and "artifact cards" (Imotekh the Stormlord).
   [/^whenever one or more (?:creature |artifact )?cards leave your graveyard(?: during your turn)?$/i, 'graveyardLeft'],
+  // … and one event for each card (graveyardCardTriggers.js).
+  [GRAVEYARD_CARD_ARRIVED, 'graveyardCardArrived'],
+  [GRAVEYARD_CARD_LEFT, 'graveyardCardLeft'],
   // EDHREC cluster 131 — the Ring (CR 701.54).
   [/^when(?:ever)? the ring tempts you$/i,'ringTempts'],
   // EDHREC cluster 279 — Selfless Squire (the replacement layer reports it).
@@ -148,7 +156,8 @@ const EVENT_PATTERNS = [
   [/\bbecomes level \d+\b/i,'classLevel'],
   // EDHREC cluster 281 — a Room's door (engine/rooms.js).
   [/^when you unlock this door$/i,'doorUnlocked'],
-  [/\bbecomes untapped\b/i, 'untapped'],
+  [/\bbecomes? untapped\b/i, 'untapped'],
+  [/\bbecomes? tapped\b/i, 'becameTapped'],
   // EDHREC cluster 349 — and a Food, a Treasure or a Blood (Trail of Crumbs).
   [/^whenever (?:you|a player|an opponent) sacrifices? (?:a|an) (?:permanent|token|Clue|Food|Treasure|Blood)$/i,'sacrificed'],
   // EDHREC cluster 548 — "When you sacrifice a Clue" (Daring Sleuth), and a
@@ -421,6 +430,7 @@ const EVENT_PATTERNS = [
 // tokens) you control deal combat damage to a player" (Yarus): the attackers
 // that connected, carried by the batch event, must include a qualifying one.
 // No attacker list on the event is the old reading (any connection).
+const isCreatureTypeWord = word => CREATURE_TYPES.some(t => t.toLowerCase() === word);
 export const combatBatchQualifierHolds = (trigger, attackers) => {
   // EDHREC cluster 301 — "… you control with power 7 or greater deal combat
   // damage to a player" (Tifa, Martial Artist): the power as the damage was dealt.
@@ -431,12 +441,49 @@ export const combatBatchQualifierHolds = (trigger, attackers) => {
   if (keyworded && Array.isArray(attackers)) return attackers.some(a => (a.combatKeywords || []).includes(keyworded[1].toLowerCase()));
   const m = String(trigger || '').match(/^whenever one or more (.+?) you control deal combat damage to a player/i);
   if (!m || !Array.isArray(attackers)) return true;
-  const words = m[1].toLowerCase().split(/\s+/).filter(w => !/^(?:creatures?|other)$/.test(w));
-  if (!words.length) return true;
-  const typeWord = (a, w) => [w, w.replace(/s$/, ''), w.replace(/ves$/, 'f')].some(t => new RegExp(`\\b${t}\\b`, 'i').test(a.typeLine || ''));
-  return attackers.some(a => words.every(w => w === 'face-down' ? !!(a.faceDown && a.faceDownFront)
-    : /^tokens?$/.test(w) ? !!a.isToken : /^nontoken$/.test(w) ? !a.isToken : typeWord(a, w)));
+  // "Ninja or Rogue creatures": either kind will do.
+  const kinds = m[1].toLowerCase().split(/,? or |, /).map(kind => kind.split(/\s+/).filter(w => !/^(?:creatures?|other)$/.test(w)));
+  if (kinds.some(words => !words.length)) return true;
+  // "Allies", "Elves"; and the five kinds an outlaw is (CR 700.12).
+  const typeWord = (a, w) => { const forms = [w, w.replace(/s$/, ''), w.replace(/ves$/, 'f'), w.replace(/ies$/, 'y'), ...(/^outlaws?$/.test(w) ? ['assassin', 'mercenary', 'pirate', 'rogue', 'warlock'] : [])];
+    return forms.some(t => new RegExp(`\\b${t}\\b`, 'i').test(a.combatTypeLine || a.typeLine || '')) ||
+      (a.combatKeywords || []).includes('changeling') && forms.some(isCreatureTypeWord); };
+  return attackers.some(a => kinds.some(words => words.every(w => w === 'face-down' ? !!(a.faceDown && a.faceDownFront)
+    : /^tokens?$/.test(w) ? !!a.isToken : /^nontoken$/.test(w) ? !a.isToken
+      // "Non-Human creatures" (Keeper of Fables).
+      : /^non-/.test(w) ? !typeWord(a, w.slice(4)) : typeWord(a, w))));
 };
+
+// The patterns above that name a WHOLE phrase, from its first word to its last
+// with no open part: triggerMatches answers each by those very words, so a
+// phrase one of them takes is fully read. (An open "[A-Z][^,]*?" stands for the
+// card's own name, which wholePhraseRead is handed as "this creature".)
+const WHOLE_PHRASES = EVENT_PATTERNS
+  .map(([re]) => [re.source.replaceAll('|[A-Z][^,]*?', ''), re.flags])
+  .filter(([source]) => source.startsWith('^') && source.endsWith('$') && !/\.[+*]|\[\^/.test(source))
+  .map(([source, flags]) => new RegExp(source, flags));
+const WHOLE_COMPOUNDS = [
+  /^whenever an opponent attacks you with two or more creatures, draws their second card each turn, or casts their second spell each turn$/i,
+  /^whenever an opponent who controls an artifact named .+? (?:draws a card|gains life) during their turn$/i,
+  /^whenever you copy an? (?:instant|sorcery|instant or sorcery) spell$/i,
+  /^whenever you create or sacrifice a token$/i,
+  /^whenever you put one or more counters on a permanent or player$/i,
+  /^whenever you get one or more \{E\}(?: during your turn)?$/i,
+  /^whenever an opponent sacrifices a nontoken permanent or discards a permanent card$/i,
+  /^at the beginning of each of your main phases$/i,
+  /^whenever (?:two|three|four|five|\d+) or more creatures you control attack a player$/i,
+  /^whenever you attack a player with one or more equipped creatures$/i,
+  /^whenever you attack a player with one or more creatures with power \d+ or greater$/i,
+  /^when(?:ever)? this creature enters and whenever an opponent draws a card except the first one they draw in each of their draw steps$/i,
+  /^whenever an opponent draws a card except the first one they draw in each of their draw steps$/i,
+  /^whenever one or more cards are put into exile from your library and\/or your graveyard$/i,
+  HOST_DEPARTURE_RETURN, /^a lore counter is put on this saga$/i,
+  /^when this creature enters or the creature it haunts dies$/i, /^when the creature this card haunts dies$/i
+];
+/** Is this phrase, its own name said as "this creature", one a matcher arm reads whole? */
+export const wholePhraseRead = (text) => WHOLE_PHRASES.some(re => re.test(text)) || WHOLE_COMPOUNDS.some(re => re.test(text)) ||
+  isMagecraftTrigger(text) || !!entryBatchShapeOf(text) || !!leaveBatchShapeOf(text) || !!attackDeclarationOf(text) || !!activationTriggerOf(text) ||
+  /^whenever you attack with this creature and another legendary creature$/i.test(text) || OPPONENT_ATTACKS_YOU_RE.test(text);
 
 export const triggerEventOf = (condition) => {
   const text = String(condition || '');
@@ -473,8 +520,15 @@ export const castStatQualifierOf = (trigger) => {
   return { stat, test: n => allowed.includes(n) };
 };
 
-export const triggerEventsOf = (condition) => {
-  const text = String(condition || '');
+// "When this creature enters and whenever you fully unlock a Room": two
+// conditions of one ability, each heard on its own events (CR 603.2). "It" in
+// the second half is the permanent the first half names.
+const AND_WHEN = /,? and (?=(?:when(?:ever)?|at the beginning) )/i;
+const triggerHalvesOf = (text) => {
+  if (!AND_WHEN.test(text) || ENTERS_AND_CAST_RE.test(text) || WHOLE_COMPOUNDS.some(re => re.test(text))) return null;
+  return text.split(AND_WHEN).map((half, i) => i ? half.replace(/^(when(?:ever)?) it(?= )/i, '$1 this creature').replace(/\bsacrifice it$/i, 'sacrifice this creature').replace(/^w/, 'W') : half);
+};
+const patternEventsOf = (text) => {
   // EDHREC cluster 409 — the batch forms (battlefieldBatch.js). A riderless
   // "one or more … enter" is the entry batch's; with "This ability triggers
   // only once each turn" it stays the etb event's — the matcher reads the rider.
@@ -503,7 +557,6 @@ export const triggerEventsOf = (condition) => {
   if (/^whenever you get one or more \{E\}(?: during your turn)?$/i.test(text)) return ['playerCountersPlaced'];
   // EDHREC cluster 165 — Tergrid: an opponent's sacrifice or discard.
   if (/^whenever an opponent sacrifices a nontoken permanent or discards a permanent card$/i.test(text)) return ['sacrificed', 'discard'];
-  if (/^when (?:this creature|.+?) enters(?: the battlefield)? and at the beginning of your upkeep$/i.test(text)) return ['etb', 'upkeep'];
   // EDHREC cluster 290 — "At the beginning of each of your main phases" (Frontier Siege's Khans): both of them.
   if (/^at the beginning of each of your main phases$/i.test(text)) return ['firstMain', 'secondMain'];
   if (/^whenever this creature attacks or becomes the target of a spell an opponent controls$/i.test(text)) return ['attack', 'becameTarget'];
@@ -545,6 +598,8 @@ export const triggerEventsOf = (condition) => {
   if (/\benters or becomes monstrous\b/i.test(text)) return ['etb', 'becameMonstrous'];
   // EDHREC cluster 534 — "Whenever this creature enters or transforms into Huntmaster of the Fells".
   if (/^when(?:ever)? this creature enters or transforms into .+$/i.test(text)) return ['etb', 'transformed'];
+  // "When this creature transforms into Blightsower Thallid or dies".
+  if (/^when(?:ever)? this creature transforms into .+ or dies$/i.test(text)) return ['transformed', 'dies'];
   // EDHREC — Orcish Bowmasters: "When this creature enters and whenever an
   // opponent draws a card except the first one they draw in each of their
   // draw steps" — one trigger on two events, each half with its own scope
@@ -565,6 +620,38 @@ export const triggerEventsOf = (condition) => {
   return one ? [one] : [];
 };
 
+const heardAs = new Map();
+const ONE_BY_ONE = ['etb', 'landfall', 'dies', 'leavesBattlefield', 'damageDealt', 'damageReceived', 'becameTarget', 'untapped', 'becameTapped', 'block', 'becomesBlocked'];
+/**
+ * How a phrase is heard: `parts`, the single triggers a compound one is asked
+ * as; `read`, the events the reader (triggerReading.js) names for a wording no
+ * pattern above knows; and `events`, all of them together. A phrase the
+ * patterns already place keeps their answer.
+ */
+// A verb names the events that may tell it; `all` of them when it is two halves.
+const delivered = (verb, events) => verb.events[verb.all ? 'every' : 'some'](e => events.includes(e));
+const hearingOf = (text) => {
+  const known = heardAs.get(text);
+  if (known) return known;
+  const reading = readTriggerPhrase(text), patterns = patternEventsOf(text), verbs = reading.clauses.flatMap(c => c.verbs);
+  const whole = wholePhraseRead(text);
+  const agree = whole || verbs.every(v => delivered(v, patterns)) && patterns.every(e => verbs.some(v => v.events.includes(e))) &&
+    // "One or more" on an event told object by object would be a trigger for each.
+    !(reading.many && patterns.every(e => ONE_BY_ONE.includes(e)));
+  const halves = triggerHalvesOf(text), parts = halves || (!reading.unread && !agree ? reading.parts : null);
+  let heard = { parts: null, read: null, events: patterns, whole };
+  if (parts) {
+    const each = parts.map(part => hearingOf(part).events);
+    if (each.every(events => events.length)) heard = { parts, read: null, events: [...new Set(each.flat())] };
+  } else if (!reading.unread && !agree && reading.hears) heard = { parts: null, read: reading.hears, events: reading.hears, many: reading.many };
+  if (heardAs.size > 20000) heardAs.clear();
+  heardAs.set(text, heard);
+  return heard;
+};
+export const triggerEventsOf = (condition) => hearingOf(String(condition || '')).events;
+/** Is this a wording no pattern of the bus knows, so that only the reader can say it was heard? */
+export const heardByReader = (condition) => { const { read, parts } = hearingOf(String(condition || '')); return !!(read || parts); };
+
 /**
  * Whose events does this condition listen to?
  *   'self'     — "When ~ enters/dies/attacks"
@@ -582,21 +669,131 @@ export const damageSubjectOf = (condition) => {
   const m = text.match(/^(when(?:ever)?\s+.+?)\s+(?:deals?\b[^.]*?\bdamage\b|is dealt\b)/i);
   return m ? m[1] : text;
 };
+// "Whenever you cast a spell that targets this creature": the spell is any
+// spell, and "creature", "you control" or "an opponent" after "that targets"
+// are said of its target (engine/triggerChecks.js asks them).
+const spokenOf = (condition) => damageSubjectOf(condition).replace(/(\bspells?) (?:that targets?|with|whose) .*$/i, '$1');
+
+/**
+ * The words of a trigger nobody enforces, or '' when every one is read: the
+ * phrase is one a matcher arm takes whole, or engine/triggerReading.js reads it
+ * and each of its events is one the bus delivers for it. The keyword modules
+ * write their own trigger strings, and a trigger with no event here belongs to
+ * the reader that named its shape.
+ */
+export const unreadTriggerWords = (ability, card = null) => {
+  if (ability?.kind !== 'triggered' || ability.reflexive || !ability.trigger) return '';
+  const text = String(ability.trigger), { events, parts } = hearingOf(text), reading = readTriggerPhrase(text, card);
+  if (wholePhraseRead(reading.text) || wholePhraseRead(text.trim())) return '';
+  if (phraseOfItsOwn(card, ability)) return '';
+  if (parts) return parts.map(trigger => unreadTriggerWords({ ...ability, trigger }, card)).find(Boolean) || '';
+  if (reading.unread) return reading.unread;
+  if (!events.length) return text;
+  if (reading.many && !reading.hears && events.every(e => ONE_BY_ONE.includes(e)) && !ability.oncePerTurn) return text;
+  const verbs = reading.clauses.flatMap(c => c.verbs);
+  const deaf = verbs.find(v => !delivered(v, events));
+  if (deaf) return deaf.words;
+  return events.every(e => verbs.some(v => v.events.includes(e))) ? '' : text;
+};
+
+// Only an ability word or a flavour name and its dash may stand before the
+// "When" (CR 207.2c); anything else there says when, and nobody reads it. A
+// name is printed Like This; an ability word of several words, like this.
+const ABILITY_WORDS = /^(?:council['’]s dilemma|fateful hour|fathomless descent|join forces|max speed|pack tactics|secret council|seek out|spell mastery|strange new worlds|tempting offer|will of the (?:council|planeswalkers))$/i;
+const LIMITING = /(?<![-\p{L}])(?:only|unless|except|until|while|during|if|as long as|never|once)(?![-\p{L}])/iu;
+const SMALL_WORD = /^(?:an?|the|of|in|on|to|and|or|for|from|with|at|by|is|it|as|into|than|be|but|nor|upon|vs|de|la|du)$/;
+const BEFORE_WHEN = /^(?:(?:• ?)?[^—]{1,60} — )?(?:(?:as long as|if|while|during|unless|only|once|except|after|before)\b[^.—"“]*?, )?(?=(?:when|whenever|at the beginning)\b)/i;
+const onlyAName = words => ABILITY_WORDS.test(words) || !LIMITING.test(words) && !words.split(/\s+/).slice(1).some(w => /^\p{Ll}/u.test(w) && !SMALL_WORD.test(w));
+const wordsBefore = ({ kind, raw, trigger }) => {
+  const at = kind === 'triggered' && raw && trigger ? raw.toLowerCase().indexOf(trigger.toLowerCase()) : 0;
+  // A trigger told in other words than the card's (its own name for "this creature") is looked for by its "When".
+  const lead = at < 0 ? BEFORE_WHEN.exec(raw)?.[0] || '' : raw?.slice(0, at) || '';
+  const said = /^(?:(?:• ?)?([^—]{1,60}) — )?(?:when(?:ever)? )?$/i.exec(lead);
+  return said && (!said[1] || onlyAName(said[1])) ? '' : lead.trim();
+};
+// "Whenever …, except the first one each turn, …": the comma did not end what it says of its event.
+const wordsAfter = ({ kind, effectText }) => (kind === 'triggered' && /^(?:except|unless|other than|but|only)\b[^,.]*/i.exec(effectText || '')?.[0]) || '';
+const latchesByPhrase = (trigger, card) => / for the first time /i.test(trigger) &&
+  readTriggerPhrase(trigger, card).clauses.some(clause => clause.conds.some(c => c.latch || c.of?.some(o => o.latch)));
+
+/**
+ * A compiled trigger with its phrase settled (`overlooked`: words of its "if"
+ * nobody enforces): the ability as it is when every
+ * word is read, with the card's own name said as "this creature" when only that
+ * lets it be read, and otherwise UNREAD — no effect of it is carried out on its
+ * own (CR 603.1), and `unreadTrigger` keeps the words nobody enforces.
+ */
+export const settleTrigger = (ability, card, overlooked = '') => {
+  const around = wordsBefore(ability) || wordsAfter(ability) || overlooked, left = unreadTriggerWords(ability, card) || around;
+  // "For the first time each turn" of its own event is the once-a-turn latch.
+  if (!left) return !ability.oncePerTurn && ability.trigger && latchesByPhrase(ability.trigger, card) ? { ...ability, oncePerTurn: true } : ability;
+  const plain = readTriggerPhrase(ability.trigger, card).text;
+  if (!around && plain !== ability.trigger && !unreadTriggerWords({ ...ability, trigger: plain }, card)) return { ...ability, trigger: plain };
+  return unreadAbility(ability, left);
+};
+
+// "Whenever a creature dies or a creature card is put into a graveyard from a
+// library" (Dreadhound): two events, and one of them is read. Either half
+// triggers on its own (CR 603.2), so the known one stands without the other —
+// unless words of one bind both ("during", "for the first time"), or what
+// follows the "or" has no event of its own ("a player or planeswalker with …").
+const EVENT_VERB = /\b(?:is|are|becomes?|enters?|leaves?|dies|attacks?|blocks?|casts?|activates?|cycles?|plays?|puts?|deals?|draws?|discards?|sacrifices?|mutates?|transforms?|solves?|taps?|untaps?|mills?)\b/i;
+const SAID_OF_BOTH = /\b(?:during|while|until|unless|if|first|second|third|each turn|this turn|this combat|one or more|isn['’]t blocked)\b/i;
+/** The half of an "X or Y" trigger that is read, and the other as a trigger of its own; null when there is no such half. */
+export const understoodHalf = (ability, card) => {
+  const said = readTriggerPhrase(ability.trigger, card).text, first = /^(?:when(?:ever)?|at) /i.exec(said)?.[0];
+  if (!first || ability.oncePerTurn || SAID_OF_BOTH.test(said) || !unreadTriggerWords(ability, card)) return null;
+  const read = trigger => !unreadTriggerWords({ ...ability, trigger }, card);
+  for (const m of said.matchAll(/,? (?:or|and(?= when(?:ever)? )) /gi)) {
+    let a = said.slice(0, m.index), b = said.slice(m.index + m[0].length);
+    const verb = EVENT_VERB.exec(a.slice(first.length)), own = EVENT_VERB.exec(b);
+    if (!own) continue;
+    if (!/^when(?:ever)? /i.test(b)) {
+      // One verb for two subjects, or one object for two verbs ("When you cast or cycle this card").
+      if (!verb && !/^at /i.test(first)) a = `${a} ${b.slice(own.index)}`.replace(/\byou becomes\b/i, 'you become');
+      else if (/\b(?:casts?|cycles?|plays?|sacrifices?|discards?)$/i.test(a)) a += b.slice(own.index + own[0].length);
+      b = (own.index === 0 && verb ? first + a.slice(first.length, first.length + verb.index) : first) + b;
+    }
+    if (read(a) !== read(b)) return read(a) ? { trigger: a, other: b } : { trigger: b, other: a };
+  }
+  return null;
+};
+
+// What an unread trigger keeps: which ability it is, where it stands on its
+// card, and what may still say no to it. Everything a reader made of its
+// effect goes with the effect. This names what stays, so a field some reader
+// adds one day cannot outlive the modes or targets it speaks of.
+const KEPT_WHEN_UNREAD = ['id', 'source', 'raw', 'kind', 'timing', 'trigger', 'effectText', 'keyword', 'scope', 'derived', 'commanderGrant', 'stage',
+  'oncePerTurn', 'interveningIf', 'maxSpeed', 'infinity'];
+const unreadAbility = (ability, words) => ({
+  ...Object.fromEntries(KEPT_WHEN_UNREAD.filter(key => key in ability).map(key => [key, ability[key]])),
+  costs: [], targetSpec: null, effects: [{ kind: 'unparsed', raw: ability.raw || ability.effectText || '' }], confidence: 'unparsed', unreadTrigger: words
+});
 
 export const triggerScopeOf = (condition, card) => {
   // EDHREC cluster 141 (review) — a turn qualifier is WHEN, not WHO: "whenever
   // you cast your first spell during each opponent's turn" (Alela) is your
   // cast; the turn gate in triggerMatches reads the phrase.
-  const text = damageSubjectOf(condition).replace(/\s*\bduring (?:your|each opponent['’]s|an opponent['’]s|their|each player['’]s) turns?\b/gi, '');
+  // Whose spell or ability aims is not whose trigger it is: "whenever this
+  // creature becomes the target of a spell an opponent controls" (Frost Titan)
+  // is this creature's (triggerChecks.js asks who controls what targets it).
+  const text = spokenOf(condition).replace(/\s*\bduring (?:your|each opponent['’]s|an opponent['’]s|their|each player['’]s) turns?\b/gi, '')
+    .replace(/\b(becomes? the target of) .+?\b(?:an opponent controls|your opponents control|you control)$/i, '$1')
+    // Nor is it whose planeswalker is attacked (Gahiji, Honored One).
+    .replace(/(\battacks? .+?) or a planeswalker (?:an opponent controls|your opponents control)$/i, '$1');
   // 0.7.3 S3 — "whenever enchanted/equipped creature …" binds to the HOST
   // the listener is attached to, never to any creature that fits the noun.
   // Checked first: it is the most specific claim a condition can make.
-  if (/\b(?:enchanted|equipped)\s+(?:creature|permanent)\b/i.test(text)) return 'host';
+  // "An enchanted creature you control" (Kestia, Ellivere) is any such creature, not a host of the listener.
+  if (/\b(?<!\bdealt damage by |\ban |\banother )(?:enchanted|equipped)\s+(?:creature|permanent)\b/i.test(text)) return 'host';
   // 0.7.19 — the PLAYER-enchanting sibling (Maddening Hex's Curse). Checked
   // beside 'host' and ahead of everything else for the same reason: it is the
   // most specific claim the condition can make, and without it the generic
   // rules below fall through to 'any' — which fires the Curse for a spell cast
   // by ANYBODY, including the Aura's own controller.
+  // "Whenever a creature attacks enchanted player" (Curse of Predation): the
+  // actor is whoever attacks; whom they attack, the reader asks.
+  if (/^whenever a creature attacks enchanted player$/i.test(text)) return 'any';
   if (/\benchanted\s+player\b/i.test(text)) return 'enchantedPlayer';
   // EDHREC cluster 383 — valiant: "whenever this creature becomes the target
   // of a spell or ability you control" — the "you control" is the spell's
@@ -607,6 +804,16 @@ export const triggerScopeOf = (condition, card) => {
   // "you control" names the planeswalker attacked, which the attack observer
   // reads off the declaration's defender.
   if (/^whenever a creature attacks you or a planeswalker you control$/i.test(text)) return 'any';
+  // "Whenever Kaalia attacks an opponent": the card alone, under any name it
+  // calls itself; the opponent is who it does it to. (Who aims at it is the
+  // event's own controller, so a target trigger keeps the words below.)
+  const read = /\btarget\b/i.test(text) && !/\bbecomes the target of$/i.test(text) ? null : readTriggerPhrase(condition, card);
+  if (read && !read.unread && read.clauses.length === 1 && read.clauses[0].subject.self && !read.clauses[0].subject.alts?.length && !read.clauses[0].subject.withOthers) return 'self';
+  // "… becomes the target of a spell or ability an opponent controls": those
+  // words are about the spell; the subject is still what the sentence starts
+  // with, one's own permanent or this very card (CR 603.2).
+  { const aimed = /^(.*?)\s+becomes the target of a spell(?: or ability)? an opponent controls$/i.exec(text);
+    if (aimed) return /\byou control\b/i.test(aimed[1]) ? 'ownSide' : /^whenever an? /i.test(aimed[1]) ? 'any' : 'self'; }
   if (/\bopponent\b|\banother player\b/i.test(text)) return 'opponent';
   if (/\byou control\b|\bunder your control\b/i.test(text)) return 'ownSide';
   // 0.7.15 ZH — "when you cast THIS SPELL" names the listener, not a side.
@@ -632,7 +839,9 @@ export const triggerScopeOf = (condition, card) => {
   const firstName = /legendary/i.test(card?.typeLine || '') ? epithet.split(/\s+of\s+/i)[0] : epithet;
   const selfRe = new RegExp(
     `when(?:ever)?\\s+(?:${escapeRe(cardName)}|${escapeRe(shortName)}|${escapeRe(firstName)}|this\\s+\\w+)\\b`, 'i');
-  if (cardName && selfRe.test(text)) return 'self';
+  // "This creature or another creature dies" is the listener's and everyone
+  // else's: the matcher's own arm answers for the listener.
+  if (cardName && selfRe.test(text)) return new RegExp(`${selfRe.source}\\s+(?:and\\/)?or\\s+(?:another|an?|one or more)\\b`, 'i').test(text) ? 'any' : 'self';
 
   return 'any';
 };
@@ -695,7 +904,7 @@ export const subjectTypeOf = (condition) => {
   // EDHREC cluster 141 — a damage condition's type word belongs to its
   // subject half: Phyrexian Obliterator's "a source deals damage to this
   // creature" is any source, not a creature.
-  const text = lower(damageSubjectOf(condition));
+  const text = lower(spokenOf(condition));
   // 0.6.0 E11b — a compound trigger's SUBJECT type is the one after
   // "another" ("this creature dies or another ARTIFACT you control is put
   // into a graveyard", Scrap Trawler): the first type word in the text is
@@ -707,10 +916,27 @@ export const subjectTypeOf = (condition) => {
   return SUBJECT_TYPES.find(t => new RegExp(`\\b${t}\\b`).test(text)) || null;
 };
 
+// "Another creature or planeswalker you control": a thing of either type.
+const TYPE_WORD = `(?:${SUBJECT_TYPES.join('|')})`;
+const TYPE_LIST = new RegExp(`\\b${TYPE_WORD}(?:(?:,? or |, )(?:another |an? )?${TYPE_WORD})+\\b`);
+const subjectTypesOf = (condition) => { const list = lower(spokenOf(condition)).replace(/\bthis \w+/g, '~').match(TYPE_LIST); return list ? SUBJECT_TYPES.filter(t => list[0].includes(t)) : [subjectTypeOf(condition)].filter(Boolean); };
+
 /**
  * Does one compiled triggered ability fire for this event?
  * ctx: { controller, subjectController, subject }
  */
+// "At the beginning of your upkeep, if you control three or more artifacts, …"
+// whose condition was read with the effect it stands before: it is asked as
+// the event happens all the same (CR 603.4), and again as the effect resolves.
+// Conditions on the table only; how the card was cast is its effect's to ask.
+const ASKED_TWICE = [undefined, 'creaturePower', 'differentPowersAtLeast', 'controlCommander', 'selfTapped', 'graveyardCount', 'handAtLeast', 'sourceNoCounters'];
+export const leadingIfHolds = (ability, card, state, controller) => {
+  const first = ability?.effects?.[0];
+  if (!state || first?.kind !== 'conditional' || first.live || first.otherwise?.length || !ASKED_TWICE.includes(first.condition?.kind) ||
+    !/^if\b/i.test(ability.effectText || '') || !/^if\b/i.test(first.raw || '')) return true;
+  return evaluateCondition(state, first.condition, controller, card);
+};
+
 export const interveningConditionHolds = (ability, ctx = {}) => {
   if (!ability?.interveningIf) return true;
   // EDHREC cluster 409 — Celes, Rune Knight: "if one or more of them entered
@@ -729,6 +955,8 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
   if(ability.interveningIf.kind==='giftPromised')return !!(ctx.subject||ctx.sourceCard)?.giftPromised;
   // EDHREC cluster 332 — "if it was kicked" (Skyclave Relic): the cast's kick on the entering object.
   if(ability.interveningIf.kind==='subjectKicked')return !!(ctx.subject||ctx.sourceCard)?.isKicked;
+  // "if you cast it", "if it was cast" (Tiamat, Wedding Ring): the entry's own stamp.
+  if(ability.interveningIf.kind==='subjectWasCast')return !!(ctx.subject||ctx.sourceCard)?.wasCast;
   // EDHREC cluster 537 — "with its {R} kicker" and "kicked twice": the kickers the cast paid, by cost.
   if(ability.interveningIf.kind==='subjectKickedWith')return ((ctx.subject||ctx.sourceCard)?.kickedWith||[]).includes(ability.interveningIf.cost);
   if(ability.interveningIf.kind==='subjectKickedTwice')return ((ctx.subject||ctx.sourceCard)?.kickedWith||[]).length>=2;
@@ -861,7 +1089,8 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
   if (ability.interveningIf.kind==='creatureDiedThisTurn')return !!ctx.state?.creatureDiedThisTurn;
   // EDHREC cluster 290 — a creature its controller controlled died this turn (the per-seat ledger, events.js).
   if (ability.interveningIf.kind==='creatureDiedUnderYouThisTurn')return (Number(ctx.state?.creatureDeathsBySeatThisTurn?.[ctx.controller])||0)>0;
-  if (ability.interveningIf.kind === 'boardCondition') return evaluateCondition(ctx.state,ability.interveningIf.condition,ctx.controller,ctx.subject);
+  if (ability.interveningIf.kind === 'boardCondition') return evaluateCondition(ctx.state,ability.interveningIf.condition,ctx.controller,
+    ability.interveningIf.ofSource ? sourceForCondition(ctx) || ctx.sourceCard : ctx.subject);
   if (ability.interveningIf.kind === 'isMonarch') return !!ctx.controller && ctx.state?.monarch === ctx.controller;
   // EDHREC — Boromir: "if no mana was spent to cast it". The cast event's
   // payload says whether the payment moved any mana (both cast paths stamp
@@ -923,15 +1152,29 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // its controller owns and controls has it, and "this creature" is that
   // commander (a self trigger listens for the commander as its subject).
   if (ability.scope === 'ownCommander') {
-    const hosts = ctx.state && ctx.controller ? ownCommanderCreatures(ctx.state, ctx.controller) : [];
+    // The commander that died of this event still had the ability (CR 603.10a).
+    const hosts = ctx.state && ctx.controller ? ownCommanderCreatures(ctx.before || ctx.state, ctx.controller) : [];
     const own = /^(?:when|whenever) this creature\b/i.test(ability.trigger || '');
     return hosts.some(host => triggerMatches({ ...ability, scope: own ? 'self' : undefined }, host, eventType, ctx));
   }
   if (!(ability.grantedDamageTokens?eventType==='damageDealt':triggerEventsOf(ability.trigger).includes(eventType))) return false;
+  const heard = hearingOf(String(ability.trigger || ''));
+  if (heard.parts) return heard.parts.some(trigger => triggerMatches({ ...ability, trigger }, card, eventType, ctx));
+  // "Whenever one or more creatures die", whoever controls them: the first
+  // event of the batch carries them all (events.js asOneDeparture).
+  if (eventType === 'leftBatch' && Array.isArray(ctx.all) && !/\bcontrols?\b/i.test(ability.trigger)) {
+    if (!ctx.all.length) return false;
+    ctx = { ...ctx, left: ctx.all };
+  }
+  // Every word of the phrase, asked as the event happens (engine/triggerChecks.js).
+  // The arms below re-read a stacked trigger at resolution, when a condition
+  // on the event is no longer asked.
+  if (ctx.happening && !ability.unreadTrigger && !triggerReadingHolds(ability, card, eventType, ctx)) return false;
   // EDHREC cluster 409 — a batch trigger hears its batch once, however many
   // permanents it names entered or left together: its controller's, by the
-  // printed qualifier, "other" never counting the listener itself.
-  {
+  // printed qualifier, "other" never counting the listener itself. (A batch
+  // only the reader words was counted by it above.)
+  if (!heard.read) {
     const entry = entryBatchShapeOf(ability.trigger);
     // EDHREC cluster 533 — a once-each-turn trigger that reads its batch
     // (Twilight Diviner's "one of them") hears the batch, not each entry.
@@ -948,6 +1191,7 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // entry's own zone, its controller's hand (ninjutsu; a put from hand).
   if (ability.entersFromHand && !(eventType === 'etb' && ctx.from?.zone === 'Hand' && ctx.from?.seat === ctx.controller)) return false;
   if (!interveningConditionHolds(ability, {...ctx,sourceCard:card})) return false;
+  if (ctx.happening && !leadingIfHolds(ability, card, ctx.state, ctx.controller)) return false;
   // EDHREC cluster 233 — training: another attacker of this controller with greater power.
   if (ability.keyword === 'training' && eventType === 'attack' && !trainingPartnerAttacks(card, ctx)) return false;
   // EDHREC cluster 232 — "Max speed — Whenever …" triggers only at max speed.
@@ -965,6 +1209,12 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // (Combat Celebrant) is spent once the object has been exerted this turn.
   if (eventType === 'attack' && /\battacks for the first time each turn$/i.test(ability.trigger || '') && ctx.firstAttackThisTurn === false) return false;
   if (ability.exertGate && card?.exertedThisTurn) return false;
+  // "One or more …" is told of them together, or, when it triggers only once
+  // each turn, of each: the first one is the trigger.
+  if (heard.many && !['attack', 'becameTapped'].includes(eventType) && ONE_BY_ONE.includes(eventType) !== !!ability.oncePerTurn) return false;
+  // A wording only the reader knows has been asked in full above, and none of
+  // the arms below is about it.
+  if (heard.read) return true;
 
   const { controller, subjectController, subject } = ctx;
   // EDHREC cluster 434 — Wedding Ring: the drawing or gaining player is an
@@ -1083,7 +1333,7 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if(eventType==='transformed'){
     // EDHREC cluster 548 — the creature this Equipment is attached to (Neglected Heirloom).
     if(/^when(?:ever)? equipped creature transforms$/i.test(ability.trigger||''))return !!subject&&!!card.attachedTo&&card.attachedTo===subject.instanceId;
-    const face=/\btransforms into (.+)$/i.exec(ability.trigger||'')?.[1].trim().toLowerCase();
+    const face=/\btransforms into (.+?)(?: or dies)?$/i.exec(ability.trigger||'')?.[1].trim().toLowerCase();
     const shown=String(card.transformFaceIndex===1?card.name:String(card.name||'').split(' // ')[0]).toLowerCase();
     return !!subject&&subject.instanceId===card.instanceId&&!!face&&face===shown;
   }
@@ -1223,7 +1473,9 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     ((ctx.departureZone??ctx.payload?.departureZone)!=='exile'||subject?.instanceId!==card?.instanceId))return false;
   const drawIndex = ctx.drawIndex ?? ctx.payload?.drawIndex;
   const firstOfDrawStep = ctx.firstOfDrawStep ?? ctx.payload?.firstOfDrawStep;
-  if (ability.drawOrdinal && (eventType !== 'draw' || drawIndex !== ability.drawOrdinal)) return false;
+  if (ability.drawOrdinal && eventType === 'draw' && drawIndex !== ability.drawOrdinal) return false;
+  // "… except the first one they draw in each of their draw steps": that draw is no such event (CR 603.2, 504.1).
+  if (eventType === 'draw' && firstOfDrawStep === true && /^whenever an opponent draws a card except the first one they draw in each of their draw steps$/i.test(ability.trigger || '')) return false;
   // EDHREC cluster 239 — Wiretapping's "first card during each of your draw steps".
   if (/^whenever you draw your first card during each of your draw steps$/i.test(ability.trigger || ''))
     return eventType === 'draw' && !!controller && subjectController === controller && firstOfDrawStep === true;
@@ -1250,6 +1502,9 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // blue spell". The spell's colours as it was cast (a colour-setting effect on
   // it included); a cast with no spell to read is no match.
   if (eventType === 'cast') {
+    // A spell being cast is on the stack: only what speaks of the spell itself
+    // hears its casting, not what the permanent will do (CR 113.6, 113.6h).
+    if (subject && card?.instanceId && subject.instanceId === card.instanceId && !/\bthis (?:spell|card)\b/i.test(ability.trigger || '')) return false;
     const colourCast = /\bcasts? an? (colorless|multicolored|monocolored|white|blue|black|red|green) spell\b/i.exec(ability.trigger || '');
     if (colourCast) {
       if (!subject) return false;
@@ -1328,14 +1583,14 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     if (eventType === 'combatDamageToPlayer' && /^whenever a creature you control with toxic deals combat damage to a player$/i.test(t) && !(subject && hasToxic(subject, statics)))
       return false;
     const subtypeEtb = /^whenever (?:a|an|another) (?:nontoken )?([A-Z][\w-]*)(?: you control)? enters(?: the battlefield)?$/i.exec(t);
-    if (eventType === 'etb' && subtypeEtb && !['creature', 'permanent', 'artifact', 'enchantment', 'land', 'planeswalker', 'token', 'battle', 'commander'].includes(subtypeEtb[1].toLowerCase())) {
+    if (eventType === 'etb' && subtypeEtb && !['creature', 'permanent', 'artifact', 'enchantment', 'land', 'planeswalker', 'token', 'battle', 'commander', 'outlaw'].includes(subtypeEtb[1].toLowerCase())) {
       const sub = subtypeEtb[1].toLowerCase();
       if (/^whenever (?:a|an|another) nontoken /i.test(t) && subject?.isToken) return false;
       if (!(subject && (creatureTypeNames(subject, statics).some(n => n.toLowerCase() === sub) || new RegExp(`\\b${sub}\\b`, 'i').test(effectiveTypeLine(subject, statics)))))
         return false;
     }
     const subtypeHit = /^whenever (?:a|an|another) ([a-z][\w-]*) you control deals combat damage to a player$/i.exec(t);
-    if (eventType === 'combatDamageToPlayer' && subtypeHit && !['creature', 'permanent', 'artifact', 'token'].includes(subtypeHit[1].toLowerCase()) &&
+    if (eventType === 'combatDamageToPlayer' && subtypeHit && !['creature', 'permanent', 'artifact', 'token', 'outlaw'].includes(subtypeHit[1].toLowerCase()) &&
         !(subject && creatureTypeNames(subject, statics).some(n => n.toLowerCase() === subtypeHit[1].toLowerCase())))
       return false;
     if (eventType === 'dies' && /^whenever a commander an opponent controls dies$/i.test(t) && !(subject?.isCommander || ctx.subjectLastKnown?.isCommander))
@@ -1373,6 +1628,9 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
       return n >= shape.min && (shape.max == null || n <= shape.max);
     }
   }
+  // The arrivals with a reader of their own (Bloodchief Ascension) trigger there.
+  if (['graveyardCardArrived', 'graveyardCardLeft'].includes(eventType)) return !graveyardArrivalEffect(ability) && graveyardCardMatches(graveyardCardWatchOf(ability.trigger), eventType,
+    { controller, owner: subjectController, subject, from: ctx.from ?? ctx.payload?.from, activePlayer: ctx.state?.activePlayer, listenerId: card?.instanceId });
   // EDHREC cluster 168 — your graveyard, and "creature cards" when it says so.
   if (eventType === 'graveyardLeft') return subjectController === controller &&
     (!/\bcreature cards\b/i.test(ability.trigger || '') || (ctx.creatureCount ?? ctx.payload?.creatureCount ?? 0) > 0) &&
@@ -1630,6 +1888,8 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // EDHREC cluster 383 — valiant: a spell or ability its controller controls.
   if (eventType === 'becameTarget' && /\bbecomes the target of a spell or ability you control\b/i.test(ability.trigger || '') &&
       ctx.sourceSide != null && ctx.sourceSide !== controller) return false;
+  if (eventType === 'becameTarget' && /\bbecomes the target of a spell(?: or ability)? an opponent controls\b/i.test(ability.trigger || '') &&
+      ctx.sourceSide != null && ctx.sourceSide === controller) return false;
   if (eventType === 'hauntedDies') {
     return !!subject && card?.haunting?.targetId === subject.instanceId &&
       (card.haunting.targetEnteredAt ?? null) === (subject.enteredAt ?? null);
@@ -1644,6 +1904,9 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if (scope === 'host') {
     if (eventType === 'dies' && /\bcreature\b/i.test(ability.trigger || '') && (subject?.phasedOut ||
       !/\bcreature\b/i.test(subject?.lastKnownTypeLine ?? effectiveTypeLine(subject, ctx.state && computeStatics(ctx.state))))) return false;
+    // "Whenever this creature or enchanted creature attacks" (Spiteful Returned).
+    // What a permanent gives to others in quotes is not said of itself.
+    if (!ability.derived && subject?.instanceId === card.instanceId && namesItself(ability.trigger, card, eventType)) return true;
     return !!subject && !!card.attachedTo && subject.instanceId === card.attachedTo;
   }
   // 0.7.19 — its PLAYER sibling. The event's actor is the enchanted player or
@@ -1651,12 +1914,15 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // nothing, exactly as an unattached 'host' listener does. The subject-type
   // gates below still run, which is what makes "a NONCREATURE spell" bind.
   if (scope === 'enchantedPlayer' &&
-      (!card?.attachedToPlayer || card.attachedToPlayer !== subjectController)) {
+      (!card?.attachedToPlayer || card.attachedToPlayer !== (eventType === 'attack' && /\battacks enchanted player\b/i.test(ability.trigger || '') ? ctx.defender : subjectController))) {
     return false;
   }
   if (scope === 'ownSide' && subjectController !== controller) return false;
   if (scope === 'opponent' && (/\binto an opponent['’]s graveyard\b/i.test(ability.trigger || '') ? ownerOf(subject, subjectController) === controller : subjectController === controller)) return false;
 
+  // "Whenever this creature or another creature with power 4 or greater you
+  // control enters": what follows "another" is asked of the others only.
+  if (subject?.instanceId === card.instanceId && namesItself(ability.trigger, card, eventType)) return true;
   if (excludesSelf(ability.trigger, card) && subject?.instanceId === card.instanceId) return false;
 
   // 0.8.4 S16 — "whenever you cast a spell OF THE CHOSEN TYPE" (Reflections
@@ -1678,8 +1944,15 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // a sorcery or a creature spell is no match.
   { const one = eventType === 'cast' && !castTypes ? /\bcasts? an? (instant|sorcery) spell\b/i.exec(ability.trigger || '') : null;
     if (one && subject && !new RegExp(`\\b${one[1].toLowerCase()}\\b`).test(typeOf(subject, ctx.state))) return false; }
-  const wantType = castTypes ? null : subjectTypeOf(ability.trigger);
-  if (wantType && subject && !(ability.interveningIf?.kind==='departedCounters'?lower(subject.lastKnownTypeLine||typeOf(subject,ctx.state)):typeOf(subject,ctx.state)).includes(wantType)) return false;
+  // Words read to the last one have had their types asked, "artifact creature
+  // or Vehicle" and "noncreature or Dragon spell" as they are joined; the two
+  // simpler gates below are for a condition nobody read.
+  const typesAsked = (ctx.happening || /\bor\b/i.test(ability.trigger || '') || !!subject?.lastKnownTypeLine) && !readTriggerPhrase(ability.trigger, card).unread;
+  const wantTypes = castTypes || typesAsked ? [] : subjectTypesOf(ability.trigger);
+  if (wantTypes.length && subject) {
+    const line = ability.interveningIf?.kind === 'departedCounters' ? lower(subject.lastKnownTypeLine || typeOf(subject, ctx.state)) : typeOf(subject, ctx.state);
+    if (!wantTypes.some(type => line.includes(type))) return false;
+  }
   // EDHREC cluster 145 (review) — "a permanent spell": an artifact, creature,
   // enchantment, planeswalker or battle spell (Tecutlan), never an instant.
   if (eventType === 'cast' && /\bpermanent spells?\b/i.test(ability.trigger || '') && subject &&
@@ -1703,7 +1976,7 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if (eventType === 'sacrificed' && subject && /\bsacrifices? a nontoken\b/i.test(ability.trigger || '') && subject.isToken) return false;
   // EDHREC cluster 165 — every negated type ("a noncreature, nonland card",
   // Bone Miser, Waste Not), not only the first.
-  const negs = [...String(ability.trigger || '').matchAll(/\bnon-?(creature|artifact|enchantment|land|planeswalker)\b/gi)];
+  const negs = typesAsked ? [] : [...spokenOf(ability.trigger).matchAll(/\bnon-?(creature|artifact|enchantment|land|planeswalker)\b/gi)];
   if (subject && negs.some(neg => typeOf(subject,ctx.state).includes(neg[1].toLowerCase()))) return false;
 
   return true;
@@ -1723,13 +1996,9 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
  *     and `activePlayer` are swapped together;
  *   - a seatless state (every two-seat game, save, scenario and fixture)
  *     keeps the 0.7.20 key `${turnNumber}:${activePlayer}` — byte-identical
- *     to the tree before this step. The mirror does not relabel that string
- *     (a latch stamped in the AI-played player seat's view names the view's
- *     chair), which is a standing 0.7.20 limit of the two-seat harness this
- *     step leaves as it found it: the bare ordinal would not fix it — without
- *     a `turnOrder` the mirror cannot rotate the seating, so the ordinal
- *     drifts by one between the chairs instead — and the fix is the state
- *     carrying its seating.
+ *     to the tree before this step. The mirror relabels the seat in it
+ *     (mirror.js, TURN_STAMP); the bare ordinal would drift by one between
+ *     the chairs, since without a `turnOrder` there is no seating to rotate.
  *
  * A state with no turn is a probe, not a game, and never suppresses.
  */
@@ -1745,7 +2014,8 @@ const onceKeyOf = (ability, state) => ability?.oncePerTurn === 'ever' ? (state ?
 export const oncePerTurnSpent = (card, ability, state) => {
   if (!ability?.oncePerTurn) return false;
   const key = onceKeyOf(ability, state);
-  return !!key && card?.oncePerTurnFired?.[ability.id] === key;
+  return !!key && (card?.oncePerTurnFired?.[ability.id] === key ||
+    !!state.oncePerTurnGone?.some(g => g.key === key && g.abilityId === ability.id && g.cardId === card?.instanceId && g.enteredAt === (card?.enteredAt ?? null)));
 };
 
 /**
@@ -1756,18 +2026,32 @@ export const oncePerTurnSpent = (card, ability, state) => {
  * (CR 400.7), and the turn key makes it expire on its own.
  */
 export const stampOncePerTurn = (state, listener, side, abilities) => {
-  const once = (abilities || []).filter(a => a?.oncePerTurn && onceKeyOf(a, state));
+  // One nobody could read has only perhaps triggered: whoever judges it says so.
+  const once = (abilities || []).filter(a => a?.oncePerTurn && !a.unreadTrigger && onceKeyOf(a, state));
   if (once.length === 0 || !listener) return state;
   // Any seat's field; an unknown side reads the AI's, as this site always did.
   const fieldKey = zoneKey(asSeat(side, 'ai'), 'Battlefield');
   const field = state[fieldKey] || [];
-  if (!field.some(c => c.instanceId === listener.instanceId)) return state;
+  // It left together with what it saw die (CR 603.10a: Morbid Opportunist in a
+  // sweep): the object is gone, so the game remembers it for the rest of them.
+  if (!field.some(c => c.instanceId === listener.instanceId)) return { ...state, oncePerTurnGone: [
+    ...(state.oncePerTurnGone || []).filter(g => once.some(a => onceKeyOf(a, state) === g.key)),
+    ...once.map(a => ({ cardId: listener.instanceId, enteredAt: listener.enteredAt ?? null, abilityId: a.id, key: onceKeyOf(a, state) }))] };
   return {
     ...state,
     [fieldKey]: field.map(c => c.instanceId === listener.instanceId
       ? { ...c, oncePerTurnFired: { ...(c.oncePerTurnFired || {}), ...Object.fromEntries(once.map(a => [a.id, onceKeyOf(a, state)])) } }
       : c)
   };
+};
+
+/** CR 603.2 — "Do this only once each turn", and it was declined: not done yet, so it may trigger again. */
+export const onceNotDone = (state, sourceId, ability) => {
+  const seat = ability?.onceDone ? findPermanent(state, sourceId)?.seat : null;
+  if (!seat) return state;
+  const fieldKey = zoneKey(seat, 'Battlefield');
+  return { ...state, [fieldKey]: state[fieldKey].map(c => c.instanceId === sourceId && c.oncePerTurnFired
+    ? { ...c, oncePerTurnFired: Object.fromEntries(Object.entries(c.oncePerTurnFired).filter(([id]) => id !== ability.id)) } : c) };
 };
 
 // EDHREC cluster 548 — "a non-Angel creature … dies" (Archangel Avacyn): did
@@ -1797,7 +2081,30 @@ export const matchTriggeredAbilities = (card, eventType, ctx = {}) =>
     // trigger rung's half of the same rule.
     .filter(a => a.stage?.kind==='chapter'&&eventType==='sagaChapter'?chapterReached(card,a,ctx.state,ctx.payload||ctx):abilityIsLive(card, a))
     .filter(a => !tokenBlocked(card, a))
+    .filter(a => !onlyFromGraveyard(card, a, ctx.state))
     .filter(a => triggerMatches(a, card, eventType, ctx));
+
+// CR 113.6m: "return this card from your graveyard" works in the graveyard only. The Bloodghast on the battlefield does
+// not trigger, and nobody pays {B} for the Forsaken Miner that is there already. Its own death still counts, and so does
+// what an Aura enchants leaving the battlefield (Genju of the Spires): the Aura goes to the graveyard for that.
+const ENCHANTED_LEAVES = /^When(?:ever)? enchanted [^,]+? (?:dies|leaves the battlefield|is put into a graveyard)\b/i;
+export const onlyFromGraveyard = (card, ability, state) => isGraveyardReturnAbility(ability) &&
+  !(ENCHANTED_LEAVES.test(ability.trigger || '') && /\bAura\b/.test(card.typeLine || '')) &&
+  !namesCard((/^When (.+?) dies$/.exec(ability.trigger || '') || [])[1] || '', card) &&
+  !!state && seatsOf(state).some(seat => (state[zoneKey(seat, 'Battlefield')] || []).some(c => c.instanceId === card.instanceId));
+
+/**
+ * Do the words of this trigger rule the event out? A definite no: the reader
+ * takes the phrase and the event does not meet it, or the matcher owns the
+ * wording and refuses. An arm that merely fails to find a phrase the reader
+ * takes is no such answer.
+ */
+export const triggerPhraseRefuses = (ability, card, eventType, ctx = {}) => {
+  if (ability.unreadTrigger) return false;
+  const heard = hearingOf(String(ability.trigger || ''));
+  if (heard.parts) return heard.parts.every(trigger => !triggerEventsOf(trigger).includes(eventType) || triggerPhraseRefuses({ ...ability, trigger }, card, eventType, ctx));
+  return heard.whole || heard.read ? !triggerMatches(ability, card, eventType, ctx) : !triggerReadingHolds(ability, card, eventType, ctx);
+};
 
 /**
  * 0.7.6 V4 — is this ability one a TOKEN can never satisfy? "if it isn't a
@@ -1845,7 +2152,9 @@ export const inlineRefused = (ability) => {
   // except the decision. Returning nothing sends the whole trigger to the
   // STACK (events.js), where the request channel exists. Same rule as the
   // search and reorder atoms, in the one rung that had no way to express it.
-  if ((ability.effects || []).some(e => e.kind === 'chooseOne')) return true;
+  // A search is one too, whatever stands beside it: Clay-Fired Bricks gained
+  // the life and never looked for its Plains.
+  if ((ability.effects || []).some(e => e.kind === 'chooseOne' || e.kind === 'search')) return true;
   // 0.6.0 E7 — a TARGETED atom cannot be resolved inline either: nothing
   // here can ask for the target. The trigger stacks, the click flow (or
   // the AI's pick) supplies targetCardId, and resolution.js's trigger
@@ -1943,7 +2252,7 @@ export const compiledTriggerMutations = (card, eventType, ctx = {}) => {
       // audience resolver): Sheoldred's "they lose 2 life" is the drawer,
       // Exquisite Blood's "that much" the seat that lost it. Only stamped
       // when the event carried one; a damage event's own `damaged` wins.
-      damaged: ctx.damaged ?? ctx.affectedPlayer ?? null,
+      damaged: ctx.damaged ?? ctx.affectedPlayer ?? actingSeatOf(ability, ctx.subjectController),
       // EDHREC — the cast event's stack id, for "counter that spell"
       // (Boromir); null when the event was not a cast.
       stackInstanceId: ctx.stackInstanceId ?? null,
@@ -1956,6 +2265,8 @@ export const compiledTriggerMutations = (card, eventType, ctx = {}) => {
       // and combat-damage payloads' `defender`), for "defending player" and
       // "that player" atoms; null when the event carried none.
       defender: ctx.defender ?? null,
+      // … and the one whose spell or ability aimed at the subject (Ashenmoor Liege).
+      sourceSide: ctx.sourceSide ?? ctx.payload?.sourceSide ?? null,
       // EDHREC cluster 142 — the permanent a damage event hit, for "exile
       // that creature" (Kaldra Compleat).
       ...(ctx.damagedId !== undefined ? { damagedId: ctx.damagedId, damagedEnteredAt: ctx.damagedEnteredAt ?? null } : {}),

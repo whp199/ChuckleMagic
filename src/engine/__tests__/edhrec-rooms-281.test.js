@@ -47,7 +47,7 @@ describe('the reads (EDHREC cluster 281)', () => {
 });
 
 describe('casting a door, and unlocking the other (EDHREC cluster 281)', () => {
-  it.each(ENGINE)('%s: the cast door is unlocked and does not trigger; unlocking Ritual Chamber makes the Demon; the end step reads it', who => {
+  it.each(ENGINE)('%s: the cast door is unlocked; unlocking Ritual Chamber makes the Demon, and so does casting it; the end step reads it', who => {
     const annex = card('Unholy Annex // Ritual Chamber', who);
     const s = board(who, { [who + 'Hand']: [annex], [who + 'ManaPool']: pool({ B: 3, C: 3 }) });
     const cast = drain(act(s, who, { type: 'CAST_SPELL', cardId: annex.instanceId, castFace: 0 }));
@@ -75,11 +75,11 @@ describe('casting a door, and unlocking the other (EDHREC cluster 281)', () => {
     const alone = endStep(cast);
     expect(alone[who + 'Life']).toBe(38);
     expect(alone[foeOf(who) + 'Life']).toBe(40);
-    // Cast as Ritual Chamber, the door unlocks as the Room enters: no trigger.
+    // Cast as Ritual Chamber, the door is unlocked as the Room enters, and that is unlocking it (CR 709.5h).
     const chamber = card('Unholy Annex // Ritual Chamber', who);
     const entered = drain(act(board(who, { [who + 'Hand']: [chamber], [who + 'ManaPool']: pool({ B: 2, C: 3 }) }), who, { type: 'CAST_SPELL', cardId: chamber.instanceId, castFace: 1 }));
     expect(on(entered, chamber.instanceId)).toMatchObject({ name: 'Ritual Chamber', roomUnlocked: [1] });
-    expect(tokens(entered, who, /Demon/)).toHaveLength(0);
+    expect(tokens(entered, who, /Demon/)).toHaveLength(1);
   });
 
   it.each(ENGINE)('%s: a Room put onto the battlefield enters with both doors locked and no abilities; Awakening Hall returns the creatures', who => {

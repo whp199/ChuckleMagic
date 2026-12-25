@@ -268,7 +268,7 @@ const exileTop = (state, item, ctx) => {
 // every other card exiled goes to the bottom of that library in a random order.
 
 const exileUntil = (state, item, atom, ctx) => {
-  const side = item.controller, name = nameOf(item), owner = atom.whose === 'damaged' ? damagedSeat(state, item) : side;
+  const side = item.controller, name = nameOf(item), owner = atom.owner || (atom.whose === 'damaged' ? damagedSeat(state, item) : side);
   if (!owner) return leave(state, item, `"${name}": the damaged player has left the game — nothing is exiled.`, ctx);
   const limit = atom.until === 'legendaryLesser' ? spellManaValueOf(item) ?? 0 : null;
   const wanted = limit === null ? c => /\b(?:instant|sorcery)\b/i.test(c.typeLine || '')

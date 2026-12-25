@@ -228,3 +228,13 @@ export const poolFor = (state, req) => {
   }
   return zone;
 };
+
+/** "That player discards that card, then draws a card": the one whose hand it is, not always the first opponent. */
+export const discardThenDrawAnswer = (req, picked) => {
+  const owner = parseZoneKey(req.zone)?.seat || 'ai', n = req.draw || 0;
+  return {
+    mutations: [...picked.map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard' })),
+      ...(n > 0 ? [{ type: 'DRAW_CARDS', controller: owner, amount: n }] : [])],
+    note: `discarded${n > 0 ? `; ${labelFor(owner)} draws ${n === 1 ? 'a card' : `${n} cards`}` : ''}`
+  };
+};

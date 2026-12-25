@@ -7,12 +7,12 @@ import { canTarget } from './targeting';
 export const modalTargetLegal = (state, spec, source, controller, id) => {
   // EDHREC cluster 135 — "any target" is checked against the spell itself
   // (protection from red keeps Prismari Command's damage off a creature).
-  if (['graveyard','players','damageTargets'].includes(spec?.zone) || (spec?.zone === 'stack' && spec.counterFilter))
+  if (['graveyard','players','damageTargets','spellOrPermanent'].includes(spec?.zone) || (spec?.zone === 'stack' && spec.counterFilter))
     return zoneTargetLegal(state, spec?.zone === 'damageTargets' ? { ...spec, sourceCard: spec.sourceCard || source } : spec, controller, id);
   const found = findPermanent(state, id), statics = computeStatics(state);
   return !!found && !found.card.phasedOut && (!spec.ownSideOnly || found.seat === controller) &&
     (!spec.opponentOnly || found.seat !== controller) &&
-    spec.legal(found.card, statics, state) && canTarget(source, controller, found.card, found.seat, statics);
+    spec.legal(found.card, statics, state, controller, source) && canTarget(source, controller, found.card, found.seat, statics);
 };
 
 // Each mode has its own occurrence of “target” (CR 115.3). An object may
@@ -21,11 +21,12 @@ export const modalTargetRecords = (card, modes, ids, records = null) => {
   if (records !== null) return Array.isArray(records) ? records : null;
   if (!Array.isArray(modes) || !Array.isArray(ids)) return null;
   const specs = modalTargetSpecs(card) || [], targeted = modes.filter(i => specs[i]);
-  const variable = targeted.filter(i => specs[i].max === 'X'||specs[i].max>1);
+  const many = i => specs[i].max === 'X'||specs[i].max>1||specs[i].min===0;
+  const variable = targeted.filter(many);
   if (variable.length > 1) return null; // Explicit records disambiguate multiple variable modes.
   const result = []; let offset = 0;
   for (const mode of targeted) {
-    const count = (specs[mode].max === 'X'||specs[mode].max>1) ? ids.length - targeted.length + 1 : 1;
+    const count = many(mode) ? ids.length - targeted.length + 1 : 1;
     if (count < 0) return null;
     for (let i = 0; i < count; i++) result.push({mode, targetId:ids[offset++]});
   }

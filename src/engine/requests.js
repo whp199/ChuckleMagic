@@ -62,8 +62,9 @@
 //
 // Imports seats.js (the vocabulary) and resumers.js (the registry) only.
 
-import { apnapSort, asSeat, isSeatId, labelFor } from './seats';
+import { apnapSort, asSeat, isSeatId, labelFor, liveSeats } from './seats';
 import { resumerFor } from './resumers';
+import { askAboutCommanders, commanderHomeRequest } from './commanderHome';
 
 const slot = (key, { list = false, addressee = [], parties = [] } = {}) =>
   Object.freeze({ key, list, addressee: Object.freeze([...addressee]), parties: Object.freeze([...parties]) });
@@ -260,6 +261,31 @@ const callbacksFor = (request, ctx) => {
 const discardLine = (request) => `[Request] no resumer for ${request?.resumeKey} — the item is discarded`;
 
 /**
+ * Several effects ask for a player at once (Blood Artist as three creatures
+ * die): each has its own target (CR 603.3d), so each is asked, in turn. The
+ * first question is the open one, the others wait behind it in its `rest`,
+ * in the order they were asked, and `resumeRequest` opens the next one.
+ */
+export const askForPlayer = (state, request) => {
+  const open = state.pendingPlayerChoice;
+  return open ? { ...state, pendingPlayerChoice: { ...open, rest: [...(open.rest || []), request] } }
+    : withLog({ ...state, pendingPlayerChoice: request }, `"${nameOf(request)}": ${labelFor(request.who)} chooses a player.`);
+};
+
+// The questions that waited behind an answered one. A player who left
+// meanwhile is no candidate, and a sole candidate left is not a question.
+const openWaiting = (state, waiting, ctx) => {
+  let next = state;
+  for (let i = 0; i < waiting.length; i += 1) {
+    if (next.gameOver) return next;
+    const live = liveSeats(next), among = waiting[i].among.filter(s => live.includes(s)), request = { ...waiting[i], among };
+    if (next.pendingPlayerChoice || among.length > 1) { next = askForPlayer(next, request); continue; }
+    next = resumeRequest(next, request, among[0] ?? null, ctx).state;
+  }
+  return next;
+};
+
+/**
  * The parked seat answered. Records `{ seat: request.audience, answer }`,
  * applies it now under `mode: 'sequential'`, and walks `remainingSeats`.
  * Returns `{ state, request }` as `askEachSeat` does — `request` null when the
@@ -268,7 +294,23 @@ const discardLine = (request) => `[Request] no resumer for ${request?.resumeKey}
  * unknown `resumeKey` pops the item with a log line instead of throwing.
  * `ctx` reaches the resumer's factory (`tokensData`, …).
  */
-export const resumeRequest = (state, request, answer, ctx = {}) => {
+export const resumeRequest = (state, request, answer, { commanderAnswers = [], ...ctx } = {}) =>
+  // CR 903.9b — where the answer would put a person's commander into a hand or
+  // a library, they are asked first; this answer waits behind that question
+  // (engine/commanderHome.js; its resumer is in resolution.js).
+  askAboutCommanders(commanderAnswers, () => resumeNow(state, request, answer, ctx), asked => {
+    const released = releaseSlot(state, request);
+    return !released.slotKey || request.rest || hasOpenRequest(released.state) ? null
+      : { state: { ...released.state, pendingResolutionChoice: commanderHomeRequest(asked, request.controller || addresseeOf(slotFor(released.slotKey), request), nameOf(request),
+        { asked: { slotKey: released.slotKey, request, answer }, known: commanderAnswers }) }, request: null };
+  });
+const resumeNow = (state, request, answer, ctx) => {
+  if (state?.pendingPlayerChoice?.rest && request?.rest) {
+    const { rest, ...asked } = request;
+    const result = resumeRequest(state, asked, answer, ctx);
+    // Asked again (a player left meanwhile): the others wait behind it still.
+    return result.request ? { ...result, request: { ...result.request, rest } } : { ...result, state: openWaiting(result.state, rest, ctx) };
+  }
   const released = releaseSlot(state, request);
   let next = released.state;
   const callbacks = callbacksFor(request, ctx);

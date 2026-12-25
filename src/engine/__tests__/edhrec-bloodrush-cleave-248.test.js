@@ -113,10 +113,9 @@ describe('cleave (EDHREC cluster 248)', () => {
     const bolt = card('Lightning Bolt', 'ai');
     const spellFromHand = { instanceId: 'stack_bolt', card: bolt, controller: 'ai', castFrom: 'hand', targetCardId: 'ai2' };
     const t = board('ai2', { ai2Hand: [wash], ai2ManaPool: pool({ U: 3 }), stack: [spellFromHand], priorityPlayer: 'ai2', activePlayer: 'ai' });
-    // As printed, a spell cast from its owner's hand is no legal target: nothing is countered.
+    // As printed, a spell cast from its owner's hand is no legal target: it can't be cast at it (CR 601.2c).
     const printed = act(t, 'ai2', { type: 'CAST_SPELL', cardId: wash.instanceId, targetCardId: 'stack_bolt' });
-    const resolved = resolveScriptedItem(printed, printed.stack.at(-1)).state;
-    expect(resolved.stack.map(i => i.instanceId)).toEqual(['stack_bolt']);
+    expect([printed.stack.map(i => i.instanceId), printed.ai2Hand.map(c => c.name)]).toEqual([['stack_bolt'], ['Wash Away']]);
     const countered = drain(act(t, 'ai2', { type: 'CAST_SPELL', cardId: wash.instanceId, cleaved: true, targetCardId: 'stack_bolt' }));
     expect(countered.aiGraveyard.map(c => c.instanceId)).toContain(bolt.instanceId);
     expect(applyMutations(countered, [], 'ai2')).toBeTruthy();

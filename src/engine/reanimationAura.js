@@ -75,9 +75,10 @@ export const resolveGraveyardAuraReturn = ({ state, item, card, controller, ctx 
     }), logHistory: [...state.logHistory, `[Trigger] "${original.name}": the creature card it enchanted has left the graveyard — the Aura is attached to nothing.`] };
     return { handled: true, state: applyMutations(unstamped, [], controller, { ...ctx, resolvingCard: card }) };
   }
+  const tapped = !!card.ability?.effects?.[0]?.tapped;
   let next = applyMutations({ ...popped(state, item), logHistory: [...state.logHistory,
-    `[Trigger] "${original.name}": ${labelFor(controller)} returns "${target.card.name}" from ${labelFor(target.seat)}'s graveyard to the battlefield and attaches "${original.name}" to it.`] },
-  [{ type: 'MOVE_CARD', cardId: target.card.instanceId, to: 'battlefield', controller }], controller,
+    `[Trigger] "${original.name}": ${labelFor(controller)} returns "${target.card.name}" from ${labelFor(target.seat)}'s graveyard to the battlefield${tapped ? ' tapped' : ''} and attaches "${original.name}" to it.`] },
+  [{ type: 'MOVE_CARD', cardId: target.card.instanceId, to: 'battlefield', controller, ...(tapped ? { tapped } : {}) }], controller,
   { ...ctx, deferStateBasedActions: true, deferTriggerAnnouncement: true });
   const returned = findPermanent(next, target.card.instanceId);
   if (returned && isCreatureCard(returned.card)) {

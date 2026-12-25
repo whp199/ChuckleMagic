@@ -132,14 +132,18 @@ describe('Q8 — the cycling lines stop refusing the card', () => {
     expect(compiledSpellEffects(FRACTURED)).toHaveLength(1);
   });
 
-  it('a DELAYED trigger is still part of the spell and still refuses it', () => {
+  it('a DELAYED trigger is still part of the spell: read with it, or refusing it', () => {
     // The narrowing that makes the above safe. "Exile target creature. At the
     // beginning of the next end step, return it" must NOT reach the spell rung
     // with the return skipped — it would exile permanently, which is the
-    // half-resolution the all-or-nothing rule exists to prevent.
+    // half-resolution the all-or-nothing rule exists to prevent. 0.102 reads
+    // the two sentences as one instruction; a return it does not know refuses.
     const delayed = card('Probe Flicker', 'Instant',
       'Exile target creature. At the beginning of the next end step, return that card to the battlefield under its owner\'s control.');
-    expect(compiledSpellEffects(delayed)).toEqual([]);
+    expect(compiledSpellEffects(delayed).flatMap(a => a.effects.map(e => [e.kind, e.at]))).toEqual([['blinkTarget', 'nextEndStep']]);
+    const later = card('Probe Flicker', 'Instant',
+      'Exile target creature. At the beginning of your next upkeep, return that card to the battlefield under its owner\'s control.');
+    expect(compiledSpellEffects(later)).toEqual([]);
   });
 
   it('Decree of Savagery, freed by the same fix', () => {

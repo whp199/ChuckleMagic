@@ -12,6 +12,8 @@
 //                     Squire's trigger reads;
 //   selfMill          EDHREC cluster 364 — Angel of Suffering: its controller
 //                     mills `factor` times that many cards;
+//   shieldCounter     CR 122.1c: a shield counter is removed from the
+//                     permanent it spared (engine/shieldCounters.js);
 //   redirect          Pariah, Ancient Adamantoise: the damage dealt to the
 //                     creature instead, from the same source.
 // A one-shot shield (Deflecting Palm's "the next time") is used up by its
@@ -26,6 +28,9 @@ export const preventionRewardMutations = (state, reward) => {
   const source = r.sourceCard || { name: reward.source };
   if (r.kind === 'countersOnTarget')
     return e.targetCardId && findPermanent(state, e.targetCardId) ? [{ type: 'ADD_COUNTER', cardId: e.targetCardId, counterType: r.counterType || '+1/+1', amount: n }] : [];
+  // A shield counter's own prevention (engine/shieldCounters.js) takes the counter.
+  if (r.kind === 'shieldCounter')
+    return findPermanent(state, r.cardId) ? [{ type: 'REMOVE_COUNTER', cardId: r.cardId, counterType: 'shield', amount: 1 }] : [];
   if (r.kind === 'opponentsMill')
     return opponentsOf(state, reward.controller).filter(live).map(seat => ({ type: 'MILL', controller: seat, amount: n }));
   if (r.kind === 'selfMill')

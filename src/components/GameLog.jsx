@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Terminal } from 'lucide-react';
 import { formatLogLine } from './logFormat';
+import { followsLog } from './logFollow';
 
 // 5A (the four-seat series, plan §10.2) — the SEAT LABEL a log line opens
 // with, when it opens with one: `PLAYER`, `AI`, `AI2`, `AI3`. A line is
@@ -21,6 +22,7 @@ export default function GameLog({ logHistory, accents = null, names = null }) {
   // bottom. Scrolled up to read back (during an AI turn, say), it stays
   // where you are and counts what arrived below: the "↓ N new" pill.
   const stuckRef = useRef(true);
+  const topRef = useRef(0);   // where the log stood when it was last looked at
   const seenRef = useRef(logHistory.length);
   const [unseen, setUnseen] = useState(0);
 
@@ -35,6 +37,7 @@ export default function GameLog({ logHistory, accents = null, names = null }) {
     if (stuckRef.current || grew < 0) {
       // at the bottom, or the log was rewound (an undo, a new game)
       el.scrollTop = el.scrollHeight;
+      topRef.current = el.scrollTop;
       stuckRef.current = true;
       setUnseen(0);
     } else if (grew > 0) {
@@ -45,13 +48,20 @@ export default function GameLog({ logHistory, accents = null, names = null }) {
   const onScroll = () => {
     const el = containerRef.current;
     if (!el) return;
-    stuckRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+    stuckRef.current = followsLog(el, { from: topRef.current, followed: stuckRef.current });
+    topRef.current = el.scrollTop;
     if (stuckRef.current) setUnseen(0);
+  };
+  // At once, and not with the scroll it causes: a line that arrives in between
+  // would take the log down again.
+  const onWheel = (e) => {
+    if (e.deltaY < 0 && containerRef.current?.scrollTop > 0) stuckRef.current = false;
   };
   const jumpToNewest = () => {
     const el = containerRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
+    topRef.current = el.scrollTop;
     stuckRef.current = true;
     setUnseen(0);
   };
@@ -124,7 +134,7 @@ export default function GameLog({ logHistory, accents = null, names = null }) {
 
       {/* Terminal scrolling container */}
       <div style={{ flex: 1, minHeight: 0, position: 'relative', display: 'flex', flexDirection: 'column' }}>
-      <div ref={containerRef} data-cm-game-log="1" onScroll={onScroll} style={{
+      <div ref={containerRef} data-cm-game-log="1" onScroll={onScroll} onWheel={onWheel} style={{
         flex: 1,
         minHeight: 0,
         backgroundColor: 'rgba(5, 3, 10, 0.65)',

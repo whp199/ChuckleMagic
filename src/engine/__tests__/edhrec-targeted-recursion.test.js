@@ -33,7 +33,7 @@ describe('announced graveyard spell returns',()=>{
   expect(s.ai2Graveyard.some(c=>c.name===spell.name)).toBe(true);expect(s[seat+'Battlefield']).toEqual([]);
  });
  it('Noxious Revival can target every card type in all live graveyards',()=>{
-  const spell=card('Noxious Revival'),s=fourSeatState({playerGraveyard:[spell,basic('player','land','Forest','G')],ai3Graveyard:[bear('ai3')]});
+  const spell=card('Noxious Revival'),s=fourSeatState({playerGraveyard:[card('Unearth'),basic('player','land','Forest','G')],ai3Graveyard:[bear('ai3')]});
   expect(zoneTargetCandidates(s,compiledSpellTargetSpec(spell),'ai2')).toHaveLength(3);
  });
  it('Unearth offers only its controller’s creature cards of mana value at most three, treating X as zero',()=>{

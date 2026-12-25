@@ -10,6 +10,7 @@ import {creatureSpellTypeLine} from '../engine/continuousTypes';
 import {spendPermittedManaCost,standingAnyColor} from '../engine/manaSpendingPermission';
 import {hasDelve,solveDelvePayment} from '../engine/delve';
 import {CREATURE_TYPES,creatureTypeNames} from '../engine/creatureTypeEffects';
+import {manaSpendUses,manaSpendAllows,spendsOnAbilities} from '../engine/manaSpend';
 import {manaRestrictionReaders} from '../engine/manaRestrictionReaders';
 import {hasConvoke,solveConvokePayment} from '../engine/convoke';
 import {hasImprovise,solveImprovisePayment} from '../engine/improvise';
@@ -31,8 +32,11 @@ import { offeringAvailable } from '../engine/offering';
 // types, 0.7.12 Z7's removed ones).
 import { effectiveTypeLine } from '../engine/replacements';
 import { cardColors, COLOR_LETTERS } from '../engine/colors';
-import { parseCountPhrase, countMatching, staticFreeCastFor } from '../engine/statics';
+import { parseCountPhrase, countMatching, evaluateCount, staticFreeCastFor } from '../engine/statics';
+import { STACK_REMINDER, counterBeforeMana, manaInstead, manaPalette, manaRiderText } from '../engine/manaLine';
 import { activationRestrictionError, namedActivationLockError, withoutActivationLocks } from '../engine/namedActivations';
+import { rememberText } from '../engine/rememberedReads';
+import { countTry } from './decisionLimit';
 
 /**
  * Parses a possibly-string numeric value. Scryfall returns power/toughness as
@@ -161,6 +165,7 @@ export const getStats = (card, statics) => {
  * hand-written fixtures carry no array and keep the text fallback, which is the
  * right default for a card whose whole text is "Flying".
  */
+const TOKEN_ABILITY_LINE = /^(?:[^—\n]{1,40} — )?(?:when(?:ever)?|at the beginning)\b|^[^"“(]*:|\byou control (?:have|gain)\b/i;
 export const hasKeyword = (card, keyword) => {
   if (!card) return false;
   const kw = keyword.toLowerCase();
@@ -183,7 +188,9 @@ export const hasKeyword = (card, keyword) => {
   if (card.nextTurnGrants?.some(g => String(g.keyword).toLowerCase() === kw)) return true;
   if (card.permanentKeywords?.some(k => String(k).toLowerCase() === kw)) return true;
   if (conditional || Array.isArray(card.keywords)) return false;
-  const rules = (card.rulesText || '').toLowerCase();
+  // What a token's own ability makes, gives or asks for is not the token's: the
+  // Dragon Egg does not fly though "a … Dragon creature token with flying" does.
+  const rules = (card.isToken ? String(card.rulesText || '').split('\n').filter(line => !TOKEN_ABILITY_LINE.test(line)).join('\n') : card.rulesText || '').toLowerCase();
   return new RegExp(`\\b${kw}\\b`).test(rules);
 };
 
@@ -264,7 +271,8 @@ const ALL_FIVE = ['W', 'U', 'B', 'R', 'G'];
 
 /**
  * Parses a Scryfall mana cost string like "{2}{G}{G}" or "{X}{U}".
- * Hybrid pips ({G/U}) become entries in `hybrid` (array of color-option arrays).
+ * Hybrid pips ({G/U}) become entries in `hybrid` (array of color-option arrays);
+ * {2/W} is one too, whose number is that much generic mana (CR 107.4e).
  * Phyrexian pips ({G/P}) retain the color-or-two-life choice. Returns:
  *   { generic, pips: {W,U,B,R,G,C}, hybrid: [['G','U'], ...], phyrexian: ['G', ...], x }
  */
@@ -293,8 +301,7 @@ export const parseManaCost = (manaCostStr) => {
       if (colorParts.length > 1) {
         cost.hybrid.push(colorParts);
       } else if (colorParts.length === 1 && numericParts.length > 0) {
-        // Mono-hybrid like {2/W}: simplify to the colored half
-        cost.pips[colorParts[0]] += 1;
+        cost.hybrid.push([numericParts[0], colorParts[0]]);
       } else if (colorParts.length === 1 && inner.includes('P')) {
         // 0.8.2 S14 — Phyrexian like {G/P}: the colour or 2 life; the solver
         // decides, mana first.
@@ -319,6 +326,9 @@ export const completeManaCost = (cost) => {
   return { ...empty, ...(cost || {}), pips: { ...empty.pips, ...(cost?.pips || {}) },
     hybrid: cost?.hybrid || [], phyrexian: cost?.phyrexian || [], x: cost?.x ?? 0 };
 };
+
+/** May some of this cost be generic mana that is not printed as such: an {X}, or the number of a {2/W}? */
+export const choosesGeneric = cost => cost.x > 0 || (cost.hybrid || []).some(group => /^\d+$/.test(group[0]));
 
 /** Total number of mana a parsed cost demands (X counted at the value given). */
 export const totalManaCost = (cost, xValue = 0) =>
@@ -397,6 +407,8 @@ const symbolsToBundle = (text) => {
 //
 // The restriction is a serialisable descriptor rather than a closure, because
 // it has to survive a save/resume round trip like everything else on a card.
+const BARRED_SPELLS_RE = /this mana can['’]t be spent to cast (?:a )?non(artifact|creature|enchantment|instant|sorcery|planeswalker) spells?\b/i;
+const PLAIN_SPELL_KIND_RE = /^to cast (?:an? )?(?:(?:legendary|(?:legendary )?(?:creature|artifact|enchantment|instant|sorcery|planeswalker|land|battle)(?:(?:, | and\/or | and | or |, and |, or )(?:creature|artifact|enchantment|instant|sorcery|planeswalker|land|battle))*) spells?|creature spells? of the chosen type|monocolou?red spells? of that colou?r|colou?rless spells?)(?:,? and that spell can['’]t be countered)?$/i;
 const RESTRICTION_ANY_RE = /spend this mana only\b([^.]*)/i;
 const RESTRICTION_RE = /spend this mana only to cast (?:an?\s+)?([^.,]+?)(?:\s+spell)?(?:\s*,|\s*\.|$)/i;
 
@@ -407,12 +419,21 @@ export const parseManaRestriction = (text) => {
   // cannot express; before this, they parsed as NO restriction — the exact
   // pre-B3 bug class, in the direction nobody notices. An unread restriction
   // must narrow, so they now refuse the mana instead.
+  // "This mana can't be spent to cast a nonartifact spell." (a Powerstone): an
+  // artifact spell or any ability may have it.
+  const barred = String(text || '').match(BARRED_SPELLS_RE);
+  if (barred) return { raw: `anything but non${barred[1].toLowerCase()} spells`, types: [barred[1].toLowerCase()], abilitiesAllowed: true };
   const any = String(text || '').match(RESTRICTION_ANY_RE);
   if (!any) return null;
   if(/^\s*to cast Dragon spells or activate abilities of Dragons\s*$/i.test(any[1]))
     return {raw:'Dragon spells or activated abilities of Dragons',dragonSpellsOrAbilities:true};
   if(/^\s*to cast creature spells or activate abilities of creatures\s*$/i.test(any[1]))
     return {raw:'creature spells or activated abilities of creatures',creatureSpellsOrAbilities:true};
+  // Anything but one plain kind of spell is a list of uses (engine/manaSpend.js).
+  if (!PLAIN_SPELL_KIND_RE.test(any[1].trim())) {
+    const uses = manaSpendUses(any[1]);
+    return uses ? { raw: any[1].trim(), uses } : { raw: any[1].trim() || 'unreadable restriction', unreadable: true };
+  }
   const m = String(text || '').match(RESTRICTION_RE);
   if (!m) return { raw: any[1].trim() || 'unreadable restriction', unreadable: true };
   const phrase = m[1].toLowerCase().trim();
@@ -451,6 +472,7 @@ export const parseManaRestriction = (text) => {
 export const manaRestrictionAllows = (restriction, spell, source, ctx={}) => {
   if (!restriction) return true;
   if (restriction.unreadable) return false;
+  if (restriction.uses) return manaSpendAllows(restriction.uses, spell, source, ctx);
   if(restriction.dragonSpellsOrAbilities){
     const candidate=spell||(ctx.abilitySource&&(ctx.battlefield||[]).find(c=>c.instanceId===ctx.abilitySource.instanceId));
     if(!candidate)return false;
@@ -470,7 +492,8 @@ export const manaRestrictionAllows = (restriction, spell, source, ctx={}) => {
   if (restriction.legendary && !/\blegendary\b/.test(typeLine)) return false;
   if (restriction.chosenType) {
     const chosen = String(source?.chosenType || '').toLowerCase();
-    if (!chosen || !typeLine.includes(chosen)) return false;
+    // A changeling spell is of every creature type (CR 702.73a).
+    if (!chosen || (!typeLine.includes(chosen) && !creatureTypeNames(spell, ctx.staticsMap).some(t => t.toLowerCase() === chosen))) return false;
   }
   if (restriction.monocoloredOfChosenColor) {
     const chosen = String(source?.chosenColor || '').toLowerCase();
@@ -500,18 +523,94 @@ const colorsAmongPermanents = (cards,statics) => {
 // EDHREC cluster 137 — the X of "X mana of any one color, where X is …":
 // the source's power, the greatest power or toughness among the other
 // creatures you control, or a count of your permanents. Null when unreadable.
+//
+// What the battlefields alone cannot tell (a graveyard, the cards drawn or
+// the life gained this turn) the statics scan stamps on the permanent as
+// `manaFacts`; a caller without a statics map finds nothing there and gets no
+// mana, never a guess.
 const variableManaCount = (card, definition, ctx) => {
-  const own = [String(card.name || '').toLowerCase(), String(card.name || '').split(',')[0].toLowerCase()];
+  const own = manaSelfNames(card), statics = ctx.staticsMap, record = statics?.get?.(card.instanceId);
+  const stamped = record?.manaFacts?.[definition];
+  if (Number.isFinite(stamped)) return stamped;
+  const field = (ctx.battlefield || []).filter(c => !c.phasedOut);
   const power = definition.match(/^(.+)'s power$/);
-  if (power) return power[1] === 'this creature' || own.includes(power[1])
-    ? Math.max(0, getStats(card, ctx.staticsMap?.get(card.instanceId)).power) : null;
-  const greatest = definition.match(/^the greatest (power|toughness) among other creatures you control$/);
-  if (greatest) return (ctx.battlefield || [])
-    .filter(c => c.instanceId !== card.instanceId && !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, ctx.staticsMap)))
-    .reduce((best, c) => Math.max(best, Number(getStats(c, ctx.staticsMap?.get(c.instanceId))[greatest[1]]) || 0), 0);
+  if (power) return own.includes(power[1])
+    ? Math.max(0, getStats(card, statics?.get(card.instanceId)).power) : null;
+  const greatest = definition.match(/^the greatest (power|toughness) among (other )?creatures you control( that entered this turn)?$/);
+  if (greatest) {
+    if (greatest[3] && !record?.manaFacts) return null;
+    return field.filter(c => (!greatest[2] || c.instanceId !== card.instanceId) && /\bcreature\b/i.test(effectiveTypeLine(c, statics)) &&
+      (!greatest[3] || c.enteredTurn === record.manaFacts.turn))
+      .reduce((best, c) => Math.max(best, Number(getStats(c, statics?.get(c.instanceId))[greatest[1]]) || 0), 0);
+  }
+  const counters = definition.match(/^(?:the number of )?(?:([\w+/-]+) )?counters? on (.+)$/);
+  if (counters && own.includes(counters[2].trim())) {
+    const tally = normalizeCounters(card);
+    return counters[1] ? tally[counters[1]] || 0 : Object.values(tally).reduce((n, v) => n + Math.max(0, Number(v) || 0), 0);
+  }
+  // Domain (CR 207.2c): "the number of basic land types among lands you control".
+  if (/^(?:the number of )?basic land types? among lands you control$/.test(definition)) return ['plains', 'island', 'swamp', 'mountain', 'forest']
+    .filter(type => field.some(c => new RegExp(`\\bland\\b[\\s\\S]*\\b${type}\\b`, 'i').test(effectiveTypeLine(c, statics)))).length;
+  if (/^the greatest mana value among commanders you control$/.test(definition))
+    return field.filter(c => c.isCommander).reduce((best, c) => Math.max(best, Number(c.cmc) || 0), 0);
+  // "for each Urza's land you control": the land type itself (CR 205.3i).
+  if (/^urza's lands? you control$/.test(definition)) return field.filter(c => /\bland\b[\s\S]*\burza's\b/i.test(effectiveTypeLine(c, statics))).length;
+  // "each creature with power 4 or greater you control" (Leafkin Avenger).
+  const strong = definition.match(/^creatures? (?:you control with power (\d+) or greater|with power (\d+) or greater you control)$/);
+  if (strong) return field.filter(c => /\bcreature\b/i.test(effectiveTypeLine(c, statics)) && getStats(c, statics?.get(c.instanceId)).power >= Number(strong[1] || strong[2])).length;
   const count = parseCountPhrase(definition);
+  if (!count || (count.metric ? !['devotion', 'tribalMax', 'colorsAmong'].includes(count.metric) : count.zone !== 'battlefield' || !['you', 'all', 'opponent'].includes(count.of))) return null;
+  const boards = (ctx.opponentBattlefields || [ctx.opponentBattlefield || []]).slice(0, 3);
+  const seats = ['player', 'ai', 'ai2', 'ai3'].slice(0, Math.max(2, 1 + boards.length));
+  return evaluateCount(count, { turnOrder: seats, playerBattlefield: field, ...Object.fromEntries(seats.slice(1).map((seat, i) => [`${seat}Battlefield`, boards[i] || []])) },
+    'player', { selfId: card.instanceId, statics });
+};
+/** What a mana line may call the permanent it is printed on. */
+const manaSelfNames = (card) => {
+  const name = String(card.name || '').toLowerCase().replace(/[‘’]/g, "'");
+  return [name, name.split(',')[0], 'this creature', 'this artifact', 'this land', 'this permanent', 'this enchantment', 'it', 'this'].filter(Boolean);
+};
+
+/**
+ * The condition of "If …, add … instead" (CR 614.1a), asked of the board this
+ * reader was handed: true, false, or null for one it cannot read. `play` facts
+ * come from the statics scan, as the amounts above do.
+ */
+const manaConditionHolds = (condition, card, ctx) => {
+  const text = String(condition || '').replace(/[‘’]/g, "'").trim(), statics = ctx.staticsMap;
+  const counter = text.match(/^(.+?) has an? ([\w+/-]+) counter on it$/i);
+  if (counter) return manaSelfNames(card).includes(counter[1].toLowerCase()) ? (normalizeCounters(card)[counter[2].toLowerCase()] || 0) > 0 : null;
+  if (/^you played a land this turn$/i.test(text)) return !!statics?.get?.(card.instanceId)?.manaFacts?.playedLand;
+  const field = (ctx.battlefield || []).filter(c => !c.phasedOut);
+  // "an Urza's Mine and an Urza's Tower" are land types, whatever the lands are called.
+  const types = text.match(/^you control an? (Urza's [\w-]+) and an? (Urza's [\w-]+)$/i);
+  if (types) return types.slice(1).every(type => field.some(c => effectiveTypeLine(c, statics).toLowerCase().includes(type.toLowerCase())));
+  const named = text.match(/^you control creatures named (.+?) and (.+)$/i);
+  if (named) return named.slice(1).every(name => field.some(c => /\bcreature\b/i.test(effectiveTypeLine(c, statics)) && String(c.name || '').toLowerCase() === name.toLowerCase()));
+  return manaRestrictionRead(` if ${text}`) ? manaRestrictionHolds(` if ${text}`, card, ctx) : null;
+};
+// The sentence as the compiler reads it: every tap of every mana source asks.
+const readRestriction = rememberText(tail => manaRestrictionReaders().parseEffectAtoms(`Activate only${tail}`));
+const restrictionAtoms = (tail) => manaRestrictionReaders() ? readRestriction(tail) : [];
+const manaRestrictionRead = (tail) => {
+  const atoms = restrictionAtoms(tail);
+  return atoms.length === 1 && atoms[0].kind === 'activationCondition' && !atoms[0].sorcery && BOARD_RESTRICTIONS.includes(atoms[0].condition?.kind);
+};
+/** Is the "instead" of this mana sentence one the reader above can decide? (The compiler asks before it calls the line a mana ability.) */
+export const manaInsteadRead = (effect, card) => {
+  const either = manaInstead(effect);
+  return !!either && manaConditionHolds(either.condition, card, {}) !== null;
+};
+const COLOR_LETTER_OF = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
+/** The colours of "any color among <those cards>", in WUBRG order, or null when unreadable. */
+const manaColorsAmong = (phrase, card, ctx) => {
+  const stamped = ctx.staticsMap?.get?.(card.instanceId)?.manaFacts?.[`among ${phrase}`];
+  if (Array.isArray(stamped)) return stamped;
+  const count = parseCountPhrase(phrase.replace(/ and (?=\w+ you control$)/, ' and/or '));
   if (!count || count.metric || count.zone !== 'battlefield' || count.of !== 'you') return null;
-  return countMatching((ctx.battlefield || []).filter(c => !count.excludeSelf || c.instanceId !== card.instanceId), count, ctx.staticsMap);
+  const seen = new Set((ctx.battlefield || []).filter(c => !c.phasedOut && countMatching([c], count, ctx.staticsMap) > 0)
+    .flatMap(c => [...cardColors(c, ctx.staticsMap)].map(color => COLOR_LETTER_OF[color])));
+  return ALL_FIVE.filter(c => seen.has(c));
 };
 
 // EDHREC cluster 308 — every way to make `n` mana from `palette`, as
@@ -567,8 +666,8 @@ const BOARD_RESTRICTIONS = ['controlsType', 'controlsAnyType', 'controlsCount', 
 const manaRestrictionHolds = (tail, card, ctx) => {
   const readers = manaRestrictionReaders();
   if (!readers) return false;
-  const { parseEffectAtoms, activationConditionHolds } = readers;
-  const atoms = parseEffectAtoms(`Activate only${tail}`);
+  const { activationConditionHolds } = readers;
+  const atoms = restrictionAtoms(tail);
   const condition = atoms.length === 1 && atoms[0].kind === 'activationCondition' && !atoms[0].sorcery ? atoms[0].condition : null;
   // EDHREC cluster 308 — a restriction that reads the game (Mirrex's entry
   // this turn, Glistening Sphere's poison) is open when the statics scan
@@ -663,9 +762,12 @@ export const getManaProduction = (card, ctx = {}) => {
   if (transformed?.losesAbilities) {
     // EDHREC cluster 143 — a quoted mana grant newer than the loss survives
     // it (the statics scan stamps only those): read as the permanent's lines,
-    // beside what a transform Aura grants.
-    if (transformed.manaGrants?.length) {
-      const lines = [transformed.manaGrant ? `{T}: Add {${transformed.manaGrant}}.` : '', ...transformed.manaGrants].filter(Boolean);
+    // beside what a transform Aura grants. So do the mana abilities of basic
+    // land types a later effect added (Prismatic Omen after Blood Moon).
+    if (transformed.manaGrants?.length || transformed.landTypesAddedLater) {
+      const ofItsTypes = transformed.landTypesAddedLater && [['W', 'Plains'], ['U', 'Island'], ['B', 'Swamp'], ['R', 'Mountain'], ['G', 'Forest']]
+        .some(([color, type]) => color === transformed.manaGrant && new RegExp(`\\b${type}\\b`).test(transformed.typeLineOverride || ''));
+      const lines = [transformed.manaGrant && !ofItsTypes ? `{T}: Add {${transformed.manaGrant}}.` : '', ...(transformed.manaGrants || [])].filter(Boolean);
       const staticsMap = new Map(ctx.staticsMap);
       staticsMap.set(card.instanceId, { ...transformed, losesAbilities: false, manaGrant: null, manaGrants: [], manaGrantAny: false });
       return getManaProduction({ ...card, rulesText: lines.join('\n'), keywords: [] }, { ...ctx, staticsMap });
@@ -698,6 +800,9 @@ export const getManaProduction = (card, ctx = {}) => {
   // too (`shed`, the counter's kind), carried by the tap plan and the float
   // so every payment path removes the counter with the mana.
   let lineShed = null;
+  // What else the ability does ("You gain 2 life."): the line itself rides its
+  // options as `after`, and the payment that uses one does the rest of it.
+  let lineAfter = null;
   // EDHREC cluster 274 — "If that mana is spent on …" / "When that mana is
   // spent to cast …" (engine/spentMana.js): the rider rides every option of
   // that line, and the solver tracks whether it reached the spell.
@@ -711,11 +816,11 @@ export const getManaProduction = (card, ctx = {}) => {
   // Becoming tapped is an independent stack trigger (City of Brass). Only
   // damage printed in the mana ability itself is paid with its production.
   const pushOption = (bundle, cost = 0, restriction = null) => {
-    const pain = linePain, rider = lineRider, shed = lineShed, costColors = lineCostColors;
+    const pain = linePain, rider = lineRider, shed = lineShed, after = lineAfter, costColors = lineCostColors;
     yieldsOf(bundle, lineUsesTap).forEach(yielded => {
       if (bundleTotal(yielded) <= 0 && !ctx.includeZeroMana) return;
       options.push({ bundle: yielded, cost, ...(costColors.length ? { costColors } : {}), ...(restriction ? { restriction } : {}), ...(lineIsSelfSac ? { sacrifice: true } : {}),
-        ...(!lineUsesTap ? { noTap: true } : {}), ...(pain > 0 ? { pain } : {}), ...(shed ? { shed } : {}),
+        ...(!lineUsesTap ? { noTap: true } : {}), ...(pain > 0 ? { pain } : {}), ...(shed ? { shed } : {}), ...(after ? { after } : {}),
         ...(rider ? { spentRider: rider, riderSource: card.name } : {}) });
     });
   };
@@ -734,8 +839,10 @@ export const getManaProduction = (card, ctx = {}) => {
   // EDHREC cluster 119 — a Station permanent taps only for the bands it has reached.
   const lines = [...liveStationText(card).split('\n'), ...(transformed?.manaGrants || [])];
   for (const rawLine of lines) {
-    lineIsSelfSac = false; lineUsesTap = true; linePain = 0; lineShed = null; lineRider = cardRider; lineCostColors = [];
+    lineIsSelfSac = false; lineUsesTap = true; linePain = 0; lineShed = null; lineAfter = null; lineRider = cardRider; lineCostColors = [];
     let line = rawLine.replace(/^\(|\)$/g, '').trim(); // basic-land reminder text
+    // An ability that adds mana from the stack pays for nothing by itself.
+    if (STACK_REMINDER.test(rawLine)) continue;
     // EDHREC cluster 231 — an exhaust mana ability (Loot, the Pathfinder) is
     // activated once per object, which a tap plan cannot spend: never offered.
     if (/^Exhaust\s+[—–]/i.test(line)) continue;
@@ -749,7 +856,7 @@ export const getManaProduction = (card, ctx = {}) => {
     const parts = line.split(':');
     if (parts.length < 2) continue;
     const activation = parts[0];
-    const effect = parts.slice(1).join(':').trim();
+    let effect = parts.slice(1).join(':').trim();
 
     // 0.7.0 P2(b) — a QUOTED ability belongs to something else.
     //
@@ -793,6 +900,21 @@ export const getManaProduction = (card, ctx = {}) => {
       if(!hasPower&&!hasType&&!hasCreatureType&&(power||landTypes||creatureType||!manaRestrictionHolds(only[1],card,ctx)))continue;
     }
 
+    // CR 605.1a — an ability with a target is no mana ability: it uses the
+    // stack (Witch Engine), and a payment never taps for it.
+    const riderText = manaRiderText(effect);
+    if (/\btarget\b/i.test(riderText)) continue;
+    lineAfter = riderText ? line : null;
+    // "Put a charge counter on this artifact. Add X mana …, where X is the
+    // number of charge counters on this artifact." counts the new one.
+    const first = counterBeforeMana(effect);
+    const self = first ? { ...card, counters: { ...normalizeCounters(card), [first.counter]: (normalizeCounters(card)[first.counter] || 0) + 1 } } : card;
+    if (first) effect = first.effect;
+    // "Add {C}. If you control …, add {C}{C} instead.": one of the two.
+    const either = manaInstead(effect);
+    const holds = either ? manaConditionHolds(either.condition, card, ctx) : null;
+    if (holds !== null && !/\bof that type\b/i.test(either.instead)) effect = holds ? either.instead : either.base;
+
     // Must be a {T}-activated ability whose effect BEGINS with "Add ..." —
     // anything else (triggered producers, effect-before-add like Deathrite)
     // is not an auto-tappable source.
@@ -811,7 +933,7 @@ export const getManaProduction = (card, ctx = {}) => {
     {
       const activationRest = activation.replace(/\{T\}/gi, '');
       const genericCost = (activationRest.match(/\{(\d+)\}/g) || []).reduce((n, sym) => n + parseInt(sym.slice(1, -1), 10), 0);
-      const wordedCost = /sacrifice|pay|discard|exile|exert|remove|\btap\b|\breturn\b|\bunattach\b|\bcollect evidence\b|\{[WUBRGCXYZQ]\}/i.test(activationRest);
+      const wordedCost = /sacrifice|pay|discard|exile|forage|exert|remove|\bmill\b|\btap\b|\breturn\b|\bunattach\b|\bcollect evidence\b|\{[WUBRGCXYZQ]\}/i.test(activationRest);
       const field = (ctx.battlefield || []).filter(c=>!c.phasedOut);
       if (!wordedCost && /^choose a colou?r\. add an amount of mana of that colou?r equal to your devotion to that colou?r/i.test(effect)) {
         ALL_FIVE.forEach(color => {
@@ -874,11 +996,11 @@ export const getManaProduction = (card, ctx = {}) => {
     // such a line is stamped `sacrifice: true` so the appliers can consume it.
     const selfSacToken = Boolean(ctx.allowTokenSelfSac) && !(ctx.reservedSacrificeIds || []).includes(card.instanceId) && Boolean(card.isToken) &&
       /sacrifice this (?:token|artifact)/i.test(activationWithoutTap) &&
-      !/pay|discard|exile|remove|\btap\b|\breturn\b|\bunattach\b|\{[XYZQ]\}/i.test(activationWithoutTap) &&
+      !/pay|discard|exile|remove|\bmill\b|\btap\b|\breturn\b|\bunattach\b|\{[XYZQ]\}/i.test(activationWithoutTap) &&
       !/sacrifice (?!this (?:token|artifact))/i.test(activationWithoutTap);
     // EDHREC cluster 238 — and "Collect evidence N" (Cryptex): a choice the
     // solver cannot make, so the line is no automatic source.
-    if (/sacrifice|pay|discard|exile|exert|remove|\btap\b|\breturn\b|\bunattach\b|\bcollect evidence\b|\{[XYZQ]\}/i.test(activationWithoutTap) && !selfSacToken) continue;
+    if (/sacrifice|pay|discard|exile|forage|exert|remove|\bmill\b|\btap\b|\breturn\b|\bunattach\b|\bcollect evidence\b|\{[XYZQ]\}/i.test(activationWithoutTap) && !selfSacToken) continue;
     lineIsSelfSac = selfSacToken;
     if (/\{[WUBRGC]\}/i.test(activationWithoutTap)) continue;
     let cost = 0;
@@ -957,7 +1079,7 @@ export const getManaProduction = (card, ctx = {}) => {
     if (xOwnCounters) {
       const own = ['this artifact', 'this permanent', 'this land', 'it', String(card.name || '').toLowerCase(), String(card.name || '').split(',')[0].toLowerCase()];
       if (!own.includes(xOwnCounters[2].trim())) continue;
-      const n = normalizeCounters(card)[xOwnCounters[1]] || 0;
+      const n = normalizeCounters(self)[xOwnCounters[1]] || 0;
       if (n > 0 || ctx.includeZeroMana) ALL_FIVE.forEach(color => pushOption({ ...emptyBundle(), [color]: n }, cost, restriction));
       continue;
     }
@@ -973,17 +1095,27 @@ export const getManaProduction = (card, ctx = {}) => {
     // of at most two colours).
     // EDHREC cluster 309 — and a fixed count of two colours (Orcish
     // Lumberjack's "three mana in any combination of {R} and/or {G}").
-    const xCombination = clauseLower.match(/^(x|one|two|three|four|five|\d+) mana in any combination of (colou?rs|\{[wubrg]\} and\/or \{[wubrg]\})(?:, where x is (.+))?$/);
-    if (xCombination && (xCombination[1] === 'x' ? !!xCombination[3] : !xCombination[3] && !/^colou?rs$/.test(xCombination[2]))) {
-      const n = xCombination[1] === 'x' ? variableManaCount(card, xCombination[3], ctx)
-        : ({ one: 1, two: 2, three: 3, four: 4, five: 5 })[xCombination[1]] ?? Number(xCombination[1]);
-      const palette = /^colou?rs$/.test(xCombination[2]) ? [...ALL_FIVE] : xCombination[2].match(/[wubrg]/g).map(c => c.toUpperCase());
+    const xCombination = clauseLower.match(/^x mana in any combination of (colou?rs|\{[wubrg]\} and\/or \{[wubrg]\}), where x is (.+)$/);
+    if (xCombination) {
+      const n = variableManaCount(self, xCombination[2], ctx);
+      const palette = /^colou?rs$/.test(xCombination[1]) ? [...ALL_FIVE] : xCombination[1].match(/[wubrg]/g).map(c => c.toUpperCase());
       if (n !== null && (n > 0 || ctx.includeZeroMana)) manaSplits(palette, n).forEach(bundle => pushOption(bundle, cost, restriction));
+      continue;
+    }
+    // "two mana in any combination of {U}, {B}, and/or {R}" (Relic of Sauron),
+    // "… of colors" (Gwenna), "two mana of different colors" (Firemind Vessel)
+    // and "one mana of any color among legendary creatures and planeswalkers
+    // you control" (Mox Amber).
+    const spread = manaPalette(clauseLower);
+    if (spread) {
+      const palette = spread.among ? manaColorsAmong(spread.among, card, ctx) : spread.palette;
+      if (palette?.length) manaSplits(palette, spread.n).filter(bundle => !spread.different || ALL_FIVE.every(c => (bundle[c] || 0) <= 1))
+        .forEach(bundle => pushOption(bundle, cost, restriction));
       continue;
     }
     const xWhere = clauseLower.match(/^x mana of any one colou?r, where x is (.+)$/);
     if (xWhere) {
-      const n = variableManaCount(card, xWhere[1], ctx);
+      const n = variableManaCount(self, xWhere[1], ctx);
       if (n !== null && (n > 0 || ctx.includeZeroMana)) ALL_FIVE.forEach(color => pushOption({ ...emptyBundle(), [color]: n }, cost, restriction));
       continue;
     }
@@ -996,6 +1128,9 @@ export const getManaProduction = (card, ctx = {}) => {
         .forEach(color => pushOption({ ...emptyBundle(), [color]: 1 }, cost, restriction));
       continue;
     }
+    // An X with no "where X is" is sized by the activation (Haruspex's
+    // counters); this reader has no number for it and names none.
+    if (/^x mana\b/.test(clauseLower)) continue;
     // "any color", optionally restricted to the commander's color identity
     if (clauseLower.includes('any color') || clauseLower.includes('any one color')) {
       const colors = clauseLower.includes("commander's color identity") && Array.isArray(ctx.commanderIdentity)
@@ -1003,7 +1138,8 @@ export const getManaProduction = (card, ctx = {}) => {
         : [...ALL_FIVE];
       // EDHREC — "Add two mana of any one color" (a Treasure under Goldspan
       // Dragon): the amount is the written number, one colour per option.
-      const amount = ({ one: 1, two: 2, three: 3, four: 4, five: 5 })[(clauseLower.match(/^(one|two|three|four|five) mana of any/) || [])[1]] || 1;
+      const written = (clauseLower.match(/^(one|two|three|four|five|\d+) mana of any/) || [])[1];
+      const amount = ({ one: 1, two: 2, three: 3, four: 4, five: 5 })[written] || Number(written) || 1;
       colors.forEach(color => pushOption({ ...emptyBundle(), [color]: amount }, cost, restriction));
       continue;
     }
@@ -1013,7 +1149,7 @@ export const getManaProduction = (card, ctx = {}) => {
     // (Everflowing Chalice). Counted off the permanent's own counters, ahead
     // of the permanent-counting form below, which would have counted
     // permanents whose name contains "charge" — zero, silently.
-    const counterMatch = clauseLower.match(/\{([wubrgc])\}\s+for each ([\w+/-]+) counter on (?:this|it)\b/) ||
+    const counterMatch = clauseLower.match(/^\{([wubrgc])\}\s+for each ([\w+/-]+) counter on (?:this|it)\b/) ||
       clauseLower.match(/^an amount of \{([wubrgc])\} equal to the number of ([\w+/-]+) counters on (?:this|it)\b/);
     if (counterMatch) {
       const n = normalizeCounters(card)[counterMatch[2]] || 0;
@@ -1022,10 +1158,10 @@ export const getManaProduction = (card, ctx = {}) => {
     }
     const forEachMatch = clauseLower.match(/^\{([wubrgc])\}\s+for each (\w+) (you control|on the battlefield)$/);
     const equalPowerMatch = clauseLower.match(/^an amount of \{([wubrgc])\} equal to (.+)'s power$/);
-    if (forEachMatch) {
+    if (forEachMatch && (['permanent','artifact','creature','enchantment','planeswalker','land','battle','plains','island','swamp','mountain','forest'].includes(forEachMatch[2]) ||
+        CREATURE_TYPES.some(t=>t.toLowerCase()===forEachMatch[2]))) {
       const color = forEachMatch[1].toUpperCase();
       const word = forEachMatch[2];
-      if(!['permanent','artifact','creature','enchantment','planeswalker','land','battle','plains','island','swamp','mountain','forest'].includes(word)&&!CREATURE_TYPES.some(t=>t.toLowerCase()===word))continue;
       const own = ctx.battlefield || [];
       const both = clauseLower.includes('on the battlefield')
         ? [...own, ...opponentPermanentsOf(ctx)]
@@ -1039,16 +1175,23 @@ export const getManaProduction = (card, ctx = {}) => {
     const forEachCount = !forEachMatch && clauseLower.match(/^\{([wubrgc])\}\s+for each (.+ you control)$/);
     if (forEachCount) {
       const count = parseCountPhrase(forEachCount[2]);
-      if (!count || count.metric || count.zone !== 'battlefield' || count.of !== 'you' || count.excludeSelf) continue;
-      pushOption({ ...emptyBundle(), [forEachCount[1].toUpperCase()]: countMatching(ctx.battlefield || [], count, ctx.staticsMap) }, cost, restriction);
-      continue;
+      if (count && !count.metric && count.zone === 'battlefield' && count.of === 'you' && !count.excludeSelf) {
+        pushOption({ ...emptyBundle(), [forEachCount[1].toUpperCase()]: countMatching(ctx.battlefield || [], count, ctx.staticsMap) }, cost, restriction);
+        continue;
+      }
     }
-    if (equalPowerMatch) {
+    if (equalPowerMatch && manaSelfNames(card).includes(equalPowerMatch[2])) {
       const color = equalPowerMatch[1].toUpperCase();
-      if(!['this creature',String(card.name||'').toLowerCase(),String(card.name||'').split(',')[0].toLowerCase()].includes(equalPowerMatch[2]))continue;
       pushOption({ ...emptyBundle(), [color]: Math.max(0,getStats(card,ctx.staticsMap?.get(card.instanceId)).power) }, cost, restriction);
       continue;
     }
+
+    // Every other amount the shared vocabulary reads: "for each Locus on the
+    // battlefield", "for each black creature card in your graveyard", "equal
+    // to your devotion to green".
+    const sized = clauseLower.replace(/[‘’]/g, "'").match(/^(?:an amount of )?\{([wubrgc])\} (?:for each|equal to) (.+)$/);
+    const amount = sized ? variableManaCount(self, sized[2], ctx) : null;
+    if (amount !== null) { pushOption({ ...emptyBundle(), [sized[1].toUpperCase()]: amount }, cost, restriction); continue; }
 
     // Unknown variable qualifiers must not fall through to a single printed pip.
     if(/\bfor each\b|\bequal to\b/i.test(clauseLower))continue;
@@ -1080,7 +1223,7 @@ export const getManaProduction = (card, ctx = {}) => {
     // EDHREC — a self-sacrifice option is not the same option as a plain tap
     // for the same mana: a Treasure under Jaheira taps for {G} AND may still be
     // sacrificed for {G}, and the key without the flag kept only the first.
-    const key = `${formatBundle(option.bundle)}|${option.cost}|${option.restriction ? option.restriction.raw : ''}|${option.sacrifice ? 'sac' : ''}|${option.noTap ? 'noTap' : ''}`;
+    const key = `${formatBundle(option.bundle)}|${option.cost}|${option.restriction ? option.restriction.raw : ''}|${option.sacrifice ? 'sac' : ''}|${option.noTap ? 'noTap' : ''}|${option.after || ''}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -1168,7 +1311,10 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
   // `pips` and `x`, and `[...undefined]` threw inside the human's Pay button,
   // so clicking it did nothing at all. The AI's path merged parseManaCost('')
   // in by hand; the solver now does it for every caller.
+  countTry();
   cost = completeManaCost(cost);
+  // What "costs that contain {X}" mana asks (engine/manaSpend.js), before a wrapper below rewrites the cost.
+  if (ctx.costHasX === undefined) ctx = { ...ctx, costHasX: cost.x > 0, costHasC: (cost.pips.C || 0) > 0, xValue };
   if(!ctx.skipImprovise&&hasImprovise(ctx.spell,{...ctx,improviseGranted:cost.improvise}))return solveImprovisePayment(cost,floatingPool,untappedSources,xValue,ctx,solveManaPayment);
   if(!ctx.skipDelve&&hasDelve(ctx.spell))return solveDelvePayment(cost,floatingPool,untappedSources,xValue,ctx,solveManaPayment);
   if(!ctx.skipConvoke&&hasConvoke(ctx.spell,ctx))return solveConvokePayment(cost,floatingPool,untappedSources,xValue,ctx,solveManaPayment);
@@ -1236,7 +1382,10 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
     const stillMade=preFloat&&production.options.some(o=>MANA_COLORS.every(color=>(o.bundle[color]||0)===(preFloat[color]||0)));
     return [{
       kind: 'card', card,
-      ...(preFloat?{preFloatedOnly:true}:{}),
+      ...(preFloat?{preFloatedOnly:true,
+        // What the float itself has paid and done: a pain land floated for {C}
+        // still owes its damage when the payment takes the mana as {R}.
+        floated:production.options.filter(o=>MANA_COLORS.every(color=>(o.bundle[color]||0)===(preFloat[color]||0))).sort((a,b)=>(a.pain||0)-(b.pain||0))[0]||null}:{}),
       // 0.5.0 B3 — "Spend this mana only to …". An option whose restriction
       // the spell does not satisfy is not available, and with NO spell to
       // check against it is not available either: refusing restricted mana
@@ -1264,7 +1413,7 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
   for(const lot of floatingPool?.lots||[]) {
     // Dragon mana may fund another mana ability during this payment even when
     // the final spell is ineligible. The sequence simulation checks both uses.
-    if(!manaRestrictionAllows(lot.restriction,ctx.spell,lot.source,ctx)&&!lot.restriction?.dragonSpellsOrAbilities&&!lot.restriction?.creatureSpellsOrAbilities)continue;
+    if(!manaRestrictionAllows(lot.restriction,ctx.spell,lot.source,ctx)&&!lot.restriction?.dragonSpellsOrAbilities&&!lot.restriction?.creatureSpellsOrAbilities&&!spendsOnAbilities(lot.restriction))continue;
     for(const color of MANA_COLORS)for(let i=0;i<(lot.mana[color]||0);i++) poolSources.push({
       kind:'pool',color,lotId:lot.id,options:[{bundle:{...emptyBundle(),[color]:1},cost:0,restriction:lot.restriction,spellHaste:lot.spellHaste,
         ...(lot.spentRider?{spentRider:lot.spentRider,riderSource:lot.riderSource}:{})}]
@@ -1300,19 +1449,27 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
     return choice === 'mana' ? [mana] : choice === 'life' ? [`LIFE:${color}`] : [mana, `LIFE:${color}`];
   });
   const choiceGroups = [...cost.hybrid, ...phyrexianGroups];
-  if (choiceGroups.filter(group => group.length > 1).length > 4) {
+  // Assignments that ask for the same mana are one: {R/G}{R/G}{R/G}{R/G}{R/G}
+  // has six of them, not thirty-two (CR 107.4e).
+  const hybridChoices = choiceGroups.reduce((acc, group) => {
+    const next = new Map();
+    acc.forEach(chosenColors => group.forEach(color => {
+      const chosen = [...chosenColors, color], same = [...chosen].sort().join();
+      if (!next.has(same)) next.set(same, chosen);
+    }));
+    return [...next.values()];
+  }, [[]]);
+  if (hybridChoices.length > 256) {
     return fail('Too many hybrid symbols to solve automatically — pay manually.');
   }
-  const hybridChoices = choiceGroups.reduce((acc, group) => {
-    const next = [];
-    acc.forEach(chosenColors => group.forEach(color => next.push([...chosenColors, color])));
-    return next;
-  }, [[]]);
   // Explore every all-mana hybrid assignment before paying life. Group
   // order alone can spend life for an early color choice while a later
   // hybrid assignment could have paid the entire cost with mana.
   const lifeSymbols = colors => colors.filter(color => String(color).startsWith('LIFE:')).length;
-  hybridChoices.sort((a, b) => lifeSymbols(a) - lifeSymbols(b));
+  // And the color of a {2/W} before its two mana, unless a reduction takes more off the two (CR 601.2f).
+  const numbers = colors => colors.filter(color => /^\d+$/.test(color));
+  const spared = colors => numbers(colors).length - Math.min(cost.xReduction || 0, cost.x * xValue + numbers(colors).reduce((n, color) => n + Number(color), 0));
+  hybridChoices.sort((a, b) => lifeSymbols(a) - lifeSymbols(b) || spared(a) - spared(b) || numbers(a).length - numbers(b).length);
 
   // Pool first (free to spend), then cards. Card order is a preference, not a
   // correctness rule — the DFS still explores skips — but the first solution
@@ -1365,15 +1522,30 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
 
   let nodeBudget = 60000;
 
+  // What a condition on mana allows, for the cost itself or for the ability of
+  // a source on the way, is the same for every plan the search tries.
+  const conditionsAsked = new Map();
+  const conditionHolds = (lot, forAbility, abilitySource) => {
+    if (!lot.restriction) return true;
+    if (!conditionsAsked.has(lot.restriction)) conditionsAsked.set(lot.restriction, []);
+    const asked = conditionsAsked.get(lot.restriction), source = lot.source || null;
+    let known = asked.find(one => one.source === source && one.forAbility === forAbility && (!forAbility || one.abilitySource === abilitySource));
+    if (!known) asked.push(known = { source, forAbility, abilitySource, holds: forAbility
+      ? manaRestrictionAllows(lot.restriction, null, source, { ...ctx, abilitySource, ability: null })
+      : manaRestrictionAllows(lot.restriction, ctx.spell, source, ctx) });
+    return known.holds;
+  };
   const attempt = (hybridColors, bluePips = {}) => {
     const demandPips = { ...cost.pips };
     // EDHREC cluster 381 — less any reduction the printed generic could not absorb (statics.js adjustCost).
-    let genericDemand = cost.generic + Math.max(0, cost.x * xValue - (cost.xReduction || 0));
+    // Nor could it one half of a {2/W}, which is reduced once that half is chosen (CR 601.2f).
+    const chosenGeneric = hybridColors.reduce((n, color) => n + (/^\d+$/.test(color) ? Number(color) : 0), 0);
+    let genericDemand = cost.generic + Math.max(0, cost.x * xValue + chosenGeneric - (cost.xReduction || 0));
     let lifeToPay = 0;
     hybridColors.forEach(color => {
       if (String(color).startsWith('LIFE:')) lifeToPay += 2;
       else if (color === 'GENERIC') genericDemand += 1;
-      else demandPips[color] += 1;
+      else if (!/^\d+$/.test(color)) demandPips[color] += 1;
     });
     for (const color of ['W','B','R','G']) {
       demandPips[color] -= bluePips[color] || 0;
@@ -1436,7 +1608,7 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
       const spendTracked=(color,amount,activationSource)=>{
         let left=amount;
         for(const lot of Object.values(tracked)){
-          if(!manaRestrictionAllows(lot.restriction,activationSource?null:ctx.spell,lot.source||null,activationSource?{...ctx,abilitySource:activationSource}:ctx))continue;
+          if(!conditionHolds(lot,!!activationSource,activationSource))continue;
           const n=Math.min(left,lot.mana[color]||0);lot.mana[color]=(lot.mana[color]||0)-n;left-=n;
           if(lot.restriction)locked[color]-=n;
           if (n > 0 && !activationSource && lot.spellHaste) spellHastePaid = true;
@@ -1444,9 +1616,9 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
         }
       };
       const permittedActivationMana=(color,source)=>Object.values(tracked).reduce((n,lot)=>n+
-        (lot.restriction&&manaRestrictionAllows(lot.restriction,null,lot.source||null,{...ctx,abilitySource:source})?(lot.mana[color]||0):0),0);
+        (lot.restriction&&conditionHolds(lot,true,source)?(lot.mana[color]||0):0),0);
       const finalAvailable=color=>sim[color]-Object.values(tracked).reduce((n,lot)=>n+
-        (!manaRestrictionAllows(lot.restriction,ctx.spell,lot.source||null,ctx)?(lot.mana[color]||0):0),0);
+        (!conditionHolds(lot,false)?(lot.mana[color]||0):0),0);
       let simTotal = 0;
       const canPayWith = (color, option) => (sim[color] || 0)-(locked[color]||0)+permittedActivationMana(color,option.abilitySource) > 0;
       while (ordered.length) {
@@ -1634,9 +1806,11 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
           ...(option.noTap ? {noTap:true} : {}),
           // 0.8.1 — the pain rider, unless this mana was already floated (the
           // float paid the damage when the source was tapped).
-          ...(option.pain && !preFloat ? { pain: option.pain } : {}),
+          ...((option.pain || 0) > (preFloat ? source.floated?.pain || 0 : 0) ? { pain: option.pain - (preFloat ? source.floated?.pain || 0 : 0) } : {}),
           // EDHREC cluster 547 — and the counter the line removes (Temple of Cyclical Time), on the same terms.
           ...(option.shed && !preFloat ? { shed: option.shed } : {}),
+          // And what else the ability does, unless the float has done it.
+          ...(option.after && !(preFloat && source.floated?.after) ? { after: option.after } : {}),
           // 0.8.2 S13 — and any other tap rider (Forbidden Orchard's Spirit).
           ...(option.riders && !preFloat ? { riders: option.riders } : {}),
           // 0.7.3 S5 — the appliers route a stamped entry through MOVE_CARD →
@@ -1775,6 +1949,9 @@ export const repeatCost = (cost, times) => {
 
 /** Adds two parsed costs together (for kicker etc.). */
 export const addCosts = (a, b) => {
+  // What a discount has left over after the printed generic mana comes off the
+  // generic mana that X stands for (CR 601.2f; March of Swirling Mist's {X}{U}).
+  const spare = choosesGeneric(a) || choosesGeneric(b) ? Math.max(0, -(a.generic + b.generic)) : 0;
   const sum = {
     // EDHREC cluster 227 — floored: bargain's discount is a negative generic.
     generic: Math.max(0, a.generic + b.generic),
@@ -1782,7 +1959,7 @@ export const addCosts = (a, b) => {
     hybrid: [...a.hybrid, ...b.hybrid],
     phyrexian: [...(a.phyrexian || []), ...(b.phyrexian || [])],
     x: a.x + b.x,
-    ...((a.xReduction || b.xReduction) ? { xReduction: (a.xReduction || 0) + (b.xReduction || 0) } : {})
+    ...((a.xReduction || b.xReduction || spare) ? { xReduction: (a.xReduction || 0) + (b.xReduction || 0) + spare } : {})
   };
   MANA_COLORS.forEach(c => { sum.pips[c] = a.pips[c] + b.pips[c]; });
   // EDHREC cluster 557 — a waterbend part rides the sum: an additional

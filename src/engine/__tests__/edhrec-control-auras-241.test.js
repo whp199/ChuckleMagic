@@ -78,13 +78,12 @@ describe('control Auras (EDHREC cluster 241)', () => {
     expect(seatOf(settled, giant.instanceId)).toBe('ai');
   });
 
-  it('a running theft is left alone, and the sweep takes over once it ends', () => {
+  it('takes a creature from a running theft that began before it (CR 613.7), and is left alone by its own second sweep', () => {
     const angel = card('Serra Angel', 'ai3', { controlUntilEndOfTurn: true });
     const aura = card('Control Magic', 'ai', { attachedTo: angel.instanceId });
-    const s = board('ai', { aiBattlefield: [aura], ai2Battlefield: [angel] });
+    const s = sweepControlAuras(board('ai', { aiBattlefield: [aura], ai2Battlefield: [angel] }));
+    expect(seatOf(s, angel.instanceId)).toBe('ai');
     expect(sweepControlAuras(s)).toBe(s);
-    const ended = { ...s, ai2Battlefield: [], ai3Battlefield: [{ ...angel, controlUntilEndOfTurn: undefined }] };
-    expect(seatOf(sweepControlAuras(ended), angel.instanceId)).toBe('ai');
   });
 
   it('Treachery untaps lands as it takes the creature; a bestowed Hypnotic Siren steals, a cast one does not', () => {

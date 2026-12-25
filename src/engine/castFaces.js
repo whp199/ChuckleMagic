@@ -12,6 +12,8 @@
 //              permanent face — never the Adventure again. A card exiled on an
 //              adventure carries `castPermission.adventure`; a Town's land
 //              face is played from there (`includeLands`), not cast;
+//              An Omen (CR 720) is printed the same way, but as it resolves
+//              the card is shuffled into its owner's library;
 //   modal_dfc  either face that is not a land (CR 712.12: Birgi's Harnfel,
 //              Wandering Archaic's Explore the Vastlands). Land faces keep
 //              their own play path (engine/modalFaces.js landFaceForPlay).
@@ -28,6 +30,7 @@ import { castableHalves, physicalOf, restoreSplitFace, splitFaceCard, splitFaces
 import { modalFaceCard, restoreModalFront } from './modalFaces';
 import { castsDisturbed, disturbFaceOf } from './disturb';
 import { castsTransformed, transformedCastOf } from './battles';
+import { shuffle } from '../services/gameEngine';
 
 const COST_LETTERS = ['W', 'U', 'B', 'R', 'G'];
 const isLandType = typeLine => /\bland\b/i.test(String(typeLine || ''));
@@ -190,7 +193,8 @@ export const faceChoicesOf = (card, zone) => castableFaces(card, zone).map(index
   const face = facesOf(card)[index] || {};
   return { index, name: face.name || card.name, manaCost: face.manaCost || '', typeLine: face.typeLine || '',
     rulesText: String(face.rulesText || '').replace(/\s*\([^)]*\)/g, '').trim(),
-    adventure: faceLayoutOf(card) === 'adventure' && index === adventureFaceIndex(card) };
+    adventure: faceLayoutOf(card) === 'adventure' && index === adventureFaceIndex(card) && !isOmenType(face.typeLine),
+    ...(faceLayoutOf(card) === 'adventure' && index === adventureFaceIndex(card) && isOmenType(face.typeLine) ? { omen: true } : {}) };
 });
 
 // EDHREC cluster 552 — the stamps a cast by sneak or web-slinging (with the
@@ -275,9 +279,15 @@ export const castExileFor = (card, to = 'graveyard') => {
   return mark === 'any' ? to !== 'exile' : to === 'graveyard';
 };
 
-/** A resolving Adventure spell — the face of an adventurer, not a copy (CR 707.10a). */
-export const isAdventureSpell = card => !!card && !card.isCopy && card.castFace != null && card.splitPhysical?.layout === 'adventure' &&
+const isSideFaceSpell = card => !!card && !card.isCopy && card.castFace != null && card.splitPhysical?.layout === 'adventure' &&
   card.castFace === adventureFaceIndex(card.splitPhysical);
+const isOmenType = typeLine => /\bomen\b/i.test(String(typeLine || ''));
+
+/** A resolving Adventure spell — the face of an adventurer, not a copy (CR 707.10a). */
+export const isAdventureSpell = card => isSideFaceSpell(card) && !isOmenType(card.typeLine);
+
+/** A resolving Omen spell: the card is shuffled into its owner's library instead of going to a graveyard (CR 720). */
+export const isOmenSpell = card => isSideFaceSpell(card) && isOmenType(card.typeLine);
 
 /**
  * The card an Adventure that resolved puts into exile (CR 715.4): the whole
@@ -297,7 +307,8 @@ export { physicalOf, splitFacesOf };
  * Where a resolved spell is filed by a path that files it by hand rather than
  * through the applier's disposal (the human's library search, Brainstorm, the
  * graveyard pick, the choose-one intake): an Adventure goes on an adventure,
- * anything else is the whole card in the graveyard.
+ * an Omen into its owner's library (`filedPile` shuffles it), anything else is
+ * the whole card in the graveyard.
  */
 // EDHREC cluster 133 — `exileOnResolve`: a spell cast by flashback (or
 // another permission that exiles it) is exiled as it resolves (CR 702.34a),
@@ -305,9 +316,14 @@ export { physicalOf, splitFacesOf };
 export const resolvedSpellFiling = (card, controller, { exileOnResolve = castExileFor(card) } = {}) => isAdventureSpell(card)
   ? { zone: 'Exile', card: adventureExileCard(card, controller),
     line: `[Stack Resolve] "${card.name}" resolves and goes on an adventure.` }
+  : isOmenSpell(card)
+    ? { zone: 'Library', card: restoreCastFace(card), line: `[Stack Resolve] "${card.name}" resolves and is shuffled into its owner's library.` }
   : exileOnResolve
     ? { zone: 'Exile', card: restoreCastFace(card), line: `[Stack Resolve] "${card.name}" resolves and is exiled by its casting permission.` }
     // EDHREC cluster 214 — buyback: back to its owner's hand.
     : returnsByBuyback(card)
       ? { zone: 'Hand', card: restoreCastFace(card), line: `[Buyback] "${card.name}" resolves and returns to its owner's hand.` }
       : { zone: 'Graveyard', card: restoreCastFace(card), line: `[Stack Resolve] "${card.name}" resolves and moves to Graveyard.` };
+
+/** The pile a hand-filed spell joins, with that card in it; a library is shuffled. */
+export const filedPile = (pile, filed) => filed.zone === 'Library' ? shuffle([...(pile || []), filed.card]) : [...(pile || []), filed.card];

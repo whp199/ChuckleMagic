@@ -121,8 +121,10 @@ describe('0.6.3 H7 — the face is still a legal destination when the card says 
     // 0.6.2 G3. Adding `damage` to TARGETING_KINDS made hasTargetedEffect read
     // this atom's "itself" phrase as a target, which routed the trigger to the
     // stack and stopped it firing at all — caught by the suite.
+    // The printed trigger condition: one the table can't check ("a 1 on a
+    // die") would leave the whole ability unread (CR 603.2).
     const vrondiss = card('Vrondiss, Rage of Ancients', 'Legendary Creature — Dragon Shaman',
-      'Whenever you roll a 1 on a die, this creature deals 1 damage to itself.', { power: 5, toughness: 5 });
+      'Whenever you roll one or more dice, this creature deals 1 damage to itself.', { power: 5, toughness: 5 });
     expect(muts(vrondiss, null))
       .toContainEqual(expect.objectContaining({ type: 'DAMAGE_CREATURE', cardId: vrondiss.instanceId, amount: 1 }));
     compileAbilities(vrondiss).forEach(a => expect(hasTargetedEffect(a)).toBe(false));

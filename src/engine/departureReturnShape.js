@@ -16,7 +16,7 @@ export const departureReturnShape=ability=>{
  // control", Luminous Broodmoth's "return it … under its owner's control
  // with a flying counter on it".
  if(effect.kind==='returnDepartedBattlefield'&&OBSERVED_DEATH.test(trigger))
-  return {destination:'battlefield',control:'controller'};
+  return {destination:'battlefield',control:'controller',...(effect.optional?{optional:true}:{})};
  if(effect.kind==='returnDepartedSelf'&&!effect.transformed&&!effect.flipped&&OBSERVED_DEATH.test(trigger))
   return {destination:'battlefield',control:'owner',tapped:effect.tapped===true,...(effect.entryCounters?{entryCounters:effect.entryCounters}:{})};
  // EDHREC cluster 547 — "… transformed under your control" (Harvest Hand): the trigger's controller.

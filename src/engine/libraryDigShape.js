@@ -216,8 +216,9 @@ const readRest = (sentence, { single }) => {
   if (/^(?:put )?the other on the bottom of your library$/i.test(s)) return { to: 'bottom', order: 'chosen' };
   if (/^put all cards revealed this way that weren't put onto the battlefield into your graveyard$/i.test(s)) return { to: 'graveyard', order: 'random' };
   if (/^(?:put )?all other cards revealed this way into your graveyard$/i.test(s)) return { to: 'graveyard', order: 'random' };
-  if (single && /^if you don't put the card onto the battlefield, put it into your hand$/i.test(s)) return { to: 'hand', order: 'random' };
-  if (single && /^otherwise, put it into your hand$/i.test(s)) return { to: 'top', order: 'random', nonMatchingTo: 'hand' };
+  // "You may put it onto the battlefield tapped. Otherwise, put it into your
+  // hand" (Fecund Greenshell): whatever does not enter, a land left out too.
+  if (single && /^(?:if you don't put the card onto the battlefield|otherwise), put it into your hand$/i.test(s)) return { to: 'hand', order: 'random' };
   return null;
 };
 

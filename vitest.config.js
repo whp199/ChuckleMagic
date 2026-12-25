@@ -42,7 +42,34 @@ const fresh = globSync(TESTS, { cwd: ROOT })
 // ignored now; a green suite has to mean THIS tree is green.
 const exclude = ['**/node_modules/**', '**/dist/**', '**/build/**', '**/release/**', '**/.claude/**', '**/output/**', '**/tmp/**']
 
-const group = (name, test) => ({ ...viteConfig, test: { name, execArgv: ['--max-old-space-size=1024'], ...test } })
+// The tests load the engine with a call to vitest.seat-names.js at each of
+// these places: every table and every list of instructions passes one of them.
+// The app is built without it.
+const SEAT_NAMES = [
+  ['mirror.js', 'export const swapSeats = (state, a, b) => {', ' globalThis.__lookForSeatNames?.(state);'],
+  ['mirror.js', 'export const swapAction = (action, a, b) => (', 'globalThis.__lookForSeatNames?.([action], true), '],
+  ['mutations.js', 'export const applyMutations = (state, mutations, controller, ctx = {}) => {', ' globalThis.__lookForSeatNames?.(state); globalThis.__lookForSeatNames?.(mutations, true);'],
+  ['statics.js', 'export const computeStatics = (state) => ', '(globalThis.__lookForSeatNames?.(state), false) || '],
+  ['sba.js', 'export const runStateBasedActions = (state,ctx={}) => ', '(globalThis.__lookForSeatNames?.(state), false) || '],
+]
+const lookForSeatNames = () => ({
+  name: 'look-for-seat-names',
+  enforce: 'pre',
+  transform(code, id) {
+    const file = id.split('?')[0].replaceAll('\\', '/')
+    const places = SEAT_NAMES.filter(([name]) => file.endsWith(`/src/engine/${name}`))
+    if (!places.length) return null
+    let out = code
+    for (const [name, line, call] of places) {
+      if (!out.includes(line)) throw new Error(`src/engine/${name} no longer has the line "${line}" that vitest.config.js adds the look for seat names to.`)
+      out = out.replace(line, () => line + call)
+    }
+    return { code: out, map: null }
+  },
+})
+
+const group = (name, test) => ({ ...viteConfig, plugins: [...(viteConfig.plugins || []), lookForSeatNames()],
+  test: { name, execArgv: ['--max-old-space-size=1024'], ...test } })
 
 export default defineConfig({
   test: {
@@ -51,8 +78,8 @@ export default defineConfig({
     // The groups take this from here, so `--maxWorkers` still works.
     maxWorkers: 4,
     projects: [
-      group('shared', { isolate: false, include: [TESTS], exclude: [...exclude, ...fresh], setupFiles: ['./vitest.no-network.js'] }),
-      group('fresh', { isolate: true, include: fresh, exclude }),
+      group('shared', { isolate: false, include: [TESTS], exclude: [...exclude, ...fresh], setupFiles: ['./vitest.no-network.js', './vitest.seat-names.js'] }),
+      group('fresh', { isolate: true, include: fresh, exclude, setupFiles: ['./vitest.seat-names.js'] }),
     ],
   },
 })

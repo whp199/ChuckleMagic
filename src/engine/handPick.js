@@ -34,7 +34,7 @@ const finish = (state, itemId, pickId, shape, ctx) => {
   const popped = { ...state, stack: state.stack.filter(i => i.instanceId !== itemId) };
   const line = pick ? `"${card.name}": ${labelFor(seat)} chooses "${pick.name}" — ${labelFor(target)} discards it.`
     : `"${card.name}": ${labelFor(target)} has no card it may choose — nothing is discarded.`;
-  const rest = shape.then?.length ? toMutations({ effects: shape.then }, { controller: seat, sourceCard: card, state }) : [];
+  const rest = shape.then?.length ? toMutations({ effects: shape.then }, { controller: seat, sourceCard: card, state, targetId: target, subjectSide: target, subjectController: target }) : []; // "that player" is the target (Diplomacy of the Wastes)
   return applyMutations({ ...popped, logHistory: [...popped.logHistory, line] },
     [...(pick ? [{ type: 'DISCARD', controller: target, amount: 1, cardIds: [pick.instanceId] }] : []), ...rest],
     seat, { ...ctx, resolvingCard: card.isCopy ? null : card });

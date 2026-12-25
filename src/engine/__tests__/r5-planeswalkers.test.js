@@ -13,7 +13,7 @@ import {
   planeswalkersOn, damagePlaneswalker, sweepDeadPlaneswalkers, hasKnownLoyalty
 } from '../planeswalkers';
 import { runStateBasedActions } from '../sba';
-import { enterBattlefield } from '../mutations';
+import { applyMutations, enterBattlefield } from '../mutations';
 import { activatableAbilities, toMutations } from '../abilities';
 import { validateCosts, payNonManaCosts } from '../abilityCosts';
 import { resolveCombatSide } from '../../services/combat';
@@ -117,7 +117,7 @@ describe('R5 — loyalty abilities', () => {
     const state = baseState({ playerBattlefield: [w] });
 
     const plus = payNonManaCosts(state, abilities[0], w, 'player');
-    expect(loyaltyOf(plus.state.playerBattlefield[0])).toBe(5);
+    expect(loyaltyOf(applyMutations(plus.state, plus.mutations, 'player').playerBattlefield[0])).toBe(5);
 
     const minus = payNonManaCosts(state, abilities[1], w, 'player');
     expect(loyaltyOf(minus.state.playerBattlefield[0])).toBe(1);

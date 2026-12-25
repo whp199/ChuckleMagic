@@ -27,6 +27,8 @@ import { colorHexproofBlocks } from './colorHexproof';
 // human's. (The applier feeds this module real seat ids from step 1A on.)
 
 import { asSeat, seatsOf, labelFor, isEliminated, zoneKey } from './seats';
+import { rememberText } from './rememberedReads';
+import { saying } from './fieldTexts';
 import { computeStatics } from './statics';
 import { protectionBlocksSource } from './targeting';
 import { YOU_AND_CREATURES_PROTECTION, chosenCardTypeQuality } from './protectionTypes';
@@ -57,9 +59,9 @@ export const isPlayerHexproof = (state, side, source = null) => !!playerProtecti
  * damage such a source would deal them is prevented (CR 702.16b–e). The
  * creatures' half is statics.js's grant.
  */
+const saysProtected = rememberText(text => text.split('\n').some(line => YOU_AND_CREATURES_PROTECTION.test(line.replace(/\([^)]*\)/g, '').trim())));
 export const playerProtectionQualities = (state, side) => {
-  const holders = (state?.[zoneKey(sideOf(side), 'Battlefield')] || []).filter(c => !c.phasedOut &&
-    String(c.rulesText || '').split('\n').some(line => YOU_AND_CREATURES_PROTECTION.test(line.replace(/\([^)]*\)/g, '').trim())));
+  const holders = saying(state?.[zoneKey(sideOf(side), 'Battlefield')], saysProtected).filter(c => !c.phasedOut);
   if (!holders.length) return [];
   const statics = computeStatics(state);
   return [...new Set(holders.filter(c => !statics.get(c.instanceId)?.losesAbilities).map(chosenCardTypeQuality).filter(Boolean))];
@@ -107,9 +109,11 @@ export const legalPlayerTargets = (state, controller = null, source = null) => s
 // neither.
 export const PLAYER_SHROUD_STATIC_RE = /^you have shroud\.?$/i;
 export const LIFE_LOCK_STATIC_RE = /^your life total can'?t change\.?$/i;
+const saysLine = re => rememberText(text => text.split('\n').some(line => re.test(line.replace(/\([^)]*\)/g, '').trim())));
+const lineReaders = new Map();
 const staticPlayerLine = (state, side, re) => {
-  const holders = (state?.[zoneKey(sideOf(side), 'Battlefield')] || []).filter(c => !c.phasedOut &&
-    String(c.rulesText || '').split('\n').some(line => re.test(line.replace(/\([^)]*\)/g, '').trim())));
+  if (!lineReaders.has(re)) lineReaders.set(re, saysLine(re));
+  const holders = saying(state?.[zoneKey(sideOf(side), 'Battlefield')], lineReaders.get(re)).filter(c => !c.phasedOut);
   if (!holders.length) return false;
   const statics = computeStatics(state);
   return holders.some(c => !statics.get(c.instanceId)?.losesAbilities);

@@ -17,7 +17,8 @@
 // cards. Then you may sacrifice this land.") happens before the choice.
 import { applyMutations } from './mutations';
 import { registerResumer } from './resumers';
-import { toMutations } from './abilities';
+import { toMutations, gateSearchPayoff } from './abilities';
+import { policySearchMutation } from './searchPolicy';
 import { lastKnownRecord } from './lastKnown';
 import { computeStatics, effectiveStats } from './statics';
 import { effectiveTypeLine } from './replacements';
@@ -40,11 +41,11 @@ const candidatesFor = (state, seat, sourceId, gate = null) => {
     // EDHREC cluster 312 — "an artifact or creature" (Reactor Raid) is either type; a creature type a changeling has.
     // EDHREC cluster 339 — "another permanent" / "a permanent" (Vraska, Golgari Queen; Witherbloom Charm).
     (!gate?.self || c.instanceId === sourceId) && (word === 'permanent' || (word === 'token' ? !!c.isToken : new RegExp(`\\b(?:${word.split(' or ').join('|')})\\b`, 'i').test(effectiveTypeLine(c, statics)) ||
-      (/^[a-z]+$/.test(word) && !['artifact', 'creature', 'enchantment', 'food', 'treasure', 'clue', 'land'].includes(word) && /\bcreature\b/i.test(effectiveTypeLine(c, statics)) &&
+      (/^[a-z]+$/.test(word) && !['artifact', 'creature', 'enchantment', 'food', 'treasure', 'clue', 'land', 'planeswalker'].includes(word) && /\bcreature\b/i.test(effectiveTypeLine(c, statics)) &&
         creatureTypeNames(c, statics).some(t => t.toLowerCase() === word)))));
 };
 const NOUNS = { food: 'Food', treasure: 'Treasure', clue: 'Clue', artifact: 'artifact', creature: 'creature', enchantment: 'enchantment', token: 'token', 'artifact or creature': 'artifact or creature',
-  permanent: 'permanent', 'creature or planeswalker': 'creature or planeswalker' };
+  permanent: 'permanent', 'creature or planeswalker': 'creature or planeswalker', land: 'land', planeswalker: 'planeswalker', 'land or lander': 'land or Lander' };
 // EDHREC cluster 339 — "another permanent", "another creature or planeswalker".
 const gateNoun = gate => gate?.self ? `this ${gate.filter}` : gate?.another === false
   ? `${/^[aeiou]/i.test(gate.filter) ? 'an' : 'a'} ${NOUNS[gate.filter] || gate.filter[0].toUpperCase() + gate.filter.slice(1)}` : `another ${NOUNS[gate?.filter] || 'creature'}`;
@@ -162,7 +163,10 @@ const finish = (state, item, gate, pickId, ctx) => {
   // EDHREC cluster 294 — the reflexive payoff triggers with the record.
   const payoff = gate.reflexive ? [{ kind: 'reflexive', effects: gate.then, raw: reflexiveRaw(gate) }] : gate.then;
   // EDHREC cluster 342 — a targeted payoff (Masked Vandal) aims where the trigger was aimed.
-  const then = toMutations({ effects: payoff }, { controller: seat, sourceCard: source, state, costPaid: { sacrificed: [record] },
+  // "… If you do, search your library for …" (Springbloom Druid): its
+  // controller's own choice once the sacrifice is made, an engine seat's pick.
+  const search = !gate.reflexive && gateSearchPayoff(gate.then);
+  const then = search ? [{ ...policySearchMutation(seat, search, source.name), ask: true }] : toMutations({ effects: payoff }, { controller: seat, sourceCard: source, state, costPaid: { sacrificed: [record] },
     ...(gate.targeted ? { targetId: item.targetCardIds?.[0] || item.targetCardId || null } : {}) });
   const stat = sizedStat(gate.then);
   const move = gate.verb === 'return' ? { type: 'MOVE_CARD', cardId: pick.instanceId, to: 'hand', controller: seat }

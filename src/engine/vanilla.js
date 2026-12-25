@@ -42,6 +42,7 @@
 
 import { seatsOf, zoneKey } from './seats';
 import { GRANTABLE_KEYWORDS } from './abilities';
+import { CREATURE_SUBTYPE_RE } from './replacements';
 
 const COLOR_LETTER = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
 const SUPERTYPES = ['Legendary', 'Snow', 'World'];
@@ -111,12 +112,13 @@ export const applyVanillaCreature = (card, { color, subtype, power, toughness })
   };
   SUPERSEDED_STAMPS.forEach(k => { delete next[k]; });
   delete next.permanentAddedTypes;
+  delete next.permanentAddedColors;
   // The granted abilities go with the printed ones (the header says why).
   // GAIN_CONTROL's haste arm also wrote `summoningSickness: false` for the
   // creature it took (CR 302.6 read at the take): with the haste gone the
   // creature is summoning sick under its controller again, and the control
   // markers are what tell that take from a creature controlled all along.
-  const stolenWithHaste = next.haste === true && !!(next.controlUntilEndOfTurn || next.controlSourceId);
+  const stolenWithHaste = next.haste === true && !!(next.controlUntilEndOfTurn || next.controlSourceId || next.controlEffects);
   GRANTABLE_KEYWORDS.forEach(kw => { if (next[kw] === true) delete next[kw]; });
   delete next.tempProtection;
   delete next.tempHexproofColors;
@@ -150,8 +152,21 @@ export const applyBecomeTreasure = (card) => {
   return next;
 };
 
+/** A type line that stops being a creature's: no creature type, and none of its subtypes (CR 205.1a). */
+export const withoutCreatureType = (line) => {
+  const [head, tail = ''] = String(line || '').split(/\s*—\s*/);
+  const kept = tail.replace(CREATURE_SUBTYPE_RE, ' ').split(/\s+/).filter(Boolean).join(' ');
+  return [head.split(/\s+/).filter(w => !/^creature$/i.test(w)).join(' '), kept].filter(Boolean).join(' — ');
+};
+
 /** The card with its pre-stamp values back (a no-op without a stamp). */
 export const restorePrinted = (card) => {
+  // An Enduring card that came back as an enchantment alone (mutations.js
+  // RETURN_AS_ENCHANTMENT) is the printed creature in every other zone.
+  if (card?.typeLineSetFrom !== undefined && !card.vanillaOf) {
+    const { typeLineSetFrom, ...rest } = card;
+    return { ...rest, typeLine: typeLineSetFrom };
+  }
   if (!card?.vanillaOf) return card;
   const clean = { ...card };
   VANILLA_FIELDS.forEach(([key, field]) => {
@@ -160,7 +175,7 @@ export const restorePrinted = (card) => {
     else clean[field] = v;
   });
   delete clean.vanillaOf;
-  return clean;
+  return clean.typeLineSetFrom === undefined ? clean : restorePrinted(clean);
 };
 
 /**
@@ -171,13 +186,13 @@ export const restorePrinted = (card) => {
  * Elk. Every seat's zones are walked, so a third seat's graveyard is found.
  */
 export const restoreDepartedVanilla = (state, card) => {
-  if (!card?.vanillaOf || !card.instanceId) return { state, restored: null };
+  if ((!card?.vanillaOf && card?.typeLineSetFrom === undefined) || !card.instanceId) return { state, restored: null };
   for (const seat of seatsOf(state)) {
     for (const zone of ['Hand', 'Graveyard', 'Exile', 'Library']) {
       const key = zoneKey(seat, zone);
       const list = state?.[key];
       if (!Array.isArray(list)) continue;
-      const at = list.findIndex(c => c?.instanceId === card.instanceId && c.vanillaOf);
+      const at = list.findIndex(c => c?.instanceId === card.instanceId && (c.vanillaOf || c.typeLineSetFrom !== undefined));
       if (at === -1) continue;
       const restored = restorePrinted(list[at]);
       const next = [...list];

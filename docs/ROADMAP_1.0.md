@@ -2,7 +2,8 @@
 
 Written 2026-12-22 against 0.100.2 (`f12e8f8`). It replaces the
 cluster-by-cluster coverage plan as the route to 1.0. Changed on 2026-12-23,
-when the Forge trial failed and the 1.0 promise became smaller.
+when the Forge trial failed and the 1.0 promise became smaller, and for 0.102,
+when nearly every supported card was compared with Forge.
 
 ## What 1.0 means
 
@@ -147,19 +148,45 @@ neither point changes the result.
 
 In this order:
 
-- [ ] Compare with Forge: play the same scenarios in both engines, and treat
-      every difference as a suspect.
-- [ ] Refuse any trigger that is not fully understood, and name the card.
+- [x] Compare with Forge: play the same scenarios in both engines, and treat
+      every difference as a suspect. Done for 0.102, see below.
+- [x] Refuse any trigger that is not fully understood, and name the card. The
+      home screen lists the card, and the table offers its trigger by hand.
 - [ ] Put every trigger on the stack, so that players can respond.
 - [ ] Load cards from checked data files instead of reading their text.
 - [ ] Rebuild continuous and replacement effects as data.
 - [ ] The table draws what the engine reports and sends back choices. It no
       longer changes game state itself.
 
+**What the comparison showed.** Both engines played about 165,500 short
+situations, built from the printed text of 19,402 cards. 0.101.0 called all but
+80 of them fully supported. Another 207 have no situation both engines can play.
+Where the results differed, the card text decided. Forge is wrong now and then
+too.
+
+| | 0.101.0 | 0.102 |
+|---|---|---|
+| Cards that played differently than printed | 2,658 | 31 |
+| … and that the home screen calls fully supported | 2,650 | 0 |
+| Cards fully supported, of 32,642 | 19,524 | 19,831 |
+
+608 cards became fully supported and 301 no longer are. Most of those 301
+played wrongly before without a word.
+
+The table shows the computer's seat. From a person's seat, 62 cards differed.
+The home screen lists 29 of them. The other 33 were checked one by one, and
+they play as printed: a computer opponent had made its own choice, a window
+allowed picking nothing, or Forge left the printed text.
+
+What it does not show: each card was played nearly alone, with mana for
+everything. Prices were compared separately. Combinations of cards and whole
+games were played too, but only in samples. In a check with known faults, about
+one subtle fault in six went unnoticed.
+
 ### 5. Ready for daily players
 
-- [ ] Lower the app's memory. Two changes are written and checked but not
-      released. They cut the peak of a four-seat match by 246 to 537 MB.
+- [x] Lower the app's memory. Two changes in 0.102 cut the peak of a four-seat
+      match by 246 to 537 MB.
 - [ ] Signed Windows installer and a macOS build.
 - [ ] One-click OpenRouter sign-in, so nobody has to paste a key.
 - [ ] Store keys in the system keychain.

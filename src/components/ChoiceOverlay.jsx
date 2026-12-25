@@ -19,9 +19,11 @@ import {
 // ({ candidates, picked } instanceIds) rings those permanents on the board.
 // `data-cm-choice-overlay` is also how table-wide hotkeys know a choice is
 // open and stand aside.
+// `onCancel` says the question can be taken back: Escape does it, wherever
+// the focus is, but not while the player looks past the question.
 const PEEKING = { visibility: 'hidden', pointerEvents: 'none' };
 
-export default function ChoiceOverlay({ ref, style, label = null, marks = null, children, ...rest }) {
+export default function ChoiceOverlay({ ref, style, label = null, marks = null, onCancel = null, children, ...rest }) {
   const token = useId();
   const snap = useSyncExternalStore(subscribeBoardPeek, boardPeekSnapshot, boardPeekSnapshot);
   // 0.51.0 — hidden only once registered. A question that mounts during a
@@ -38,6 +40,12 @@ export default function ChoiceOverlay({ ref, style, label = null, marks = null, 
   useEffect(() => {
     updateChoiceOverlay(token, { label, marks, z });
   }, [token, label, marksKey, z]); // eslint-disable-line react-hooks/exhaustive-deps -- marks are compared by key
+  useEffect(() => {
+    if (!onCancel || peeking) return undefined;
+    const onKey = (event) => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); onCancel(); } };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onCancel, peeking]);
   return (
     <div
       ref={ref}

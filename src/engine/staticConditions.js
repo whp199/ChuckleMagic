@@ -163,6 +163,8 @@ export const staticConditionHolds = (condition, state, side, source) => {
     case 'controlOtherTypeAtLeast': return fieldOf(state, side).filter(c => c.instanceId !== source?.instanceId &&
       /\bcreature\b/i.test(c.typeLine || '') && (typeRe(condition.type).test(c.typeLine || '') ||
         (c.keywords || []).some(k => /^changeling$/i.test(k)))).length >= condition.min;
+    case 'selfAttackedLastTurn': return !!source?.attackedLastTurn;
+    case 'opponentCreatures': return opponentsOf(state, side).some(s => fieldOf(state, s).filter(c => typeRe('creature').test(c.typeLine || '')).length >= condition.min);
     case 'selfAttackedThisTurn': return (Number(source?.attacksThisTurn) || 0) > 0;
     case 'noncreatureSpellsAtLeast': return (Number(state.spellsCastThisTurn?.[side]?.noncreature) || 0) >= condition.min;
     case 'controlsCommander': return fieldOf(state, side).some(c => c.isCommander && (c.owner ?? side) === side);

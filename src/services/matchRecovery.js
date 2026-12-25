@@ -128,10 +128,14 @@ export const createMatchRecovery = ({ store = checkpointStore, now = () => Date.
     if (now() - lastWrite >= WRITE_EVERY_MS) writeDown(point);
   };
 
+  // `disk` is what is really there. A point that was refused is taken off it
+  // again, and what it would have replaced is kept by the next write.
   const writeDown = (point) => {
     lastWrite = now();
-    disk = withPoint(disk, point);
-    store.write(point, disk.map(entry => entry.id));
+    const before = disk, list = disk = withPoint(disk, point);
+    Promise.resolve(store.write(point, list.map(entry => entry.id))).then(written => {
+      if (written === false) disk = disk === list ? before : disk.filter(entry => entry !== point);
+    });
   };
 
   let failedAt = null;

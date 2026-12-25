@@ -34,7 +34,7 @@ describe('counter movement',()=>{
   let s=setup();for(const ids of [[],['ai2_Forest'],['ai2_Forest','ai2_Forest'],['ai3_Llanowar Elves','ai2_Grizzly Bears']]){
    const a=action(s,ids);expect(validateAiAction(viewFor(s,'ai2'),swapAction(a,'ai2','ai')).ok).toBe(false);expect(activate(s,a).stack).toHaveLength(0);expect(get(activate(s,a),grounds).tapped).toBe(false);
   }
-  s.ai2Battlefield[1].phasedOut=true;expect(validateAiAction(viewFor(s,'ai2'),swapAction(action(s),'ai2','ai')).ok).toBe(false);s.ai2Battlefield[1].phasedOut=false;s.ai2Battlefield[1].counters={};s=resolve(activate(s));expect(s.stack).toHaveLength(0);expect(counter(s,'Grizzly Bears','+1/+1')).toBe(0);
+  s.ai2Battlefield[1]={...s.ai2Battlefield[1],phasedOut:true};expect(validateAiAction(viewFor(s,'ai2'),swapAction(action(s),'ai2','ai')).ok).toBe(false);s.ai2Battlefield[1]={...s.ai2Battlefield[1],phasedOut:false,counters:{}};s=resolve(activate(s));expect(s.stack).toHaveLength(0);expect(counter(s,'Grizzly Bears','+1/+1')).toBe(0);
  });
  it('only activates as a sorcery and cannot pay its generic cost using its own tap cost',()=>{
   for(const changes of [{currentPhase:'beginCombat'},{activePlayer:'ai3',priorityPlayer:'ai2'},{stack:[{instanceId:'other',card:card('Grizzly Bears','ai')}] }]){

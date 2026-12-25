@@ -30,8 +30,7 @@ describe('the reads (EDHREC cluster 277)', () => {
       expect.objectContaining({ kind: 'token', subtype: 'Pest', per: 2 })]);
     expect(first('Crackle with Power')).toEqual([expect.objectContaining({ kind: 'fixedTargets', action: 'damage', anyTarget: true, min: 0, max: 'X', per: 5 })]);
     expect(first('Doppelgang')).toEqual([expect.objectContaining({ kind: 'fixedTargets', action: 'copyTokens', types: ['permanent'], min: 'X', max: 'X' })]);
-    // Curse of the Swine keeps its own X session.
-    expect(first('Curse of the Swine')[0]).toMatchObject({ kind: 'exileTargets', amount: 'X' });
+    expect(first('Curse of the Swine')).toEqual([expect.objectContaining({ kind: 'fixedTargets', action: 'exile', types: ['creature'], min: 'X', max: 'X' })]);
     // The spell's X resolves the count; unknown, it stays 'X'.
     const pest = card('Pest Infestation', 'ai');
     expect(fixedSpellTargetSpec(pest, null, 'ai')).toMatchObject({ max: 'X', xCount: true });

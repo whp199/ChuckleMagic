@@ -19,6 +19,9 @@ export const devourOf = card => {
     const m = line.trim().match(/^devour(?: (land|artifact|food))? (\d+)\.?$/i);
     if (m) return { amount: Number(m[2]), filter: m[1] ? TYPED[m[1].toLowerCase()] : 'creature' };
   }
+  // A token made "with flying and devour 2" (Dragon Broodmother) devours as it enters, too.
+  const made = card?.isToken && withoutReminder(card.rulesText).match(/\btokens? with [^."\n]*\bdevour (\d+)/i);
+  if (made) return { amount: Number(made[1]), filter: 'creature' };
   return null;
 };
 

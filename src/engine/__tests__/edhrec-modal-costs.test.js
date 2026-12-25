@@ -73,14 +73,13 @@ describe('Return the Favor — spree',()=>{
    'Change the target of target spell or ability with a single target.']);
   expect(modal.modes[0].effects).toEqual([expect.objectContaining({kind:'targetedStackCopy',types:['instantSorcery','activated','triggered'],mayRetarget:true})]);
   expect(modal.modes[1].effects.map(e=>e.kind)).toEqual(['changeTarget']);
-  // Both modes are decisions the rungs serve one at a time: one mode per cast.
-  expect(modalChoiceRange(modal,fourSeatState(),'player')).toEqual({min:1,max:1});
+  expect(modalChoiceRange(modal,fourSeatState(),'player')).toEqual({min:1,max:2});
  });
  it('each chosen mode adds its cost; the modes target the stack — a spell or an ability for the copy, never a creature spell',()=>{
   const rtf=card('Return the Favor');const s=fourSeatState();
   expect(additionalCastManaCost(rtf,s,'player',null,{chosenModes:[0]})).toMatchObject({generic:1});
   expect(additionalCastManaCost(rtf,s,'player',null,{chosenModes:[1]})).toMatchObject({generic:1});
-  expect(validateAdditionalCastPayment(rtf,s,'player',{chosenModes:[0,1]}).ok).toBe(false);
+  expect(validateAdditionalCastPayment(rtf,s,'player',{chosenModes:[0,1]}).ok).toBe(true);
   const specs=modalTargetSpecs(rtf);
   expect(specs.map(x=>x.zone)).toEqual(['stack','stack']);
   const bolt={instanceId:'stack_bolt',card:card('Lightning Bolt','ai'),controller:'ai',targetCardId:'player',countered:false};

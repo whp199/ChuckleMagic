@@ -29,7 +29,7 @@ const between = (from, to) => {
 describe('Undo and the Judge walk past an answered question', () => {
   it('both read undoStepOf, never the newest snapshot by index', () => {
     const undo = between('const handleUndoLastAction = () => {', '\n  };\n');
-    expect(undo).toContain('const step = undoStepOf(stateHistory);');
+    expect(undo).toContain('const step = undoStepOf(undoRunStands() ? withoutReplays(stateHistory, undoRunRef.current.replays) : stateHistory);');
     expect(undo).toContain('setStateHistory(prev => prev.slice(0, step.remaining.length));');
     expect(undo).toContain('setGameState(step.target);');
     expect(undo).not.toContain('stateHistory[stateHistory.length - 1]');

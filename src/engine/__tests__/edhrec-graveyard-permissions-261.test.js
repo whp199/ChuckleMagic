@@ -70,7 +70,8 @@ describe('graveyard cast permissions (EDHREC cluster 261)', () => {
     expect(done.stack.some(i => i.card.instanceId === dragon.instanceId)).toBe(true);
     expect(done.ai3Graveyard.map(c => c.instanceId)).not.toContain(dragon.instanceId);
 
-    const broodship = card('Exploration Broodship', 'ai'), plains = card('Plains', 'ai'), angel = card('Serra Angel', 'ai');
+    // Its cast is printed in the band from eight charge counters on (CR 702.184).
+    const broodship = { ...card('Exploration Broodship', 'ai'), counters: { charge: 8 } }, plains = card('Plains', 'ai'), angel = card('Serra Angel', 'ai');
     const t = board('ai', { aiBattlefield: [broodship, plains], aiGraveyard: [angel], aiManaPool: pool({ W: 2, C: 3 }) });
     const id = permissionIds(t, angel, 'ai')[0];
     expect(graveyardCastOptions(angel, t, 'ai').find(o => o.id === id)?.additionalCosts).toEqual([expect.objectContaining({ kind: 'sacrifice', filter: 'land' })]);

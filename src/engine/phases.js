@@ -495,6 +495,9 @@ export const extraTurnTag = (state) => {
  * the first seat. `skip(record)` answers whether a waiting extra turn is
  * skipped instead of begun (Trouble in Pairs, a departed seat); the skipped
  * records come back in `skipped`, in the order they were passed over.
+ * `departed` names the seats that left the game and whose turn would have
+ * begun on the way to this one: what lasts "until your next turn" ends there
+ * for them (CR 800.4k; `turnBeginsFor`).
  */
 export const nextTurnOf = (state, skip = () => false) => {
   const seats = seatsOf(state);
@@ -522,21 +525,26 @@ export const nextTurnOf = (state, skip = () => false) => {
     if (isEliminated(state, head.seat) || !seats.includes(head.seat) || index > MAX_EXTRA_TURN_CHAIN || skip(head)) { skipped.push(head); continue; }
     if (spend(head.seat, true)) continue;
     return { activePlayer: head.seat, turnNumber: state.turnNumber, extraTurns: queue, skipped, turnSkips, turnsSkipped,
-      currentExtraTurn: { ...head, slot, slotSeat, index } };
+      currentExtraTurn: { ...head, slot, slotSeat, index }, departed: [] };
   }
+  const departed = [];
   let activePlayer = slotSeat;
   const n = seats.length;
   const from = seats.indexOf(slotSeat);
   for (let k = 1; k <= n; k += 1) {
     const candidate = seats[(Math.max(0, from) + k) % n];
-    if (candidate !== slotSeat && !isEliminated(state, candidate)) {
+    if (candidate !== slotSeat && isEliminated(state, candidate)) departed.push(candidate);
+    else if (candidate !== slotSeat) {
       if (spend(candidate)) continue;
       activePlayer = candidate; break;
     }
   }
   const tick = seats.indexOf(activePlayer) <= Math.max(0, from);
-  return { activePlayer, turnNumber: (state?.turnNumber || 0) + (tick ? 1 : 0), extraTurns: [], skipped, turnSkips, turnsSkipped, currentExtraTurn: null };
+  return { activePlayer, turnNumber: (state?.turnNumber || 0) + (tick ? 1 : 0), extraTurns: [], skipped, turnSkips, turnsSkipped, currentExtraTurn: null, departed };
 };
+
+/** Does `seat`'s next turn begin with `upcoming` (from `nextTurnOf`), or would it have, had `seat` not left the game (CR 800.4k)? */
+export const turnBeginsFor = (upcoming, seat) => upcoming.activePlayer === seat || (upcoming.departed || []).includes(seat);
 
 /**
  * Which of its own turns `seat`, whose turn it is, is on: "your first,

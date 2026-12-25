@@ -154,8 +154,8 @@ export const detachEquipment = (equipment, host = null) => {
  * `hostIds` is every permanent on any battlefield.
  */
 export const unattachReason = (card, hostIds, statics = null) => {
-  const types = effectiveTypeLine(card, statics);
   if (!card?.attachedTo) return null;
+  const types = effectiveTypeLine(card, statics);
   if (isAura(card)) return null;
   if (!/\b(?:equipment|fortification)\b/i.test(types)) {
     return "it is neither an Aura, an Equipment nor a Fortification, so it can't be attached (CR 704.5p)";
@@ -174,6 +174,7 @@ export const unattachReason = (card, hostIds, statics = null) => {
  * runStateBasedActions. Returns the same state object when nothing changed.
  */
 export const sweepOrphanedEquipment = (state) => {
+  if (!allOf(state, 'Battlefield').some(c => c.attachedTo)) return state;
   const hosts = new Map(allOf(state, 'Battlefield').map(c => [c.instanceId, c]));
   const hostIds = new Set(hosts.keys());
   const statics = computeStatics(state);
@@ -182,7 +183,7 @@ export const sweepOrphanedEquipment = (state) => {
 
   seatsOf(state).forEach(side => {
     const fKey = zoneKey(side, 'Battlefield');
-    const detaching = (updated[fKey] || []).filter(c => !c.phasedOut)
+    const detaching = (updated[fKey] || []).filter(c => c.attachedTo && !c.phasedOut)
       .map(c => {
         const fortWhy = fortifyUnattachReason(c, hosts.get(c.attachedTo), statics);
         if (fortWhy) return { card: c, why: fortWhy, isFort: true };
@@ -206,6 +207,10 @@ export const sweepOrphanedEquipment = (state) => {
         ...detaching.map(d => `[${d.isFort ? 'Fortification' : 'Equipment'}] "${d.card.name}" detaches — ${d.why}.`)
       ];
     }
+    // CR 702.151b — attached, a permanent with reconfigure is no creature,
+    // however it came to be both (an attached Equipment that becomes a copy).
+    const stamped = (updated[fKey] || []).map(c => (c.attachedTo && !c.phasedOut ? stampReconfigured(c) : c));
+    if (stamped.some((c, i) => c !== updated[fKey][i])) { changed = true; updated[fKey] = stamped; }
   });
 
   return changed ? updated : state;

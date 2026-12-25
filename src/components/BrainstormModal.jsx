@@ -30,6 +30,7 @@ export default function BrainstormModal({
   onSecondary = null,
   skipLabel = null,
   onSkip = null,
+  onCancel = null,
   // EDHREC cluster 278 — "discard two cards unless you discard an artifact
   // card": one card that `altSingle.test` accepts is an answer too.
   altSingle = null
@@ -65,7 +66,7 @@ export default function BrainstormModal({
   };
 
   return (
-    <ChoiceOverlay label={title} style={{
+    <ChoiceOverlay label={title} onCancel={onCancel} style={{
       position: 'fixed',
       top: 0,
       left: 0,

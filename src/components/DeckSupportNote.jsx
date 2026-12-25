@@ -38,7 +38,7 @@ export function DeckSupportView({ summary, judge, final, resolved, open, onToggl
         <span>{headline}</span>
         <span className="deck-support-toggle">{open ? 'Hide' : 'Show'}<ChevronDown size={12} aria-hidden="true" /></span>
       </button>
-      {gaps.length > 0 && <p className="deck-support-meaning">{supportMeaning(judge)}</p>}
+      {gaps.length > 0 && <p className="deck-support-meaning">{supportMeaning(judge, gaps)}</p>}
       {open && (
         <div className="deck-support-list" ref={listRef}>
           {gaps.length > 0 && <ul>

@@ -6,7 +6,8 @@
 // that question for a copy's new targets; the change is written with the
 // same patch a copy is written with, and the becomes-the-target listeners
 // hear it. One occurrence is changed per resolution.
-import { compiledSpellEffects, toMutations, soleModalClause } from './abilities';
+import { compiledSpellEffects, toMutations, soleModalClause, spreeInSteps } from './abilities';
+import { resolveTargetedStackCopy } from './copyTriggerResolution';
 import { changeTargetSpec,soleChangeTarget } from './changeTargetSpec';
 import { copyTargetSlots, copyTargetCandidates, copyTargetPatch, copyTargetName } from './copyTargets';
 import { aimedPolarity, POLARITY } from './polarity';
@@ -22,6 +23,12 @@ export const changeTargetForItem = item => {
   if(item?.card?.isTrigger)return item.card.ability?soleChangeTarget([item.card.ability]):null;
   const ordinary=soleChangeTarget(compiledSpellEffects(item?.card));if(ordinary)return ordinary;
   const modal=soleModalClause(item?.card);
+  // Both modes of Return the Favor: the target is changed, then the other spell is copied. The copy's own targets are
+  // chosen as it is made, so nobody is left with less than the printed order gives.
+  if(item?.chosenModes?.length===2&&spreeInSteps(modal)==='copyAndChange'){
+    const aim=(item.modeTargets||[]).find(t=>t.mode===0)?.targetId??null;
+    return {...soleChangeTarget([modal.modes[1]]),then:{ability:modal.modes[0],targetId:aim}};
+  }
   const mode=modal&&item.chosenModes?.length===1&&modal.modes[item.chosenModes[0]];
   return mode?soleChangeTarget([mode]):null;
 };
@@ -122,6 +129,8 @@ export const applyChange = (state, original, option) => {
 
 /** Pop the redirecting spell, apply its riders, file it — the same finish whichever way the change went. */
 const finish = ({ state, item, card, controller, ctx, shape, popStack, line }) => {
+  if (shape.then) return resolveTargetedStackCopy({ ...state, logHistory: [...state.logHistory, line] },
+    { ...item, targetCardId: shape.then.targetId, card: { ...card, ability: shape.then.ability } }, ctx);
   const original = state.stack.find(i => i.instanceId === item.targetCardId);
   const riders = shape.riders.length
     ? toMutations({ effects: shape.riders }, { controller, sourceCard: card, targetId: original?.instanceId || item.targetCardId, state })

@@ -38,7 +38,7 @@ describe('each player may (EDHREC cluster 423)', () => {
     expect([one[who + 'Hand'].length, one[small + 'Hand'].length, one[big + 'Hand'].length]).toEqual([5, 5, 6]);
     expect(one[who + 'Graveyard'].map(c => c.name).sort()).toEqual(['Lightning Bolt', 'Will of the Jeskai']);
     expect(one[who + 'Graveyard'].find(c => c.name === 'Lightning Bolt').flashbackGrant).toBeUndefined();
-    const commander = card('Grizzly Bears', who, { isCommander: true, commanderOwner: who });
+    const commander = card('Grizzly Bears', who, { isCommander: true });
     const will2 = card('Will of the Jeskai', who);
     const both = act(table(who, { [who + 'Battlefield']: [commander], [who + 'Hand']: [will2, bolt], [who + 'ManaPool']: pool({ U: 1, R: 1, W: 1, C: 1 }) }), who,
       { type: 'CAST_SPELL', cardId: will2.instanceId, chosenModes: [0, 1] });

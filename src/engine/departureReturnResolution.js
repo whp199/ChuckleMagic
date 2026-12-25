@@ -1,10 +1,11 @@
 import {canTransform,canFlip} from './transform';
 import {departureReturnShape} from './departureReturnShape';
 import {applyMutations} from './mutations';
-import {isEliminated,findPermanent} from './seats';
+import {isEliminated,findPermanent,seatIsHuman} from './seats';
 import {PREDEFINED_TOKENS,toMutations} from './abilities';
+import {registerResumer} from './resumers';
 
-export const resolveDepartureReturn=(state,item,ctx={})=>{
+export const resolveDepartureReturn=(state,item,ctx={},chosen)=>{
  const shape=item.card.isTrigger&&departureReturnShape(item.card.ability);
  if(!shape)return null;
  const link=item.triggerContext?.payload?.departureReturn;
@@ -14,6 +15,15 @@ export const resolveDepartureReturn=(state,item,ctx={})=>{
  const candidate=linked.find(c=>c.instanceId===link.cardId)||linked[0];
  // EDHREC cluster 546 — a return flipped needs a flip card (Homura).
  const target=candidate&&(!shape.transformed||canTransform(candidate))&&(!shape.flipped||canFlip(candidate))?candidate:null;
+ // "You may return that card" (Necroskitter): its controller decides as the
+ // trigger resolves (CR 603.5); an engine seat takes the creature.
+ if(shape.optional&&target&&chosen===undefined&&seatIsHuman(state,item.controller))
+  return {handled:true,state:{...state,pendingResolutionChoice:{type:'resolutionChoice',kind:'options',
+   controller:item.controller,who:item.controller,audience:item.controller,sourceCardName:item.card.originalCard?.name||item.card.name,
+   labels:[`Return ${target.name}`,'Do not return'],min:1,max:1,resumeKey:'departureReturn',remainingSeats:[],answers:[],payload:{itemId:item.instanceId}}}};
+ if(shape.optional&&target&&chosen===false)
+  return {handled:true,state:{...state,stack:state.stack.filter(i=>i.instanceId!==item.instanceId),logHistory:[...state.logHistory,
+   `[Trigger] "${item.card.originalCard?.name||item.card.name}": return declined.`]}};
  const next={...state,stack:state.stack.filter(i=>i.instanceId!==item.instanceId),logHistory:[...state.logHistory,
   target?`[Return] "${target.name}" returns to ${shape.destination==='hand'?"its owner's hand":'the battlefield'}.`:
    `[Return] "${item.triggerContext?.subjectName||item.card.originalCard?.name}" is no longer the card that left the battlefield.`]};
@@ -30,3 +40,7 @@ export const resolveDepartureReturn=(state,item,ctx={})=>{
  return {handled:true,state:applyMutations(after,toMutations({effects:[{kind:'roleToken',role:shape.role,attach:'it'}]},
   {controller:item.controller,state:after,targetId:target.instanceId,sourceCard:item.card.originalCard||item.card}),item.controller,{...ctx,resolvingCard:null,forceStackTriggers:true})};
 };
+registerResumer('departureReturn',(request,ctx)=>({decide:()=>null,settle:(state,answers)=>{
+ const item=state.stack?.find(i=>i.instanceId===request.payload?.itemId);
+ return item?resolveDepartureReturn(state,item,ctx,answers.at(-1)?.answer===0).state:state;
+}}));

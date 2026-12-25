@@ -44,9 +44,12 @@
 //   5. zone-key strings, anywhere (values and object keys) — a string exactly
 //      equal to `${a}${S}` / `${b}${S}` (`zone: 'ai2Graveyard'`, `zones`,
 //      `libKey`, `castFrom`, an `exiledFromZones` map's keys) is relabelled.
+//      So is a string that is exactly a seat's label (`attachedToName: 'AI2'`
+//      on a Curse, the name of a player among the targets of divided damage).
 //   6. everything else is untouched: `logHistory` (text; `swapLogLine` serves
 //      the prompt builder separately), `opponentId` (a persona name), `'draw'`,
-//      `'all'`, `'both'`, every string that is none of the above.
+//      `'all'`, `'both'`, every string that is none of the above. A seat's name
+//      or label INSIDE a longer string is not seen: keep it in a field.
 //
 // Rules 3–5 make the transposition its own inverse for lowercase tokens —
 // `swapSeats(swapSeats(s, a, b), a, b)` equals `s` for every pair — which is
@@ -69,7 +72,8 @@
 // per-seat state key into SIDE_PREFIXES, in the SAME commit that introduces
 // it, with that test's fixture extended. An unregistered field is what the
 // `blocksDeclaredBy.ai` deadlock looks like: a flag written in ai2's view
-// landing on the real `ai` seat.
+// landing on the real `ai` seat. vitest.seat-names.js looks for one in every
+// table the tests put through the engine, and fails the test that wrote it.
 //
 // This module imports nothing. SIDE_PREFIXES is a copy of `SEAT_SUFFIXES` in
 // seats.js (the seat vocabulary, 0A) — kept here rather than imported so the
@@ -137,7 +141,14 @@ export const SIDE_KEYED_MAPS = new Set([
   // seat (Temple of Power), and the seats that descended this turn (Brass's
   // Tunnel-Grinder): an engine seat's activation and trigger read both
   // through its view.
-  'noncombatDamageByColorThisTurn', 'descendedThisTurn'
+  'noncombatDamageByColorThisTurn', 'descendedThisTurn',
+  // The cards put into each seat's graveyard this turn, the seats that searched
+  // their library, and those an opponent countered a creature spell of (altCosts.js).
+  'cardsBuriedThisTurn', 'librariesSearchedThisTurn', 'creatureSpellCounteredThisTurn',
+  // What each seat did this turn: a permanent that left (revolt), lands that
+  // entered, cards discarded, loyalty abilities activated, and the monarchy a
+  // seat's combat damage takes over (monarch.js).
+  'permanentLeftThisTurn', 'landsEnteredThisTurn', 'discardsThisTurn', 'loyaltyActivationsThisTurn', 'combatMonarchThisTurn'
 ]);
 
 /** Fields whose VALUE names a seat (a string, or an array of them), anywhere in the tree. */
@@ -200,7 +211,31 @@ export const SIDE_VALUE_KEYS = new Set([
   'initiative',
   // EDHREC cluster 561 — candidateIds may hold bare seat IDs (e.g. epicCopyTarget)
   // as well as card instance IDs (swapString checks P.values first, then swapId).
-  'candidateIds'
+  'candidateIds',
+  // The players a declare attackers step attacked, as its trigger remembers
+  // them (Cunning Rhetoric's "attacks you" is asked again as it resolves).
+  'defenders',
+  // The player a token must attack, the players who can't block a creature
+  // this turn, and whose search or life a request settles.
+  'mustAttackSeat', 'unblockableBySeats', 'gainController', 'searchedBy',
+  // Whose turn an effect waits for or ends with: whose end step brings a card
+  // back (The Eternal Wanderer), whose next turn ends a lock, a shield or an
+  // emblem (Reflector Mage, Kiora, Vraska), and whom an attack lock protects
+  // until then (Orzhov Advokist).
+  'endOf', 'until', 'protect',
+  // Whose graveyard a spell goes to that waits for another player's cast (Tibalt's Trickery).
+  'finishController',
+  // Targets as a spell, a trigger or a question about them remembers them. A
+  // target may be a player, so the "id" may be a seat.
+  'cardId', 'currentId', 'targetIds', 'entryTargetHint', 'answerKey',
+  // The players a parked question or instruction still means: who pays, who is
+  // left to ask, whose hand is looked through, whom it speaks of, whose
+  // discard it waits for, who may not cast.
+  'payer', 'remaining', 'handPickSeat', 'subjectSide', 'seats', 'afterDiscardOf', 'lockedSeat',
+  // The other players an instruction names: whom a new token or creature
+  // attacks, who makes a searching player's choices, whom an Aura is moved
+  // to, whom damage or a ward's target belongs to, the other side of a clash.
+  'defaultDefender', 'attackingDefender', 'chooser', 'playerId', 'targetSide', 'opponent'
 ]);
 
 // `SEAT_ID_RE` of seats.js, duplicated so the mirror imports nothing. Only a
@@ -239,7 +274,9 @@ const pairFor = (a, b) => {
   }
   const keys = table();
   SIDE_PREFIXES.forEach(s => { keys[`${a}${s}`] = `${b}${s}`; keys[`${b}${s}`] = `${a}${s}`; });
-  const pair = { a, b, legacy, values, mapKeys: legacy ? LEGACY_VALUES : seats, keys, aPrefix: `${a}_`, bPrefix: `${b}_` };
+  keys[labelOf(a)] = labelOf(b);
+  keys[labelOf(b)] = labelOf(a);
+  const pair = { a, b, legacy, values, mapKeys: legacy ? LEGACY_VALUES : seats, keys, aPrefix: `${a}_`, bPrefix: `${b}_`, cards: new WeakMap() };
   pairs.set(id, pair);
   return pair;
 };
@@ -256,14 +293,21 @@ const swapId = (id, P) => {
   return id;
 };
 
+const TURN_STAMP = /^(\d+):(player|ai\d*)(?=:|$)/;
+
 // Rules 3, 5 and 4, in that order, for one string node under `key`.
 const swapString = (s, key, P) => {
-  if (key === 'phaseTriggersFiredFor') {
-    return s.replace(/^(\d+):(player|ai\d*):/, (_, turn, side) => `${turn}:${P.values[side] || side}:`);
-  }
+  // A turn's stamp ("5:ai2", "5:ai2:upkeep"): whose turn, where the seating
+  // gives no number for it (`phaseTriggersFiredFor`, a card's
+  // `oncePerTurnFired`, `chosenTriggerModes`).
+  const first = s.charCodeAt(0);
+  if (first >= 48 && first <= 57) return s.replace(TURN_STAMP, (_, turn, side) => `${turn}:${P.values[side] || side}`);
   if (SIDE_VALUE_KEYS.has(key)) {
     const v = P.values[s];
-    if (v !== undefined) return v;
+    if (v !== undefined) {
+      if (P.values[v] !== s) oneWay = true;
+      return v;
+    }
   }
   const zone = P.keys[s];
   if (zone) return zone;
@@ -273,26 +317,77 @@ const swapString = (s, key, P) => {
 // Rules 5 and 4 for an object key below depth 0 (depth 0 handles rule 1 first).
 const swapKey = (k, P) => P.keys[k] || swapId(k, P);
 
-const swapNode = (node, key, depth, P) => {
-  // A human's profile is free text, never a seat id or a zone reference.
-  if (key === 'profile') return node;
-  if (typeof node === 'string') return swapString(node, key, P);
-  if (Array.isArray(node)) return node.map(v => swapNode(v, key, depth + 1, P));
-  if (node && typeof node === 'object') {
-    const out = {};
-    for (const [k, v] of Object.entries(node)) {
-      if (depth === 0 && P.keys[k]) { out[P.keys[k]] = swapNode(v, k, depth + 1, P); continue; }
-      if (depth === 0 && SIDE_KEYED_MAPS.has(k) && v && typeof v === 'object' && !Array.isArray(v)) {
-        const m = {};
-        for (const [seat, val] of Object.entries(v)) m[P.mapKeys[seat] || seat] = swapNode(val, seat, depth + 1, P);
-        out[k] = m;
-        continue;
-      }
-      out[swapKey(k, P)] = swapNode(v, k, depth + 1, P);
-    }
-    return out;
+// A card is swapped once per pair. Every view used to be made of new card
+// objects, and whatever is remembered per card object (what it prints,
+// abilities.js; a lane's memo) was worked out again for each view: two fifths
+// of all that a four-seat match allocated. A card is never written on in place
+// (statics.js relies on the same), so a view can show the same object every
+// time, and the way back can give the card it was made from. The way back is
+// remembered only where it is exact: a capitalised token (rule 3) comes back
+// as another one, and `oneWay` is how a swapped string says so. What names
+// neither seat inside a card, and a card that names neither, stays the same object.
+let oneWay = false;
+const swapCard = (card, depth, P) => {
+  const known = P.cards.get(card);
+  if (known) {
+    if (P.cards.get(known) !== card) oneWay = true;
+    return known;
   }
+  const outer = oneWay;
+  oneWay = false;
+  const out = swapObject(card, depth, P, true);
+  P.cards.set(card, out);
+  if (!oneWay) P.cards.set(out, card);
+  oneWay ||= outer;
+  return out;
+};
+
+const swapNode = (node, key, depth, P, inCard = false) => {
+  // A human's profile is free text, never a seat id or a zone reference, and
+  // neither is a log line (rule 6).
+  if (key === 'profile' || key === 'logHistory') return node;
+  if (typeof node === 'string') return swapString(node, key, P);
+  if (Array.isArray(node)) {
+    const out = node.map(v => swapNode(v, key, depth + 1, P, inCard));
+    return inCard && out.every((v, i) => v === node[i]) ? node : out;
+  }
+  if (node && typeof node === 'object') return depth > 0 && node.instanceId ? swapCard(node, depth, P) : swapObject(node, depth, P, inCard);
   return node;
+};
+
+// A part of a card with another value in it keeps the shape it had: an object
+// put together key by key is several times slower to go through, and the
+// readings that are remembered per card go through all of it (rememberedReads.js).
+const swapInCard = (node, depth, P) => {
+  let out = node;
+  for (const k of Object.keys(node)) {
+    if (swapKey(k, P) !== k) return null;
+    const value = swapNode(node[k], k, depth + 1, P, true);
+    if (value === node[k]) continue;
+    if (out === node) out = { ...node };
+    out[k] = value;
+  }
+  return out;
+};
+
+const swapObject = (node, depth, P, inCard = false) => {
+  const kept = inCard && depth > 0 ? swapInCard(node, depth, P) : null;
+  if (kept) return kept;
+  const out = {};
+  let same = inCard;
+  for (const [k, v] of Object.entries(node)) {
+    if (depth === 0 && P.keys[k]) { out[P.keys[k]] = swapNode(v, k, depth + 1, P); continue; }
+    if (depth === 0 && SIDE_KEYED_MAPS.has(k) && v && typeof v === 'object' && !Array.isArray(v)) {
+      const m = {};
+      for (const [seat, val] of Object.entries(v)) m[P.mapKeys[seat] || seat] = swapNode(val, seat, depth + 1, P);
+      out[k] = m;
+      continue;
+    }
+    const key = swapKey(k, P), value = swapNode(v, k, depth + 1, P, inCard);
+    same &&= key === k && value === v;
+    out[key] = value;
+  }
+  return same ? node : out;
 };
 
 /**

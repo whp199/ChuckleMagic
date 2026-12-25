@@ -37,7 +37,7 @@ const share = (entry) => (entry.level === 'none' ? -1 : entry.total ? entry.serv
 /**
  * A deck against the index:
  *
- *   { total, gaps: [{ name, count, level, served?, total?, leader }],
+ *   { total, gaps: [{ name, count, level, served?, total?, fault?, leader }],
  *     unmeasured: [{ name, count, leader }], unchecked: [{ … }],
  *     gapCount, unmeasuredCount, uncheckedCount }
  *
@@ -99,15 +99,20 @@ export const supportHeadline = (summary, { final = true } = {}) => {
   return total === 1 ? 'The rules engine plays this card itself.' : `The rules engine plays all ${total} cards itself.`;
 };
 
-/** What a gap means in this setup, in one sentence. */
-export const supportMeaning = (judge) => {
+/** What a gap means in this setup, in one sentence, and one more for cards with a known fault: those are played all the same. */
+const unplayedMeaning = (judge) => {
   if (judge === 'ai') return 'The AI judge will rule on what the engine does not play.';
   const nothing = 'what the engine does not play does nothing on its own.';
   return judge === 'practice' ? `In Practice Mode, ${nothing}` : `No AI is connected, so ${nothing}`;
 };
+export const supportMeaning = (judge, gaps = []) => {
+  const played = 'Cards with a known fault are played, but not quite as printed.', faults = gaps.filter(gap => gap.fault).length;
+  if (!faults) return unplayedMeaning(judge);
+  return faults === gaps.length ? played : `${unplayedMeaning(judge)} ${played}`;
+};
 
-/** A listed card's level in words: "Needs the AI judge", "Engine runs 2 of 3 parts". */
-export const gapLabel = (gap) => (gap.level === 'partial' && Number.isInteger(gap.total)
+/** A listed card's level in words: "Needs the AI judge", "Engine runs 2 of 3 parts", or what it is known to do wrongly. */
+export const gapLabel = (gap) => (gap.fault ? `Known fault: ${gap.fault}` : gap.level === 'partial' && Number.isInteger(gap.total)
   ? `Engine runs ${gap.served} of ${gap.total} parts`
   : SUPPORT_LABELS[gap.level]);
 

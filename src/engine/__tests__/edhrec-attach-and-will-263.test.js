@@ -22,8 +22,8 @@ const foeOf = who => who === 'ai' ? 'ai2' : 'ai';
 
 describe('attachments (EDHREC cluster 263)', () => {
   it('reads the two-target attach and Silver Shroud Costume\'s entry with its grant', () => {
-    expect(compileAbilities(card('Brass Squire', 'ai'))[0].effects[0]).toMatchObject({ kind: 'attachToTarget', targets: ['equipment you control', 'creature you control'] });
-    expect(compileAbilities(card('Codsworth, Handy Helper', 'ai')).at(-1).effects[0]).toMatchObject({ kind: 'attachToTarget', targets: ['aura or equipment you control', 'creature you control'] });
+    expect(compileAbilities(card('Brass Squire', 'ai'))[0].effects[0]).toMatchObject({ kind: 'attachToTarget', targets: ['Equipment you control', 'creature you control'] });
+    expect(compileAbilities(card('Codsworth, Handy Helper', 'ai')).at(-1).effects[0]).toMatchObject({ kind: 'attachToTarget', targets: ['Aura or Equipment you control', 'creature you control'] });
     expect(compileAbilities(card('Silver Shroud Costume', 'ai')).find(a => a.kind === 'triggered').effects[0]).toMatchObject({ kind: 'attachEntryEquipment', grant: ['shroud'] });
   });
 

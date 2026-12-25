@@ -4,7 +4,8 @@
 // Every oracle string below is real Scryfall text.
 
 import { describe, it, expect } from 'vitest';
-import { needsVariableTargets } from '../abilities';
+import { compileAbilities, needsVariableTargets } from '../abilities';
+import { graveyardTargetSpec, zoneTargetCandidates } from '../zoneTargets';
 import { matchEffect, getEffectTargetSpec } from '../effects';
 import { emitEvent } from '../events';
 import { applyMutations } from '../mutations';
@@ -61,13 +62,14 @@ describe('review — buildRemovalSpec reads whole words, and only refuses zone T
     expect(spec.legal(card('Forest', { typeLine: 'Basic Land — Forest' }))).toBe(false);
   });
 
-  it('a clause naming a zone AND a card type is still removal (Izzet Chemister)', () => {
-    const wrapper = {
-      name: 'Chemister Ability', typeLine: 'Activated Ability', isAbility: true,
-      instanceId: 'vr_ic_a', rulesText: 'Exile target instant or sorcery card from your graveyard.',
-      originalCard: card('Izzet Chemister', { typeLine: 'Creature — Goblin Wizard' })
-    };
-    expect(getEffectTargetSpec(wrapper)).toBeTruthy();
+  // CR 115.1 — the target is a card in the graveyard, asked for there.
+  it('a card in a zone is aimed at in that zone and is never a permanent (Izzet Chemister)', () => {
+    const chemister = card('Izzet Chemister', { typeLine: 'Creature — Goblin Wizard', owner: 'ai', rulesText: 'Haste\n{R}, {T}: Exile target instant or sorcery card from your graveyard.' });
+    const wrapper = { name: 'Chemister Ability', typeLine: 'Activated Ability', isAbility: true, instanceId: 'vr_ic_a', rulesText: 'Exile target instant or sorcery card from your graveyard.', originalCard: chemister };
+    expect(getEffectTargetSpec(wrapper)).toBeNull();
+    const spell = card('Divination', { typeLine: 'Sorcery', owner: 'ai' }), bear = card('Grizzly Bears', { typeLine: 'Creature — Bear', owner: 'ai' });
+    const spec = graveyardTargetSpec(compileAbilities(chemister).find(a => a.kind === 'activated'));
+    expect(zoneTargetCandidates(baseState({ aiBattlefield: [chemister], aiGraveyard: [spell, bear] }), spec, 'ai').map(c => c.name)).toEqual(['Divination']);
   });
 });
 

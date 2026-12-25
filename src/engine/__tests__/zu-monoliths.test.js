@@ -9,7 +9,7 @@ import { compileAbilities, toMutations, evaluateCondition } from '../abilities';
 import { progressPhase } from '../../services/gameEngine';
 import { staysTappedInUntap, untapsDuringOthersUntap, staysTappedServed, untapsOnOthersServed } from '../../services/triggers';
 import { phaseTriggerEventFor } from '../phases';
-import { triggerEventOf } from '../abilityTriggers';
+import { interveningConditionHolds, triggerEventOf } from '../abilityTriggers';
 import { applyMutations } from '../mutations';
 
 const VAULT = "This artifact doesn't untap during your untap step.\nAt the beginning of your upkeep, you may pay {4}. If you do, untap this artifact.\nAt the beginning of your draw step, if this artifact is tapped, it deals 1 damage to you.\n{T}: Add {C}{C}{C}.";
@@ -36,8 +36,9 @@ describe('S7 — the statics and the classifier', () => {
     const vault = compileAbilities({ name: 'Mana Vault', typeLine: 'Artifact', rulesText: VAULT });
     expect(vault.map(a => a.kind)).toEqual(['static', 'triggered', 'triggered', 'mana']);
     expect(vault.every(a => a.confidence === 'exact' || a.confidence === 'parsed')).toBe(true);
-    expect(vault[2].effects[0]).toMatchObject({ kind: 'conditional', condition: { kind: 'selfTapped' } });
-    expect(vault[2].effects[0].then[0]).toMatchObject({ kind: 'damage', amount: 1, target: 'you' });
+    // CR 603.4 — "if this artifact is tapped" decides whether it triggers.
+    expect(vault[2].interveningIf).toMatchObject({ condition: { kind: 'selfTapped' } });
+    expect(vault[2].effects[0]).toMatchObject({ kind: 'damage', amount: 1, target: 'you' });
   });
   it('the draw step is a phase event the trigger map knows', () => {
     expect(phaseTriggerEventFor('draw')).toBe('drawStep');
@@ -78,7 +79,7 @@ describe('S7 — untap-self and the tapped intervening-if', () => {
     const muts = toMutations(trig, { state: s, controller: 'player', sourceCard: vault });
     expect(muts.find(m => m.type === 'CHANGE_LIFE')).toMatchObject({ target: 'player', amount: -1, isDamage: true });
     const untapped = { ...s, playerBattlefield: [{ ...vault, tapped: false }] };
-    const none = toMutations(trig, { state: untapped, controller: 'player', sourceCard: vault });
-    expect(none.some(m => m.type === 'CHANGE_LIFE')).toBe(false);
+    const triggers = state => interveningConditionHolds(trig, { state, controller: 'player', card: vault, sourceCard: vault });
+    expect([triggers(s), triggers(untapped)]).toEqual([true, false]);
   });
 });

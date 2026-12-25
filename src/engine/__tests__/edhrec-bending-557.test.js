@@ -315,9 +315,9 @@ describe('airbend in its other forms (EDHREC cluster 557)', () => {
     expect([names(done[who + 'Battlefield']), exiled?.castPermission, done.stack, fallback(done)])
       .toMatchObject([['Monk Gyatso'], { by: who, airbend: true, altCost: '{2}' }, [], false]);
     expect(done.logHistory.some(l => /\[May\] "Monk Gyatso": \w+ takes it/.test(l))).toBe(true);
-    // Its own Shock at its own Bears: it keeps the creature where it is.
+    // Its own Shock at its own Bears: it keeps the creature where it is. They die once the Shock is done and put away (CR 608.2n, 704.3).
     const own = drain(aimed({ ...s, activePlayer: who, priorityPlayer: who }, who, bears, 'Shock'));
-    expect([names(own[who + 'Battlefield']), names(own[who + 'Graveyard'])]).toEqual([['Monk Gyatso'], ['Grizzly Bears', 'Shock']]);
+    expect([names(own[who + 'Battlefield']), names(own[who + 'Graveyard'])]).toEqual([['Monk Gyatso'], ['Shock', 'Grizzly Bears']]);
     // The Monk itself is not "another creature".
     expect(aimed(s, foe, monk).stack.map(i => i.card.originalCard?.name || i.card.name)).toEqual(['Lightning Bolt']);
   });

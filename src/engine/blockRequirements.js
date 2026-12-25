@@ -2,7 +2,8 @@ import {zoneKey,allOf,seatOfPermanent} from './seats';
 import {selfNamesOf} from './cardNames';
 import {blockTaxFor} from './blockCosts';
 import {attackersAimedAt} from './attackers';
-import {computeStatics,hasLostAllAbilities} from './statics';
+import {computeStatics,hasLostAllAbilities,hostIsOf} from './statics';
+import {readStaticCondition,staticConditionHolds} from './staticConditions';
 import {effectiveTypeLine} from './replacements';
 import {blockPairError,maxBlockersFor,menaceError,minBlockersFor} from '../services/combat';
 import {blockRoomFor,blockRoomError} from './combatLimits';
@@ -31,6 +32,26 @@ const weight=(card,map)=>Math.max(0,Number(card.mustBlockThisTurn)||0)+(mustBloc
 // creature or enchanted creature do so." (Noble Quarry) is the creature's own
 // lure, and its host's while it is an Aura.
 const LURE_ATTACHED=/\ball creatures able to block (?:this creature or )?(?:enchanted|equipped) creature do so\b/i;
+// "Threshold — As long as there are seven or more cards in your graveyard, all
+// creatures able to block enchanted creature do so." (Seton's Desire) and "As
+// long as enchanted creature is green, it gets +1/+1 and all creatures able to
+// block it do so." (Gift of the Deity): only while that is so. Read once per text.
+const ATTACHED_LURES=new Map();
+const attachedLures=text=>{
+ if(!/\ball creatures able to block\b/i.test(text||''))return [];
+ if(!ATTACHED_LURES.has(text)){
+  if(ATTACHED_LURES.size>2000)ATTACHED_LURES.clear();
+  ATTACHED_LURES.set(text,text.replace(/\([^)]*\)/g,'').split('\n').flatMap(line=>{
+   const held=line.match(/(?:^|— )as long as (.+?), (.+)$/i);
+   if(!held)return LURE_ATTACHED.test(line)?[()=>true]:[];
+   const is=hostIsOf(held[1].match(/^(?:enchanted|equipped) creature is ([a-z]+)$/i)?.[1]||'');
+   if(is)return LURE_ATTACHED.test(held[2])||/\ball creatures able to block it do so\b/i.test(held[2])?[(state,source,host,map)=>is(host,map)]:[];
+   const condition=LURE_ATTACHED.test(held[2])?readStaticCondition(held[1]):null;
+   return condition?[(state,source)=>staticConditionHolds(condition,state,seatOfPermanent(state,source.instanceId),source)]:[];
+  }));
+ }
+ return ATTACHED_LURES.get(text);
+};
 const lureSelf=card=>{
  const names=selfNamesOf(card).map(n=>n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
  return new RegExp(`\\ball creatures able to block (?:this creature|~${names.map(n=>`|${n}`).join('')})(?: or enchanted creature)? do so\\b`,'i').test(card?.rulesText||'');
@@ -38,7 +59,7 @@ const lureSelf=card=>{
 export const lureCount=(state,attacker,map)=>{
  if(!attacker)return 0;
  const own=!hasLostAllAbilities(map,attacker)&&lureSelf(attacker)?1:0;
- const attached=allOf(state,'Battlefield').filter(c=>!c.phasedOut&&c.attachedTo===attacker.instanceId&&LURE_ATTACHED.test(c.rulesText||'')).length;
+ const attached=allOf(state,'Battlefield').filter(c=>!c.phasedOut&&c.attachedTo===attacker.instanceId).reduce((n,c)=>n+attachedLures(c.rulesText||'').filter(is=>is(state,c,attacker,map)).length,0);
  // EDHREC cluster 535 — and a lure made for the turn ("All creatures able to
  // block target creature this turn do so", Roar of Challenge).
  return own+attached+(attacker.lureThisTurn?1:0);
@@ -55,7 +76,8 @@ const pairScore=(state,map,blocker,attacker)=>weight(blocker,map)+(attacker?lure
 // Anzrag's activation marks the attacker for the turn; The
 // Masamune's "as long as equipped creature is attacking, it … must be
 // blocked if able" rides its Equipment.
-const MUST_BE_BLOCKED_ATTACHED=/\bas long as equipped creature is attacking, it has [^.\n]*?\bmust be blocked if able\b/i;
+// "Enchanted creature gets +3/+3, must be blocked if able, and is goaded." (Predatory Impetus)
+const MUST_BE_BLOCKED_ATTACHED=/\bas long as equipped creature is attacking, it has [^.\n]*?\bmust be blocked if able\b|^(?:equipped|enchanted) creature [^."\n]*?\bmust be blocked if able\b/im;
 // EDHREC cluster 535 — and the creature's own printed line: "This creature
 // must be blocked if able." (The Foretold Soldier, Maarika), Frodo Baggins
 // while he is his controller's Ring-bearer, Enkira while she is equipped —

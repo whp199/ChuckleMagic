@@ -47,7 +47,7 @@ describe('the pitch costs compile', () => {
     expect(pitchOf(card('Blasphemous Edict', 'ai'))).toMatchObject({ condition: { kind: 'creaturesOnBattlefield', min: 13 }, mana: parseManaCost('{B}') });
     expect(pitchOf(card('Baleful Mastery', 'ai'))).toMatchObject({ condition: null, mana: parseManaCost('{1}{B}') });
     expect(pitchOf(card('Flare of Fortitude', 'ai')).costs).toEqual([{ kind: 'sacrifice', count: 1, filter: 'creature', nontoken: true, color: 'white' }]);
-    expect(pitchOf(card("Sephara, Sky's Blade", 'ai'))).toBeNull();
+    expect(pitchOf(card("Sephara, Sky's Blade", 'ai'))).toMatchObject({ mana: parseManaCost('{W}'), costs: [{ kind: 'tapOther', count: 4, filter: 'creature with flying' }] });
     expect(pitchDescription(pitchOf(card('Force of Will', 'ai')))).toBe('pay 1 life and exile a blue card from your hand');
     expect(evokeCostOf(card('Solitude', 'ai'))).toEqual(parseManaCost(''));
     expect(evokePitchOf(card('Solitude', 'ai'))).toEqual([{ kind: 'pitchExile', count: 1, color: 'white' }]);

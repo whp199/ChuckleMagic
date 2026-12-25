@@ -44,7 +44,7 @@ describe('devotion-gated creature types',()=>{
   const trigger=s.stack.find(i=>i.card.originalCard?.name===god);expect(trigger).toBeTruthy();
   s=resolveScriptedItem(s,trigger).state;expect(s.playerLife).toBe(38);
   const aura=card('Darksteel Mutation','ai',{attachedTo:s.ai2Battlefield[0].instanceId});
-  s={...s,aiBattlefield:[aura]};expect(type(s,s.ai2Battlefield[0])).toBe('Artifact Creature — Insect');
+  s={...s,aiBattlefield:[aura]};expect(type(s,s.ai2Battlefield[0])).toBe('Legendary Artifact Creature — Insect'); // CR 205.4b
  });
  it('serves the printed devotion clause and refuses another object’s clause',()=>{
   const c=card(god),line=c.rulesText.split('\n').find(l=>l.startsWith('As long'));

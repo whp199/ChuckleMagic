@@ -128,14 +128,14 @@ export const applyGraveyardReplacements = (before, state, ctx = {}) => {
   if (logs.length) next = { ...next, logHistory: [...(next.logHistory || []), ...logs] };
   for (const gain of gains) {
     next = apply({ ...next, logHistory: [...(next.logHistory || []), `[Replacement] "${gain.sourceName}": ${labelFor(gain.seat)} gains ${gain.amount} life.`] },
-      [{ type: 'CHANGE_LIFE', target: gain.seat, amount: gain.amount }], gain.seat, { ...ctx, deferStateBasedActions: true });
+      [{ type: 'CHANGE_LIFE', target: gain.seat, amount: gain.amount }], gain.seat, { ...ctx, resolvingCard: null, deferStateBasedActions: true });
   }
   // EDHREC cluster 472 — one token per card exiled this way, its replacement's controller's.
   for (const { seat, token: k, sourceName } of tokens) {
     if (!liveSeats(next).includes(seat)) continue;
     next = apply({ ...next, logHistory: [...(next.logHistory || []), `[Replacement] "${sourceName}": ${labelFor(seat)} creates a ${k.power}/${k.toughness} ${k.color} ${k.subtype} token.`] },
       [{ type: 'CREATE_TOKEN', controller: seat, name: `${k.subtype} Token`, typeLine: `Token Creature — ${k.subtype}`, power: k.power, toughness: k.toughness,
-        color: k.color, amount: 1, rulesText: `${k.power}/${k.toughness} ${k.color} ${k.subtype} creature token.`, custom: true }], seat, { ...ctx, deferStateBasedActions: true });
+        color: k.color, amount: 1, rulesText: `${k.power}/${k.toughness} ${k.color} ${k.subtype} creature token.`, custom: true }], seat, { ...ctx, resolvingCard: null, deferStateBasedActions: true });
   }
   return next;
 };

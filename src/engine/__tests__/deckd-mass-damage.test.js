@@ -135,7 +135,7 @@ describe('the rest of the family', () => {
   });
 
   it('a phrase outside the vocabulary emits nothing — the enactor keeps it, and no stray target is hit', () => {
-    expect(emit('When this creature dies, it deals 2 damage to each nonblack creature.').muts.filter(m => m.type !== 'LOG_MESSAGE')).toEqual([]);
+    expect(emit('When this creature dies, it deals 2 damage to each creature that attacked this turn.').muts.filter(m => m.type !== 'LOG_MESSAGE')).toEqual([]);
     const [atom] = parseEffectAtoms('it deals 7 damage to each nonlegendary creature');
     expect(toMutations({ effects: [atom] }, { controller: 'ai2', sourceCard: piru('ai2'), targetId: 'stray', state: fourSeatState() }).filter(m => m.type !== 'LOG_MESSAGE')).toEqual([]);
     expect(toMutations({ effects: [atom] }, { controller: 'ai2', sourceCard: piru('ai2'), targetId: 'stray', state: null })).toEqual([]);

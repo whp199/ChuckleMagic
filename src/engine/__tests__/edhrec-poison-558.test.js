@@ -24,6 +24,7 @@ import { canTarget } from '../targeting';
 import { blockPairError } from '../../services/combat';
 import { hasKeywordWithStatics } from '../../services/rules';
 import { playerCountersOf } from '../playerCounters';
+import { isUnreadItem } from '../unreadEffects';
 import { chooseZoneTriggerTarget, announcedTriggerSpec, zoneTargetCandidates } from '../zoneTargets';
 
 let seq = 0;
@@ -121,14 +122,16 @@ describe('Poison counters given and counted (EDHREC cluster 558)', () => {
     expect([poison(tapped, foe), poison(tapped, who), fallback(tapped)]).toEqual([1, 0, false]);
   });
 
-  it.each(ENGINE)('%s: the other Auras watching what they enchant: Chronic Flooding mills the enchanted land’s controller, Contaminated Ground takes that player’s life; Seizures’ unread “unless that player pays {3}” keeps it silent', who => {
+  it.each(ENGINE)('%s: the other Auras watching what they enchant: Chronic Flooding mills the enchanted land’s controller, Contaminated Ground takes that player’s life; Seizures’ unread “unless that player pays {3}” takes no life and is not passed over', who => {
     const foe = foeOf(who), forest = card('Forest', foe), swamp = card('Swamp', foe), bears = card('Grizzly Bears', foe);
     const flooding = card('Chronic Flooding', who, { attachedTo: forest.instanceId }), ground = card('Contaminated Ground', who, { attachedTo: swamp.instanceId }), seizures = card('Seizures', who, { attachedTo: bears.instanceId });
     expect(compileAbilities(flooding)[1].effects).toEqual([expect.objectContaining({ kind: 'mill', amount: 3, who: 'subjectController' })]);
     const s = board(foe, { [who + 'Battlefield']: [flooding, ground, seizures], [foe + 'Battlefield']: [forest, swamp, bears] });
-    const tapped = drain(applyMutations(s, ['forest', 'swamp', 'bears'].map((_, i) => ({ type: 'TAP_UNTAP_CARD', cardId: [forest, swamp, bears][i].instanceId, tapped: true })), foe, ctx));
+    const tap = (...cards) => drain(applyMutations(s, cards.map(c => ({ type: 'TAP_UNTAP_CARD', cardId: c.instanceId, tapped: true })), foe, ctx));
+    const tapped = tap(forest, swamp), pinched = tap(bears);
     expect([tapped[foe + 'Library'].length, tapped[who + 'Library'].length, tapped[foe + 'Life'], tapped[who + 'Life'], tapped.stack, fallback(tapped)]).toEqual([7, 10, 38, 40, [], false]);
-    expect(lines(tapped)).not.toMatch(/Seizures/);
+    // It triggers, nobody reads what it does, and the table is told so.
+    expect([pinched[foe + 'Life'], pinched.stack.length, isUnreadItem(pinched, pinched.stack[0])]).toEqual([40, 1, true]);
   });
 
   it.each(ENGINE)('%s: Norn’s Decree gives the attacking opponent a poison counter when its creatures hit Norn’s Decree’s controller, once however many connected', who => {

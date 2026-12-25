@@ -1,3 +1,4 @@
+import {turnBeginsFor} from './phases';
 import {findPermanent,liveSeats} from './seats';
 
 // A resolved prevention effect lasts independently of its source. A targeted
@@ -5,8 +6,8 @@ import {findPermanent,liveSeats} from './seats';
 // but cannot protect a later visit of the same physical card.
 // EDHREC cluster 536 — a shield "until your next turn" (Kiora, the Crashing
 // Wave; Morningtide's Light) outlasts the turn it was made in: what is left of
-// the turn's prevention effects as `nextActivePlayer`'s turn begins.
-export const lastingPreventions=(effects,nextActivePlayer)=>(effects||[]).filter(effect=>effect.until&&effect.until!==nextActivePlayer);
+// the turn's prevention effects as the turn `upcoming` begins (phases.js).
+export const lastingPreventions=(effects,upcoming)=>(effects||[]).filter(effect=>effect.until&&!turnBeginsFor(upcoming,effect.until));
 
 export const combatPreventionReplacements=state=>(state?.combatPreventionEffects||[]).flatMap(effect=>{
  // EDHREC cluster 536 — a shield read as printed (engine/shieldShape.js): the

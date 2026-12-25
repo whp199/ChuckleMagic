@@ -34,6 +34,10 @@
 // release date reads as not measured when it is in fact fully served: the
 // index cannot tell that absence from the other, so it says the lesser thing.
 //
+// A CARD KNOWN TO PLAY WRONGLY is listed as partly served whatever its rows
+// say, and its row carries a third entry: one sentence on what goes wrong
+// (0.102.0; the build script says where the list comes from).
+//
 // HONEST WORDING. A level is the classifier's result, not proof that every
 // interaction works: "engine-run" means every ability row of the card is
 // claimed by a rung that produces a result with no model involved. The labels
@@ -134,14 +138,14 @@ export const loadSupportIndex = async () => {
 const listedAt = (tables, key) => {
   if (!key) return null;
   const row = tables.partial.get(key);
-  if (row) return { level: 'partial', served: row[0], total: row[1] };
+  if (row) return { level: 'partial', served: row[0], total: row[1], ...(typeof row[2] === 'string' && row[2] ? { fault: row[2] } : {}) };
   return tables.none.has(key) ? { level: 'none' } : null;
 };
 
 /**
  * How much of a card the engine runs, by the index: `full`, `partial` (with
- * the served and total ability rows), `none`, or `unknown` when the card was
- * never measured. Looked up by the full name, then by the front face.
+ * the served and total ability rows, and the `fault` when the card is known to
+ * play wrongly), `none`, or `unknown` when the card was never measured. Looked up by the full name, then by the front face.
  */
 export const supportOf = (card, index) => {
   const tables = tablesOf(index);

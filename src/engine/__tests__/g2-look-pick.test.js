@@ -38,8 +38,8 @@ const baseState = (over = {}) => ({
   ...over
 });
 
-const shapeOf = (rulesText, typeLine = 'Creature — Elf Druid') =>
-  compileAbilities(card('Probe', typeLine, { rulesText }))
+const shapeOf = (rulesText, typeLine = 'Creature — Elf Druid', name = 'Probe') =>
+  compileAbilities(card(name, typeLine, { rulesText }))
     .map(soleLookPick).find(Boolean) || null;
 
 // ------------------------------------------------------------------ the shape
@@ -54,13 +54,13 @@ describe('G2 — the compiled shape', () => {
   });
 
   it('reads Harald, including the legend NAME in his filter list', () => {
-    const shape = shapeOf(HARALD, 'Legendary Creature — Elf Warrior');
+    const shape = shapeOf(HARALD, 'Legendary Creature — Elf Warrior', 'Harald, King of Skemfar');
     expect(shape).toMatchObject({ amount: 5, to: 'hand', tapped: false, optional: true });
     expect(shape.filter).toEqual({ subtypes: ['elf', 'warrior'], names: ['tyvar'], basicOnly: false });
   });
 
   it('makes Harald’s three alternatives a disjunction, not a conjunction', () => {
-    const { filter } = shapeOf(HARALD, 'Legendary Creature — Elf Warrior');
+    const { filter } = shapeOf(HARALD, 'Legendary Creature — Elf Warrior', 'Harald, King of Skemfar');
     // "an Elf, Warrior, or Tyvar card" — any ONE of the three qualifies.
     expect(matchesSearchFilter(card('Llanowar Elves', 'Creature — Elf Druid'), filter)).toBe(true);
     expect(matchesSearchFilter(card('Zealous Conscripts', 'Creature — Human Warrior'), filter)).toBe(true);

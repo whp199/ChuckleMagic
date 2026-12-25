@@ -1,6 +1,7 @@
 import { hasMutate } from './mutate';
-import {evaluateCondition,toMutations} from './abilities';
-import {effectiveStats} from './statics';
+import {evaluateCondition,returnedForLife,toMutations} from './abilities';
+import {computeStatics,effectiveStats} from './statics';
+import {effectiveTypeLine} from './replacements';
 import {opponentsOf} from './seats';
 import {spellManaValue} from './delayedMana';
 import {isEliminated,seatIsHuman,zoneKey,liveSeats,labelFor,findPermanent} from './seats';
@@ -8,6 +9,9 @@ import {applyMutations} from './mutations';
 import {registerResumer} from './resumers';
 import {rankForAi} from './cardPick';
 import {playerCountersOf} from './playerCounters';
+import {matchesFilter} from './abilityCosts';
+import {cardColors} from './colors';
+import {applyAfterReturn,entryOverrides,isOfCreatureType,nounAllows} from './returnedCreature';
 
 // Targets are mandatory at announcement even when returning the card is
 // optional. Celestine's changing limit is read at both rules checkpoints.
@@ -38,6 +42,8 @@ export const graveyardReturnShape=ability=>{
  // are chosen, so it may have one to grow.
  if(ability.kind==='spell'&&paired.length===2&&paired[0].kind==='graveyardReturn'&&['shuffleSelfIntoLibrary','proliferate'].includes(paired[1].kind)&&!paired[1].times)
   return {...paired[0],destination:paired[0].destination||'battlefield',riders:[paired[1]]};
+ // "… You lose 2 life." after the return (Junji, the Midnight Sky).
+ if(ability.kind!=='spell'&&returnedForLife(paired))return {...paired[0],destination:paired[0].destination||'battlefield',riders:[paired[1]]};
  if(ability.effects?.length!==1)return null;
  const atom=ability.effects[0];
  // EDHREC cluster 326 — "another" is never the source's own card.
@@ -50,24 +56,40 @@ export const graveyardReturnShape=ability=>{
  // during resolution (for example, "a creature card").
  // EDHREC cluster 294 — and "another target …", never the source's own card.
  // EDHREC cluster 551 — and "with mutate" (Otrimi).
- if(atom.kind==='regrowth'&&/^return (?:another )?target (?:artifact|creature|enchantment|permanent) card (?:with mana value \d+ or less |with mutate |with infect )?from your graveyard to your hand\.?$/i.test(atom.raw||''))
+ // … or any card at all, once a price has been paid (Greenwarden of Murasa).
+ if(atom.kind==='regrowth'&&ability.reflexive&&/^return target card from your graveyard to your hand\.?$/i.test(atom.raw||''))
+  return {...atom,filter:'card',destination:'hand'};
+ // An activated ability's "target Aura or Equipment card", "target Bat, Lizard,
+ // Rat, or Squirrel card": the target is chosen as it is activated (CR 602.2b);
+ // a trigger's as it is put on the stack (CR 603.3d).
+ const named=['activated','triggered'].includes(ability.kind)&&atom.kind==='regrowth';
+ const upTo=/^return up to one /i.test(atom.raw||'')?{targetMin:0,optional:false}:{};
+ const listed=named&&/^return (?:up to one )?(?:another )?target ([a-z]+(?:, [a-z]+)*,? or [a-z]+) card from your graveyard to your hand\.?$/i.exec(atom.raw||'');
+ if(listed)return {...atom,filter:listed[1].toLowerCase(),destination:'hand',...upTo,...(atom.another?{another:true,source:ability.source??null}:{})};
+ if(atom.kind==='regrowth'&&/^return (?:another )?target (?:artifact|creature|enchantment|permanent|instant or sorcery) card (?:with mana value \d+ or less |with mutate |with infect )?from your graveyard to your hand\.?$/i.test(atom.raw||''))
   return {...atom,destination:'hand',...(atom.another?{another:true,source:ability.source??null}:{})};
+ // "Return target card", "target historic card" (Samwise), "target Zombie card",
+ // "target basic land card": aimed before the cost is paid, so what pays for it
+ // is never the card it returns (Codex Shredder; CR 602.2b, 601.2c, 601.2h).
+ const worded=named&&/^return (?:up to one )?(?:another )?target (?:([\w-]+(?: [\w-]+)?) )?card from your graveyard to your hand\.?$/i.exec(atom.raw||'');
+ if(worded)return {...atom,filter:'card',...(worded[1]?{words:worded[1]}:{}),destination:'hand',...upTo,...(atom.another?{another:true,source:ability.source??null}:{})};
  return null;
 };
 // EDHREC cluster 183 — the source's live power (Alesha); gone, nothing qualifies.
-const sourcePowerOf=(state,ability)=>{
+const sourcePowerOf=(state,ability,triggerContext)=>{
  const live=state&&ability?.source?findPermanent(state,ability.source)?.card:null;
+ // "When this creature dies, you may exile it. When you do, …" (Sandbender
+ // Scavengers): what it last had (CR 608.2h).
+ const gone=!live&&ability?.reflexive?triggerContext?.subject:null;
+ if(gone&&gone.instanceId===ability.source)return Number(gone.lastKnownPower??gone.power)||0;
  return live&&!live.phasedOut?effectiveStats(state,live).power:-1;
 };
 export const graveyardReturnTargetSpec=(ability,triggerContext=null)=>{
  const shape=graveyardReturnShape(ability);
  if(!shape)return null;
  // EDHREC cluster 326 — a subtype narrows the card, or spares one (Heliod's God).
- const words=`${shape.subtypes?shape.subtypes.join(', ')+' ':''}${shape.filter==='card'?'':shape.filter+' '}card${shape.withMutate?' with mutate':''}${shape.withInfect?' with infect':''}`;
- const subtypeOf=card=>String(card?.typeLine||'').split(/\s+[—-]\s+/)[1]||'';
- // EDHREC cluster 538 — a changeling card is every creature type in every zone (CR 702.73a).
- const changeling=card=>/\b(?:creature|kindred)\b/i.test(card?.typeLine||'')&&(/(?:^|\n)changeling\b/i.test(card?.rulesText||'')||(card?.keywords||[]).some(k=>/^changeling$/i.test(k)));
- const named=(list,card)=>changeling(card)||list.some(s=>new RegExp(`\\b${s}\\b`,'i').test(subtypeOf(card)));
+ const words=`${shape.legendary===true?'legendary ':shape.legendary===false?'nonlegendary ':''}${shape.colors?shape.colors.join(' or ')+' ':''}${shape.alsoType?shape.alsoType+' ':''}${shape.subtypes?shape.subtypes.join(shape.subtypes.length===2?' or ':', ')+' ':''}${shape.words?shape.words+' ':''}${shape.filter==='card'?'':shape.filter+' '}card${shape.withMutate?' with mutate':''}${shape.withInfect?' with infect':''}`;
+ const named=(list,card)=>list.some(s=>isOfCreatureType(card,s));
  return {zone:'graveyard',ownSideOnly:!shape.anyGraveyard,graveyardIdentity:true,graveyardReturn:true,
   // EDHREC cluster 424 — Meren: an engine seat aims first at a card its counters return to the battlefield.
   ...(shape.elseHandOverCounters?{elseHandOverCounters:shape.elseHandOverCounters}:{}),
@@ -80,18 +102,20 @@ export const graveyardReturnTargetSpec=(ability,triggerContext=null)=>{
    const cap=shape.lesser?(subject?spellManaValue({...subject,xValue:0}):0):
     shape.maxManaValue==='lifeGainedThisTurn'?state?.lifeGainedThisTurn?.[controller]||0:
     // EDHREC cluster 183 — Alesha: the source's power now (none once it has left).
-    shape.maxManaValue==='sourcePower'?sourcePowerOf(state,ability):shape.maxManaValue??Infinity;
+    shape.maxManaValue==='sourcePower'?sourcePowerOf(state,ability,triggerContext):shape.maxManaValue??Infinity;
    const type=shape.filter==='permanent'?/\b(?:creature|land|artifact|enchantment|planeswalker|battle)\b/i:
     // EDHREC cluster 326 — "nonland permanent".
     shape.filter==='nonland permanent'?/^(?!.*\bland\b).*\b(?:creature|artifact|enchantment|planeswalker|battle)\b/i:
     // EDHREC cluster 544 — "nonbattle permanent" (Invasion of Tolvada).
     shape.filter==='nonbattle permanent'?/^(?!.*\bbattle\b).*\b(?:creature|land|artifact|enchantment|planeswalker)\b/i:
     // EDHREC cluster 326 — "creature or planeswalker card".
-    new RegExp(`\\b(?:${shape.filter.split(/\s+or\s+/).join('|')})\\b`,'i');
+    new RegExp(`\\b(?:${shape.filter.split(/,?\s+or\s+|,\s+/).join('|')})\\b`,'i');
    const value=spellManaValue({...card,xValue:0});
    if(shape.another&&card?.instanceId&&card.instanceId===shape.source)return false;
    if(shape.subtypes&&!named(shape.subtypes,card)||shape.exceptSubtype&&named([shape.exceptSubtype],card))return false;
+   if(shape.words&&!matchesFilter(card,shape.words,null)&&!(/^[A-Z][\w-]*$/.test(shape.words)&&named([shape.words],card)))return false;
    if(shape.withMutate&&!hasMutate(card))return false;
+   if(!nounAllows(shape,card,cardColors))return false;
    // EDHREC cluster 558 — a card that prints infect (Corpse Cur).
    if(shape.withInfect&&!((card?.keywords||[]).some(k=>/^infect$/i.test(k))||/(?:^|\n)infect\b/i.test(card?.rulesText||'')))return false;
    return (shape.filter==='card'||type.test(card?.typeLine||''))&&(shape.lesser?value<cap:value<=cap);
@@ -101,8 +125,15 @@ const targetFor=(state,item,ability=item.card.ability)=>{
  const spec=graveyardReturnTargetSpec(ability,item.triggerContext);
  const pool=spec?(spec.ownSideOnly?[item.controller]:liveSeats(state)).flatMap(side=>state[zoneKey(side,'Graveyard')]||[]):[];
  return !isEliminated(state,item.controller)&&spec&&pool.find(card=>
-  card.instanceId===item.targetCardId&&!!item.targetGraveyardObjectId&&card.graveyardObjectId===item.targetGraveyardObjectId&&
+  // A part spliced onto another spell names a card that was never given an
+  // object id: both sides without one are the same visit.
+  card.instanceId===item.targetCardId&&(card.graveyardObjectId??null)===(item.targetGraveyardObjectId??null)&&
   spec.legal(card,null,state,item.controller));
+};
+/** The card a return to the hand still finds, as the move another effect's rung makes after its own. */
+export const graveyardReturnMove=(state,item,ability)=>{
+ const target=targetFor(state,item,ability);
+ return target?[{type:'MOVE_CARD',cardId:target.instanceId,to:'hand',controller:item.controller}]:[];
 };
 // EDHREC cluster 67 — Sevinne's Reclamation's copy: the other legal cards in
 // the caster's graveyard are the copy's targets (the returned card is leaving
@@ -139,7 +170,15 @@ const stampGraveyardObject=(state,id,tag)=>{
  }
  return {state,objectId:null,key};
 };
-const finish=(state,item,accept,ctx,ability=item.card.ability,copyId=undefined)=>{
+// Emeria Shepherd: with the right land the battlefield is offered instead of
+// the hand; the player says which, a seat takes the battlefield.
+const battlefieldOffered=(state,item,shape)=>{
+ const subject=item.triggerContext?.subject;
+ if(!shape?.battlefieldIfSubject||!subject)return false;
+ const land=findPermanent(state,subject.instanceId)?.card||subject;
+ return new RegExp(`\\b${shape.battlefieldIfSubject}\\b`,'i').test(effectiveTypeLine(land,computeStatics(state)));
+};
+const finish=(state,item,accept,ctx,ability=item.card.ability,copyId=undefined,toHand=false)=>{
  // A stale answer cannot repeat a resolved trigger or operate on a new item.
  const current=state.stack?.find(i=>i.instanceId===item.instanceId);
  if(!current)return state;
@@ -149,7 +188,7 @@ const finish=(state,item,accept,ctx,ability=item.card.ability,copyId=undefined)=
  // card's mana value is at most the controller's experience counters, the
  // hand otherwise, read as it resolves.
  const destination=shape.elseHandOverCounters&&target?(spellManaValue({...target,xValue:0})<=
-  (Number(playerCountersOf(state,current.controller)[shape.elseHandOverCounters])||0)?'battlefield':'hand'):shape.destination;
+  (Number(playerCountersOf(state,current.controller)[shape.elseHandOverCounters])||0)?'battlefield':'hand'):!toHand&&target&&battlefieldOffered(state,current,shape)?'battlefield':shape.destination;
  const copyable=!!shape.selfCopy&&accept&&!!target&&current.castFrom==='graveyard'&&!current.card.isCopy;
  const candidates=copyable?copyCandidates(state,current,ability,target):[];
  if(copyable&&candidates.length&&copyId===undefined){
@@ -180,10 +219,22 @@ const finish=(state,item,accept,ctx,ability=item.card.ability,copyId=undefined)=
   /\bplaneswalker\b/i.test(target.typeLine||'')?shape.entryCounterByType.planeswalker:null):null;
  const counter=destination==='battlefield'?shape.entryCounter||byType:null;
  // EDHREC cluster 384 — the bottom of its owner's library (Barkform Harvester).
- const returned=applyMutations(next,[...(accept&&target?[{type:'MOVE_CARD',cardId:target.instanceId,to:destination==='libraryBottom'?'library':destination,controller:current.controller,
-  ...(destination==='library'?{position:'top'}:destination==='libraryBottom'?{position:'bottom'}:{}),...(destination==='battlefield'&&shape.tapped?{tapped:true}:{})},
+ const returned=applyMutations(next,[...(accept&&target?[{type:'MOVE_CARD',cardId:target.instanceId,to:destination==='libraryBottom'?'library':destination,
+  controller:shape.ownersControl?target.owner||current.controller:current.controller,...(destination==='battlefield'?entryOverrides(shape,source):{}),
+  ...(destination==='library'?{position:'top'}:destination==='libraryBottom'?{position:'bottom'}:{}),...(destination==='battlefield'&&shape.tapped?{tapped:true}:{}),
+  ...(destination==='battlefield'&&shape.entersAs?{entryAddedTypes:shape.entersAs.types,...(shape.entersAs.colors?{entryAddedColors:shape.entersAs.colors}:{})}:{})},
   ...(counter?[{type:'ADD_COUNTER',cardId:target.instanceId,counterType:counter,amount:1}]:[])]:[]),...riders],
   current.controller,{...ctx,resolvingCard:current.card,...(!target&&!none?{fizzled:true}:{})});
+ if(accept&&target&&shape.gainOf){
+  const live=findPermanent(returned,target.instanceId)?.card;
+  const stats=effectiveStats(returned,live||{...target,counters:{},tempPower:0,tempToughness:0});
+  const amount=Math.max(0,shape.gainOf==='mana value'?spellManaValue({...target,xValue:0}):Number(stats[shape.gainOf])||0);
+  return amount?applyMutations(returned,[{type:'CHANGE_LIFE',target:current.controller,amount}],current.controller,{...ctx,resolvingCard:null}):returned;
+ }
+ // What the card goes on to say of the creature, once it is back.
+ if(accept&&target&&destination==='battlefield'&&(shape.after||shape.keywords))
+  return applyAfterReturn(returned,shape,target.instanceId,current.controller,current.card.originalCard||current.card,
+   {toMutations,applyMutations,card:target,ctx:{...ctx,resolvingCard:null}});
  if(!accept||!target||!shape.returnedPowerDrain||!evaluateCondition(returned,shape.returnedPowerDrain,current.controller,current.card.originalCard))return returned;
  // Characteristics in the new zone; graveyard/battlefield counters and pumps
  // are not part of a card's power in hand. CDAs still apply there.
@@ -192,7 +243,7 @@ const finish=(state,item,accept,ctx,ability=item.card.ability,copyId=undefined)=
   current.controller,{...ctx,resolvingCard:null});
 };
 registerResumer('graveyardReturn', (request,ctx)=>({decide:()=>null,settle:(state,answers)=>
- finish(state,request.payload.item,answers.at(-1)?.answer===0,ctx)}));
+ finish(state,request.payload.item,request.payload.places?answers.at(-1)?.answer<2:answers.at(-1)?.answer===0,ctx,undefined,undefined,!!request.payload.places&&answers.at(-1)?.answer===1)}));
 registerResumer(COPY_KEY,(request,ctx)=>({decide:()=>null,settle:(state,answers)=>{
  const item=state.stack?.find(i=>i.instanceId===request.payload?.itemId);if(!item)return state;
  const ids=answers.at(-1)?.answer;
@@ -202,7 +253,8 @@ registerResumer(COPY_KEY,(request,ctx)=>({decide:()=>null,settle:(state,answers)
 export const resolveGraveyardReturn=(state,item,ctx={},ability=item.card.ability)=>{
  const target=targetFor(state,item,ability),shape=graveyardReturnShape(ability);
  if(!target||!shape.optional||!seatIsHuman(state,item.controller))return {handled:true,state:finish(state,item,!!target,ctx,ability)};
+ const places=battlefieldOffered(state,item,shape);
  return {handled:true,state:{...state,pendingResolutionChoice:{type:'resolutionChoice',kind:'options',
   controller:item.controller,who:item.controller,audience:item.controller,sourceCardName:item.card.originalCard?.name||item.card.name,
-  labels:[`Return ${target.name}`,'Do not return'],min:1,max:1,resumeKey:'graveyardReturn',remainingSeats:[],answers:[],payload:{item}}}};
+  labels:places?[`Return ${target.name} to the battlefield`,`Return ${target.name} to your hand`,'Do not return']:[`Return ${target.name}`,'Do not return'],min:1,max:1,resumeKey:'graveyardReturn',remainingSeats:[],answers:[],payload:{item,...(places?{places}:{})}}}};
 };

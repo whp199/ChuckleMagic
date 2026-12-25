@@ -20,6 +20,8 @@
 import { describe, it, expect } from 'vitest';
 import { resolveScriptedItem } from '../resolution';
 import { applyMutations } from '../mutations';
+import { compiledSpellTargetSpec } from '../abilities';
+import { zoneTargetCandidates } from '../zoneTargets';
 import { realCard } from './real-cards';
 
 const spell = (key, id) => realCard(key, { instanceId: id });
@@ -36,22 +38,22 @@ describe('X3 — Reanimate can take the opponent\'s creature', () => {
   const rean = spell('reanimate', 'x3_rean');
   const item = { instanceId: 'x3_item', controller: 'player', card: rean };
 
+  // CR 601.2c — the target is announced as the spell is cast: the pile is
+  // shown then, and the spell does not ask again as it resolves.
+  const offered = state => zoneTargetCandidates(state, compiledSpellTargetSpec(rean), 'player').map(c => c.name);
+
   it('offers a creature sitting ONLY in the opponent\'s graveyard', () => {
     const archon = body('archon of cruelty', 'x3_archon', 'ai');
-    const res = resolveScriptedItem(stateWith(item, { aiGraveyard: [archon] }), item, {});
-    expect(res.handled).toBe(true);
-    const pick = (res.requests || []).find(r => r.type === 'graveyardPick');
-    expect(pick, 'the rung must ASK, not silently do nothing').toBeTruthy();
-    expect(pick.candidates.map(c => c.name)).toContain('Archon of Cruelty');
+    expect(offered(stateWith(item, { aiGraveyard: [archon] }))).toEqual(['Archon of Cruelty']);
+    const aimed = { ...item, targetCardId: 'x3_archon' };
+    const res = resolveScriptedItem(stateWith(aimed, { aiGraveyard: [archon] }), aimed, {});
+    expect(res.state.playerBattlefield.map(c => c.name)).toEqual(['Archon of Cruelty']);
   });
 
   it('offers BOTH graveyards, own pile first', () => {
     const archon = body('archon of cruelty', 'x3_archon', 'ai');
     const bears = body('grizzly bears', 'x3_bears', 'player');
-    const res = resolveScriptedItem(
-      stateWith(item, { playerGraveyard: [bears], aiGraveyard: [archon] }), item, {});
-    const names = (res.requests[0].candidates || []).map(c => c.name);
-    expect(names).toEqual(['Grizzly Bears', 'Archon of Cruelty']);
+    expect(offered(stateWith(item, { playerGraveyard: [bears], aiGraveyard: [archon] }))).toEqual(['Grizzly Bears', 'Archon of Cruelty']);
   });
 
   it('a taken creature keeps its OWNER — architecture rule 8', () => {
@@ -69,9 +71,8 @@ describe('X3 — Reanimate can take the opponent\'s creature', () => {
     expect(s.playerGraveyard.map(c => c.instanceId)).not.toContain('x3_archon');
   });
 
-  it('says so honestly when BOTH graveyards are empty', () => {
-    const res = resolveScriptedItem(stateWith(item), item, {});
-    expect(res.state.logHistory.join('\n')).toMatch(/no creature card in either graveyard/i);
+  it('has no target when BOTH graveyards are empty', () => {
+    expect(offered(stateWith(item))).toEqual([]);
   });
 });
 

@@ -12,7 +12,7 @@ import { twoSeatState, perm, bear } from './deckd.fixture';
 const spell = (name, typeLine, manaCost, rulesText, more = {}) => perm('player', name.toLowerCase().replace(/\W/g, ''), name, typeLine, { manaCost, rulesText, ...more });
 const MIND_MELD = spell('Vulcan Mind-Meld', 'Sorcery', '{U}', 'Target opponent looks at the top card of your library, then exiles it face down. You look at the top two cards of their library, then exile them face down. For each card exiled this way, the player who exiled it may play it for as long as it remains exiled. Mana of any type can be spent to cast spells this way.');
 const GOOD_DAY = spell('A Good Day to Die', 'Instant', '{B}', 'Target creature gets +2/+0 until end of turn. When that creature dies this turn, you draw a card.');
-const FIRESLINGER = perm('player', 'slinger', 'Fireslinger', 'Creature — Human Wizard', { rulesText: '{T}: This creature deals 1 damage to any target and 1 damage to you.', power: '1', toughness: '1' });
+const MINE_WORKER = perm('player', 'worker', 'Mine Worker', 'Artifact Creature — Assembly-Worker', { rulesText: '{T}: You gain 1 life. If you control creatures named Power Plant Worker and Tower Worker, you gain 3 life instead.', power: '1', toughness: '1' });
 const PRODIGAL = perm('player', 'tim', 'Prodigal Sorcerer', 'Creature — Human Wizard Sorcerer', { rulesText: '{T}: This creature deals 1 damage to any target.', power: '1', toughness: '1' });
 
 const empty = () => twoSeatState({ activePlayer: 'player', priorityPlayer: 'player', currentPhase: 'main1' });
@@ -63,9 +63,9 @@ describe('a spell that legitimately does nothing is not unread', () => {
 
 describe('an activated ability', () => {
   it('is judged by its own text', () => {
-    expect(isUnreadAbility(FIRESLINGER, activated(FIRESLINGER))).toBe(true);
+    expect(isUnreadAbility(MINE_WORKER, activated(MINE_WORKER))).toBe(true);
     expect(isUnreadAbility(PRODIGAL, activated(PRODIGAL))).toBe(false);
-    expect(isUnreadItem(empty(), abilityItem(FIRESLINGER, activated(FIRESLINGER)))).toBe(true);
+    expect(isUnreadItem(empty(), abilityItem(MINE_WORKER, activated(MINE_WORKER)))).toBe(true);
     expect(isUnreadItem(empty(), abilityItem(PRODIGAL, activated(PRODIGAL)))).toBe(false);
   });
   it.each([
@@ -119,7 +119,7 @@ describe('an activated ability', () => {
     expect(item.card.rulesText).toMatch(/1 damage to any target/);
   });
   it('two abilities of one card get two answers', () => {
-    const both = { ...PRODIGAL, rulesText: `${PRODIGAL.rulesText}\n${FIRESLINGER.rulesText}` };
+    const both = { ...PRODIGAL, rulesText: `${PRODIGAL.rulesText}\n${MINE_WORKER.rulesText}` };
     expect(compileAbilities(both).filter(a => a.kind === 'activated').map(a => isUnreadAbility(both, a))).toEqual([false, true]);
   });
 });
@@ -128,9 +128,9 @@ describe('a spell sized by the colours spent on it', () => {
   it('is judged as one that was paid for', () => {
     const omens = spell('Arcane Omens', 'Sorcery', '{4}{B}', 'Converge — Target player discards X cards, where X is the number of colors of mana spent to cast this spell.');
     expect(unread(omens)).toBe(false);
-    // Nothing on the table can aim this one: at X = 0 it only looked read.
+    // This one is aimed as it is cast (CR 601.2c), and read as well.
     const scorch = spell('Kaleidoscorch', 'Sorcery', '{1}{R}', 'Converge — Kaleidoscorch deals X damage to any target, where X is the number of colors of mana spent to cast this spell.');
-    expect(isUnreadSpell(scorch)).toBe(true);
+    expect(isUnreadSpell(scorch)).toBe(false);
   });
 });
 

@@ -186,7 +186,7 @@ describe('the table settles the player before it asks the model', () => {
     expect(wait).toBeLessThan(use);
     expect(use).toBeLessThan(ask);
     // Undo steps back over the choice: the snapshot is taken before it.
-    expect(route.indexOf('recordHistory();')).toBeLessThan(settle);
+    expect(route.indexOf('recordHistory(null, { auto: true });')).toBeLessThan(settle);
   });
 });
 
@@ -228,7 +228,8 @@ describe('only what is happening now is aimed', () => {
     ['Prevent the next 1 damage that would be dealt to target player this turn. Name a planet.', true],
     ['Tap all creatures target player controls, then name a planet.', false], ['Untap target land. Target player loses 1 life and names a planet.', false]
   ])('an AI caster reads what the words before the player do as well: %s', (rulesText, itself) => {
-    const s = putOnStack(table('ai', ['Some Charm', 'Sorcery', { manaCost: '{B}', cmc: 1, rulesText }]), 'ai');
+    // CR 601.2c — a spell that also targets a land needs one.
+    const s = putOnStack(table('ai', ['Some Charm', 'Sorcery', { manaCost: '{B}', cmc: 1, rulesText }], { ai2Battlefield: [card('a_land', 'ai2', 'Island', 'Basic Land — Island')] }), 'ai');
     const done = settleTargetPlayer(s, unread(s), ctx);
     expect(targetPlayersOf(done.state, done.item)).toEqual([itself ? 'ai' : expect.stringMatching(/^(?:player|ai2|ai3)$/)]);
   });

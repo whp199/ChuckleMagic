@@ -22,6 +22,8 @@
 // Never put the AI API key or anything from `aiConfig` in this payload.
 
 import {migrateClassLevels} from '../engine/classLevels';
+import { matchReadAgain, notedStamps } from '../engine/savedAbilities';
+import { canRestorePendingRequests } from './captureEligibility';
 import { asidePrefix, attempt, readSaved } from './savedData';
 
 const STORAGE_KEY = 'chucklemagic_save_v1';
@@ -36,13 +38,19 @@ export const SAVE_SCHEMA = 1;
 
 const currentVersion = () => (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'unknown');
 
-const buildPayload = (gameState) => JSON.stringify({
-  app: 'ChuckleMagic',
-  version: currentVersion(),
-  schema: SAVE_SCHEMA,
-  savedAt: new Date().toISOString(),
-  gameState
-});
+const buildPayload = (gameState) => {
+  // What waits on the stack is compiled again by the version that resumes it,
+  // which must know what was written on it since (engine/savedAbilities.js).
+  const stamps = notedStamps(gameState);
+  return JSON.stringify({
+    app: 'ChuckleMagic',
+    version: currentVersion(),
+    schema: SAVE_SCHEMA,
+    savedAt: new Date().toISOString(),
+    ...(stamps ? { stamps } : {}),
+    gameState
+  });
+};
 
 const nativeBridge = () => (typeof window !== 'undefined' ? window.chuckleNative : null);
 
@@ -82,13 +90,13 @@ export const readMatch = async () => {
   });
   if (!read.ok) return { status: 'unreadable', error: read.error, damaged: read.damaged === true };
   if (!read.data) return { status: 'none' };
-  const { schema = 0, version, gameState } = read.data;
+  const { schema = 0, version, stamps, gameState } = read.data;
   // Anything but a number this version has written came from somewhere it has not been.
   if (!Number.isInteger(schema) || schema < 0 || schema > SAVE_SCHEMA) {
     return { status: 'newer', version: typeof version === 'string' ? version : '' };
   }
   try {
-    if (isObject(gameState)) return { status: 'ready', gameState: migrateClassLevels(gameState) };
+    if (isObject(gameState)) return { status: 'ready', gameState: matchReadAgain(migrateClassLevels(gameState), { stamps, playable: canRestorePendingRequests }) };
   } catch { /* a state no migration can walk is not a match either */ }
   return { status: 'unreadable', error: 'There is no match in the saved file.', damaged: true };
 };

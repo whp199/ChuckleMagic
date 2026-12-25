@@ -2,7 +2,7 @@ import {counterMovementShape,counterUtility} from './counterMovementShape';
 import {normalizeCounters} from '../services/rules';
 import {canAttachEquipment} from './equipment';
 import {canAttachFortification} from './fortify';
-import { zoneTargetCandidates, graveyardTargetSpec, graveyardExileRiderShape } from './zoneTargets';
+import { zoneTargetCandidates, graveyardTargetSpec, graveyardExileRiderShape, edictVictim } from './zoneTargets';
 import { creatureTypeNames } from './creatureTypeEffects';
 // 0.8.5 S19 — an ability whose targets have DIFFERENT specs, in printed
 // order (Oko, Thief of Crowns' −5: "target artifact or creature you control"
@@ -40,7 +40,7 @@ import { findPermanent, opponentsOf, zoneKey } from './seats';
 import { computeStatics, staticsFor, effectiveStats } from './statics';
 import { getStats, hasKeywordWithStatics } from '../services/rules';
 import { canTarget, wardCost, wardCosts } from './targeting';
-import { sequencedTargetSpecs, triggerTargetSpec, soleFight, resolveXAmount, sacrificePool, soleTargetPlayersEach } from './abilities';
+import { sequencedTargetSpecs, triggerTargetSpec, soleFight, resolveXAmount, soleTargetPlayersEach } from './abilities';
 // 0.9.2 fix pass — WHICH SIDE a single-target ability is aimed at, from the
 // one classifier that already answers it for the modal cast path. Imports
 // only `./seats`, so there is no cycle back into this module.
@@ -66,7 +66,7 @@ export const sequencedTargetLegal = (state, spec, id, source, controller, static
   const statics = staticsMap || computeStatics(state);
   // EDHREC cluster 533 — with the state, for a filter that reads the board
   // (Yenna's enchantment with no namesake).
-  if (!spec.legal(found.card, statics, state)) return false;
+  if (!spec.legal(found.card, statics, state, controller, source)) return false;
   if (spec.ownSideOnly && found.seat !== controller) return false;
   if (spec.opponentOnly && found.seat === controller) return false;
   return canTarget(source, controller, found.card, found.seat, statics);
@@ -401,6 +401,9 @@ export const aiSingleTargetFor = (state, seat, ability, source, staticsMap = nul
   // (reconfigure) never names the source itself.
   const baseSpec=triggerTargetSpec(ability,source);
   const zoneSpec=baseSpec?{...baseSpec,sourceCard:source}:null;
+  // A player or a graveyard card read from the printed words alone is chosen as the ability resolves;
+  // "any target" is named with the activation (CR 602.2b), by the choice below.
+  if(zoneSpec?.printed&&['players','graveyard'].includes(zoneSpec.zone))return zoneTargetCandidates(state,zoneSpec,seat).length?{}:null;
   // EDHREC cluster 108 — several targets of one spec on its own side (The
   // Earth Crystal's distribution): the seat's most valuable creature takes
   // every counter — a list of one, which the printed range allows.
@@ -517,15 +520,10 @@ export const aiSingleTargetFor = (state, seat, ability, source, staticsMap = nul
       .sort((a,b)=>(Number(state[a.instanceId+'Life'])||0)-(Number(state[b.instanceId+'Life'])||0))[0];
     return pick?{targetCardId:pick.instanceId}:null;
   }
-  // EDHREC cluster 155 — a targeted edict (Liliana of the Veil's −2): the
-  // opponent with the fewest candidates, so the one they lose hurts most.
   const edict=(ability?.effects||[]).find(e=>e.kind==='keepSacrifice'&&e.targetPlayer);
   if(zoneSpec?.zone==='players'&&edict){
-    const statics=staticsMap||computeStatics(state);
-    const pools=zoneTargetCandidates(state,zoneSpec,seat).filter(c=>c.instanceId!==seat)
-      .map(c=>({seat:c.instanceId,n:sacrificePool(state[c.instanceId+'Battlefield']||[],edict.filter||'creature',{nontoken:!!edict.nontoken,staticsMap:statics}).length}))
-      .filter(p=>p.n>0).sort((a,b)=>a.n-b.n);
-    return pools.length?{targetCardId:pools[0].seat}:null;
+    const victim=edictVictim(state,edict,zoneTargetCandidates(state,zoneSpec,seat).map(c=>c.instanceId).filter(id=>id!==seat),staticsMap);
+    return victim?{targetCardId:victim}:null;
   }
   if(zoneSpec?.zone==='players') {
     const pick=zoneTargetCandidates(state,zoneSpec,seat).filter(c=>c.instanceId!==seat && (state[c.instanceId+'Library']||[]).length>0)

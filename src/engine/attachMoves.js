@@ -164,8 +164,8 @@ export const attachDugEquipment = (state, data, enteredIds, ctx = {}) => {
   if (!hosts.length) return state;
   if (seatIsHuman(state, side)) return { ...state, pendingResolutionChoice: {
     type: 'resolutionChoice', kind: 'cards', controller: side, who: side, audience: side, sourceCardName: data.sourceName,
-    cards: hosts, selectableIds: hosts.map(c => c.instanceId), min: 0, max: 1,
-    prompt: `"${data.sourceName}": you may attach ${piece.name} to a creature you control.`,
+    cards: hosts, selectableIds: hosts.map(c => c.instanceId), min: data.attach.must ? 1 : 0, max: 1,
+    prompt: `"${data.sourceName}": ${data.attach.must ? '' : 'you may '}attach ${piece.name} to a creature you control.`,
     resumeKey: ATTACH_DUG_KEY, remainingSeats: [], answers: [],
     payload: { controller: side, sourceName: data.sourceName, equipmentId: piece.instanceId, continuations: [], previousStack: data.previousStack || [] } } };
   const wearer = bestWearer(state, side, { among: hosts, statics });

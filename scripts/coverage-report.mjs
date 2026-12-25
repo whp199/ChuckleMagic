@@ -71,7 +71,7 @@ const PROBE_TARGET = '__probe_target__';
 // permanent per each-filter the ability carries, exactly as probeTargetFor
 // synthesizes a target: the question is "would this emit once the GAME
 // hands it what it needs".
-const probeStateFor = (ability, baseState, source = null) => {
+const probeStateFor = (ability, baseState, source = null, engine = null) => {
   // EDHREC cluster 250 — a pump of the attacking creatures (Rabble-Rouser's
   // "+X/+0") resolves in combat, where the game has an attacker.
   // EDHREC cluster 362 — and Within Range's life loss, counted per attacked opponent.
@@ -124,6 +124,10 @@ const probeStateFor = (ability, baseState, source = null) => {
   if (source && (ability?.effects || []).some(e => ['untapHost', 'phaseOutHost', 'hostPumpGrant'].includes(e.kind))) baseState = {
     ...baseState, playerBattlefield: [...baseState.playerBattlefield.map(c => c.instanceId === 'probe_c1' ? { ...c, tapped: true } : c), { ...source, attachedTo: 'probe_c1' }]
   };
+  // "Destroy target creature if it's tapped" (Deathbringer Liege) is aimed at a tapped one.
+  if ((ability?.effects || []).some(e => e.ifTargetTapped)) baseState = {
+    ...baseState, aiBattlefield: baseState.aiBattlefield.map(c => c.instanceId === PROBE_TARGET ? { ...c, tapped: true } : c)
+  };
   // EDHREC cluster 388 — a Vehicle animated without crew (Mech Hangar) is
   // aimed at a Vehicle, as the game's target would be.
   if ((ability?.effects || []).some(e => e.kind === 'vehicleAnimate')) baseState = {
@@ -158,6 +162,12 @@ const probeStateFor = (ability, baseState, source = null) => {
   // and Repeat Offender's branch reads the creature itself on the battlefield.
   if (source && (ability?.effects || []).some(e => (e.kind === 'suspect' && e.scope === 'host') || e.kind === 'suspectOrCounter')) baseState = {
     ...baseState, playerBattlefield: [...baseState.playerBattlefield, { ...source, ...(/\baura\b/i.test(source.typeLine || '') ? { attachedTo: 'probe_c1' } : {}) }]
+  };
+  // "Put a +1/+1 counter on equipped creature if it's red" (Ring of Valkas):
+  // worn by a creature of that color.
+  const wornIf = (ability?.effects || []).find(e => e.kind === 'counter' && ['white', 'blue', 'black', 'red', 'green'].includes(e.onlyIf))?.onlyIf;
+  if (source && wornIf) baseState = {
+    ...baseState, playerBattlefield: [...baseState.playerBattlefield.map(c => c.instanceId === 'probe_c1' ? { ...c, colors: [wornIf === 'blue' ? 'U' : wornIf[0].toUpperCase()] } : c), { ...source, attachedTo: 'probe_c1' }]
   };
   // EDHREC cluster 165 — a discard or sacrifice trigger's "that card" lies in
   // a graveyard when the trigger resolves; the probe's subject is the card.
@@ -208,6 +218,13 @@ const probeStateFor = (ability, baseState, source = null) => {
         ? `Creature — ${e.subtypes[0].replace(/s$/, '')}`
         : null)
     .filter(Boolean);
+  // And a pump of the "white", "other Faerie", "Samurai" or "legendary" creatures
+  // (Guardians' Pledge, Faerie Noble, Iizuka, Hajar): one of those is there.
+  // Only a word the engine asks of a permanent, never a state such as "equipped".
+  const kinds = (ability?.effects || []).filter(e => ['massPump', 'massGrant'].includes(e.kind)).map(e => /^(?:other )?([a-z]+)$/.exec(e.filter || '')?.[1])
+    .filter(w => w && w !== 'attacking' && (w === 'snow' || engine?.statics?.hostIsOf?.(w)));
+  if (kinds.length) baseState = { ...baseState, playerBattlefield: [...baseState.playerBattlefield, ...kinds.map((w, i) => ({ instanceId: `probe_kind_${i}`, name: 'Probe Kind',
+    typeLine: `Legendary Snow Artifact Enchantment Creature — ${w[0].toUpperCase()}${w.slice(1)}`, colors: [{ blue: 'U' }[w] || w[0].toUpperCase()], tapped: false, power: '1', toughness: '1' }))] };
   if (eachFilters.length === 0) return baseState;
   return {
     ...baseState,
@@ -281,7 +298,9 @@ const manaProbeCtx = (text,source) => ({battlefield:[
 // each token you control of the chosen type" (Renewed Solidarity) reads the
 // source's, which the game stamps as it enters.
 const probeSourceFor = (card) => {
-  const withX = /\{X\}/i.test(String(card.manaCost || card.mana_cost || '')) ? { ...card, xValue: 3 } : card;
+  // An X named by the cost or by its additional cost (Toxic Deluge's life).
+  const namesX = /\{X\}/i.test(String(card.manaCost || card.mana_cost || '')) || /^as an additional cost to cast this spell, pay X life\b/im.test(String(card.rulesText || ''));
+  const withX = namesX ? { ...card, xValue: 3 } : card;
   return /of the chosen type/i.test(String(card.rulesText || '')) && !withX.chosenType ? { ...withX, chosenType: 'Elf' } : withX;
 };
 
@@ -334,6 +353,9 @@ const PROBE_EVENT_PAYLOADS = {
   playerAttack: { attackerCount: 3, defender: 'ai' },
   // EDHREC cluster 288 — an attack carries the player it is aimed at (Mage Slayer).
   attack: { defender: 'ai' },
+  // So do its block and its lack of one (Tormentor's Helm, CR 509.3).
+  becomesBlocked: { defender: 'ai' },
+  attackUnblocked: { defender: 'ai' },
   // EDHREC cluster 295 — a discard carries how many cards it discarded (Magmakin Artillerist).
   cardsDiscarded: { count: 2, nonland: 2 },
   // EDHREC cluster 239 — an attack declaration's attackers ("create that many", Rabble Rousing).
@@ -536,7 +558,37 @@ const isKeywordLine = (text) => {
 // classifyClause), so such a card is measured twice — as an unkicked spell
 // and as a kicked one — and is executable, and a row served, only when both are.
 const kickedReading = (card, engine) => !card.isKicked && engine.abilities.compileAbilities(card).some(a => a.kickedInstead) ? { ...card, isKicked: true } : null;
+// A spell with several targets, each its own printed "target", resolves on the
+// rung that gives every target its part (engine/spellSlots.js); served when
+// something is done to each of them.
+const slotsServed = (card, engine) => {
+  const shape = engine.spellSlots?.spellSlots(card);
+  if (!shape) return false;
+  return shape.parts.every(part => !part.spec || engine.spellSlots.slotMutations({ parts: part.both ? shape.parts : [part] },
+    shape.slots.map(() => (['players', 'damageTargets'].includes(part.spec.zone) ? 'ai' : PROBE_TARGET)), { controller: 'player', sourceCard: probeSourceFor(card), state: PROBE_STATE }).length > 0);
+};
+// The rows below ask each rung about a clause. Whether the resolver takes the
+// spell as a whole is a question of its own, and its answer is what a player
+// gets: a cast it leaves to the players is not served, however readable its
+// lines look one by one ("put a land card from your hand onto the battlefield"
+// after a targeted instruction).
+export const refusedAsCast = (card, engine) => {
+  if (!engine.unreadEffects || !isSpellCard(card)) return false;
+  const front = card.cardFaces?.length && engine.castFaces?.castableFaces?.(card, 'hand')?.includes(0) ? engine.castFaces.faceForCast(card, 0) : card;
+  return !!engine.unreadEffects.isUnreadSpell({ ...front, instanceId: front.instanceId || 'probe', owner: front.owner || 'player' });
+};
+/** The rows with the spell's own instructions unserved, when its cast does nothing. */
+export const rowsAsCast = (card, abilities, rows, engine) => {
+  if (!rows.some(r => r.served) || !refusedAsCast(card, engine)) return rows;
+  const own = abilities.map((a, i) => (a.kind === 'spell' || a.kind === 'modal' ? i : -1)).filter(i => i >= 0 && rows[i]);
+  return rows.map((r, i) => ((own.length ? own : [0]).includes(i) ? { ...r, served: false, by: null } : r));
+};
 const classify = (card, engine) => {
+  const verdict = classifyRead(card, engine);
+  return EXECUTABLE.has(verdict.bucket) && refusedAsCast(card, engine)
+    ? { bucket: 'spellRefused', executable: false, blockers: String(card.rulesText || '').split('\n').filter(Boolean) } : verdict;
+};
+const classifyRead = (card, engine) => {
   const printed = classifyAs(card, engine), kicked = EXECUTABLE.has(printed.bucket) && kickedReading(card, engine);
   const other = kicked ? classifyAs(kicked, engine) : null;
   return other && !EXECUTABLE.has(other.bucket) ? other : printed;
@@ -622,10 +674,10 @@ const classifyAs = (card, engine) => {
         // stamped, or Blue Sun's Zenith scores refused over a value the game
         // always supplies.
         sourceCard: probeSourceFor(card),
-        targetId: probeTargetFor(card, ability, engine), targetIds: probeTargetIdsFor(ability, engine), state: probeStateFor(ability, PROBE_STATE, probeSourceFor(card)),
+        targetId: probeTargetFor(card, ability, engine), targetIds: probeTargetIdsFor(ability, engine), state: probeStateFor(ability, PROBE_STATE, probeSourceFor(card), engine),
         // 0.7.1 Q7b — see the sibling probe in classifyPerAbility.
-        ...probeEventFacts(ability, engine), subject: probeSubjectFor(ability, engine, probeStateFor(ability, PROBE_STATE, probeSourceFor(card)), card), subjectController: 'ai',
-        ...probeDamagedFor(ability, engine, probeSubjectFor(ability, engine, probeStateFor(ability, PROBE_STATE, probeSourceFor(card)), card)),
+        ...probeEventFacts(ability, engine), subject: probeSubjectFor(ability, engine, probeStateFor(ability, PROBE_STATE, probeSourceFor(card), engine), card), subjectController: 'ai',
+        ...probeDamagedFor(ability, engine, probeSubjectFor(ability, engine, probeStateFor(ability, PROBE_STATE, probeSourceFor(card), engine), card)),
         // 0.7.19 — a payment record, ONLY for an ability whose cost list
         // carries a controller-sized 'X' (the shared hasVariableCountCost
         // answer): the game always records one before such an effect resolves.
@@ -888,6 +940,8 @@ const classifyAs = (card, engine) => {
     if (engine.abilities.soleAttachMoveSpell?.(card)) return { bucket: 'spellExecutes', executable: true };
     // EDHREC cluster 432 — Eerie Ultimatum (engine/distinctReturn.js).
     if (compiled.length === 1 && compiled[0].effects?.length === 1 && compiled[0].effects[0].kind === 'distinctReturn') return { bucket: 'spellExecutes', executable: true };
+    // Lich-Knights' Conquest: a sacrifice and the return that counts it (engine/exchangeReturn.js).
+    if (compiled.length === 1 && engine.abilities.soleExchangeReturn?.(compiled[0])) return { bucket: 'spellExecutes', executable: true };
     // EDHREC cluster 431 — Patriarch's Bidding (engine/typeBidding.js).
     if (compiled.length === 1 && compiled[0].effects?.length === 1 && compiled[0].effects[0].kind === 'typeBidding') return { bucket: 'spellExecutes', executable: true };
     // EDHREC cluster 539 — a poll of the players: a vote, a choice each makes, join forces (engine/polls.js).
@@ -932,6 +986,7 @@ const classifyAs = (card, engine) => {
     // Fixed target sessions also emit in the resolution rung, after the
     // announced targets have been rechecked (Return to Dust, Hex).
     if (engine.abilities.fixedSpellTargetSpec?.(card, PROBE_STATE, 'player')) return { bucket: 'spellExecutes', executable: true };
+    if (slotsServed(card, engine)) return { bucket: 'spellExecutes', executable: true };
     if(compiled.length===1&&engine.abilities.librarySelectionShape?.(compiled[0]))return {bucket:'spellExecutes',executable:true};
     // EDHREC cluster 134 — Forbidden Alchemy's look-choose-graveyard rung.
     if(compiled.length===1&&compiled[0].effects?.length===1&&compiled[0].effects[0].kind==='lookChooseGraveyard')return {bucket:'spellExecutes',executable:true};
@@ -1050,7 +1105,7 @@ const classifyAs = (card, engine) => {
   // EDHREC cluster 245 — a way to CAST the card (a property, an alternative
   // or additional cost: Drownyard Behemoth's emerge) is the cast flow's, as
   // the per-ability measure (abilitiesOf) already reads it.
-  const castWays = a => ['property', 'altCast', 'additionalCost'].includes(a.kind);
+  const castWays = a => !a.unread && ['property', 'altCast', 'additionalCost'].includes(a.kind);
   if (engine.statics.staticClauseServed && abilities.some(a => !isKeywordLine(a.raw) && !castWays(a)) &&
       abilities.every(a => isKeywordLine(a.raw) || castWays(a) || engine.statics.staticClauseServed(card, String(a.raw || a.effectText || '')))) {
     return { bucket: 'statics', executable: true };
@@ -1206,7 +1261,8 @@ const abilitiesOf = (card, engine) => engine.abilities.compileAbilities(card)
   // rather than what it does once it resolves. They are charged by the cast
   // flow, not run by a rung, and counting them would pad both halves of the
   // fraction with things this measure has nothing to say about.
-  .filter(a => !['property', 'altCast', 'additionalCost'].includes(a.kind));
+  // An alternative cost the cast flow cannot read is never offered: that line counts as unread.
+  .filter(a => a.unread || !['property', 'altCast', 'additionalCost'].includes(a.kind));
 
 /**
  * Per-ability coverage for one card.
@@ -1273,6 +1329,16 @@ const classifyFaceAbilitiesAs = (card, engine) => {
     rulesText: a?.effectText || a?.raw || ''
   });
 
+  // A triggered or activated ability an Aura or Equipment gives its host in
+  // quotes is served when every word of it is: The Sword of Kahless was judged
+  // by "look at the top five cards" alone, and Heartseeker's "Destroy target
+  // creature" taken for a spell. (Mana abilities have readers of their own.)
+  const quotesUnread = (a) => a.kind === 'static' && /^(?:enchanted|equipped) (?:creature|permanent|land)\b/i.test(rawOf(a)) && [...rawOf(a).replace(/\([^)]*\)/g, '').matchAll(/["“]([^"”]+)["”]/g)].some(([, q]) => {
+    if (!/^(?:when(?:ever)?|at) /i.test(q) && !/^(?:\{|[A-Z])[^.]*: (?!Add\b)/.test(q)) return false;
+    return A.compileAbilities({ instanceId: 'quote_probe', name: card.name, typeLine: 'Creature', rulesText: q, keywords: [] }).some((x, k) =>
+      (x.costs || []).some(c => c.kind === 'unparsed') || (x.effects || []).some(e => e.kind === 'unparsed') && !matchEffect(registryWrapperFor(x, `q${k}`)));
+  });
+
   // A named registry entry genuinely implements the whole card, so the
   // card-level arm stays card-level.
   const wholeCardRung =
@@ -1297,7 +1363,7 @@ const classifyFaceAbilitiesAs = (card, engine) => {
     // landEntry.js owns a land's ENTRY clause. isLand reads the TYPE line, so
     // it is asked of the real card; every entry shape is asked of the clause.
     if (LE.isLand(card) && (LE.isShockLand(probe) || LE.isCheckLand(probe) || LE.isRevealLand(probe) ||
-      LE.isBeholdLand?.(probe) || LE.isFetchLand(probe) || LE.entersTappedAlways(probe))) return 'landEntry';
+      LE.isBeholdLand?.(probe) || LE.isFetchLand(probe) && LE.isFetchAbility({ ...probe, ability: a }) || LE.entersTappedAlways(probe))) return 'landEntry';
     if (engine.replacements?.hasReplacementEffect?.(probe)) return 'replacement';
     return null;
   };
@@ -1322,7 +1388,7 @@ const classifyFaceAbilitiesAs = (card, engine) => {
   const emitCount = (ability) => {
     try {
       return A.toMutations(ability, {
-        controller: 'player', sourceCard: probeSourceFor(card), targetId: probeTargetFor(card, ability, engine), targetIds: probeTargetIdsFor(ability, engine), state: probeStateFor(ability, PROBE_STATE, probeSourceFor(card)),
+        controller: 'player', sourceCard: probeSourceFor(card), targetId: probeTargetFor(card, ability, engine), targetIds: probeTargetIdsFor(ability, engine), state: probeStateFor(ability, PROBE_STATE, probeSourceFor(card), engine),
         // 0.7.1 Q7b — the EVENT facts a clause may be sized by, supplied for
         // the same reason `lifeLostThisTurn` is in PROBE_STATE (0.6.7 M3): the
         // question is "would this emit once the GAME hands it what it needs",
@@ -1330,8 +1396,8 @@ const classifyFaceAbilitiesAs = (card, engine) => {
         // scores every such card dead and the rung that serves them measures as
         // having done nothing. EDHREC cluster 141 — the facts of the
         // trigger's own event only (probeEventFacts).
-        ...probeEventFacts(ability, engine), subject: probeSubjectFor(ability, engine, probeStateFor(ability, PROBE_STATE, probeSourceFor(card)), card), subjectController: 'ai',
-        ...probeDamagedFor(ability, engine, probeSubjectFor(ability, engine, probeStateFor(ability, PROBE_STATE, probeSourceFor(card)), card)),
+        ...probeEventFacts(ability, engine), subject: probeSubjectFor(ability, engine, probeStateFor(ability, PROBE_STATE, probeSourceFor(card), engine), card), subjectController: 'ai',
+        ...probeDamagedFor(ability, engine, probeSubjectFor(ability, engine, probeStateFor(ability, PROBE_STATE, probeSourceFor(card), engine), card)),
         // 0.7.19 — see the card-level probe: only where the game records one.
         costPaid: probeCostPaidFor(ability, engine, card),
         // EDHREC cluster 229 — and an X loyalty cost's X, which the activator names.
@@ -1364,6 +1430,9 @@ const classifyFaceAbilitiesAs = (card, engine) => {
   const rowOf = (a, i) => {
     const text = (a.raw || a.effectText || '').split('\n')[0].slice(0, 70);
     if (a.grantsExtort) return {text,served:true,by:'extort grant'};
+    // A trigger with a word nobody enforces is not carried out by any rung
+    // (abilityTriggers.js settleTrigger), so none of them serves it here.
+    if (a.unreadTrigger) return { text, served: false, by: null };
     // EDHREC cluster 133 — a flashback row is served only when the card really
     // has that graveyard route, even under a rung that owns the card (a
     // registry entry does not cast it from the graveyard).
@@ -1377,9 +1446,13 @@ const classifyFaceAbilitiesAs = (card, engine) => {
         ? { text, served: true, by: 'harmonize' } : { text, served: false, by: null };
     if (a.kind === 'activated' && String(a.keyword).toLowerCase() === 'mayhem')
       return engine.mayhem?.mayhemCostOf?.(card) != null ? { text, served: true, by: 'mayhem' } : { text, served: false, by: null };
-    if (wholeCardRung) return { text, served: true, by: wholeCardRung };
+    // What carries out the spell does not make it cheaper, castable at more times or a vote.
+    if (/\b(?:instant|sorcery)\b/i.test(card?.typeLine || '') && A.isUnreadSideLine?.(a)) return { text, served: false, by: null };
+    // Nor what the card does when it is discarded.
+    if (wholeCardRung && !(a.kind === 'triggered' && /\bdiscard this card$/i.test(a.trigger || ''))) return { text, served: true, by: wholeCardRung };
     // 0.7.0 P2 — this ability's own wrapper, which is what the engine puts on
     // the stack for it.
+    if (quotesUnread(a)) return { text, served: false, by: 'statics (partial)' };
     if (matchEffect(registryWrapperFor(a, i))) return { text, served: true, by: 'registry' };
     // 0.7.0 P1 — the per-CLAUSE replacements for the two arms that used to sit
     // in wholeCardRung. A clause the rung owns is served; its siblings are not.
@@ -1470,7 +1543,15 @@ const classifyFaceAbilitiesAs = (card, engine) => {
     // EDHREC cluster 109 — dredge: a draw replacement read from the graveyard
     // by the draw loop (engine/drawReplacements.js), parked as a choice.
     if (/^dredge \d+/i.test(rawOf(a).trim()) && engine.drawReplacements?.dredgeOf?.(clauseCard(a))) return { text, served: true, by: 'dredge' };
-    if (/\benters\b/i.test(rawOf(a)) && /\bcounters?\b/i.test(rawOf(a)) &&
+    // A trigger with an instruction nobody reads is no static ability for what
+    // stands behind that instruction or in the quotation marks of a token it
+    // makes (Gluttonous Hellkite, Don & Raph, Consuming Blob).
+    const unreadTrigger = a.kind === 'triggered' && (a.effects || []).some(e => e.kind === 'unparsed');
+    // "… enters with a +1/+1 counter on it for each creature card in your
+    // graveyard": a count the entry reads (and none when it cannot).
+    // … or "… on it if a creature died this turn", a condition it reads.
+    if (!unreadTrigger && (engine.mutations?.entryCountOf?.(clauseCard(a)) || engine.mutations?.entryIfOf?.(clauseCard(a)))) return { text, served: true, by: 'entersWith' };
+    if (!unreadTrigger && /\benters\b/i.test(rawOf(a)) && /\bcounters?\b/i.test(rawOf(a)) &&
         // EDHREC cluster 247 — sunburst's and converge's counters read the cast's colors.
         (engine.mutations?.seedEnterCounters?.({ ...clauseCard(a), counters: 0, timesKicked: 1, castColorsSpent: 2 })?.counters ||
          // EDHREC — the probe hands the card an entry X of 2, as a cast entry
@@ -1485,7 +1566,7 @@ const classifyFaceAbilitiesAs = (card, engine) => {
     // compiled abilities, so on the three cards in the corpus that carry
     // affinity beside two real abilities it scored dead. Asked per clause, so
     // it cannot double-count with that extras row.
-    if (engine.statics.hasCostModifier?.(clauseCard(a))) {
+    if (!unreadTrigger && engine.statics.hasCostModifier?.(clauseCard(a))) {
       return { text, served: true, by: 'statics' };
     }
     // AUDIT FIX 1 — Squad was counted TWICE and wrongly: the compiled
@@ -1517,7 +1598,10 @@ const classifyFaceAbilitiesAs = (card, engine) => {
     // EDHREC cluster 162 — a mana ability with an activation restriction is
     // the text reader's to serve (rules.js reads the restrictions it knows
     // and refuses the rest); the compiled kind alone would over-claim it.
-    if ((a.kind === 'mana' && !a.activationCondition) ||
+    // And a mana line is served when its amount AND the rest of what it does
+    // are read: "Add {G}. When you next cast …" is not served by its {G}.
+    if ((a.kind === 'mana' && !a.activationCondition) ? engine.abilities.manaAbilityServed(a, manaProbeSource(card), manaProbeCtx(text, manaProbeSource(card))) :
+        engine.abilities.manaLineServed(a.raw) &&
         engine.rules.getManaProduction({ ...manaProbeSource(clauseCard(a)), typeLine:'Artifact' },manaProbeCtx(text,card))) {
       return { text, served: true, by: 'mana' };
     }
@@ -1528,7 +1612,7 @@ const classifyFaceAbilitiesAs = (card, engine) => {
     // EDHREC cluster 308 — and a restriction that reads the game: the probe
     // entered this turn (Mirrex), and the opponent has the poison (Glistening
     // Sphere). The table's turn ordinal is 2 (round one, the first seat).
-    if (a.kind === 'mana' && a.activationCondition && engine.abilityCosts?.activationConditionHolds?.(a.activationCondition,
+    if (a.kind === 'mana' && a.activationCondition && engine.abilities.manaLineServed(a.raw) && engine.abilityCosts?.activationConditionHolds?.(a.activationCondition,
       { turnOrder: ['player', 'ai'], playerBattlefield: [{ ...card, enteredTurn: 2 }, ...RESTRICTION_BOARD], aiBattlefield: [],
         playerCounters: { ai: { poison: 10 } } }, 'player', { ...card, enteredTurn: 2 })?.ok) {
       return { text, served: true, by: 'mana' };
@@ -1562,9 +1646,14 @@ const classifyFaceAbilitiesAs = (card, engine) => {
     //    engine did the work and the report scored it dead.
     if(engine.drawLimits?.drawLimitOf(rawOf(a))!=null)return {text,served:true,by:'draw limit'};
     const staticOwned = engine.statics.staticClauseServed
-      ? engine.statics.staticClauseServed(card, rawOf(a))
+      ? engine.statics.staticClauseServed(card, unreadTrigger ? rawOf(a).replace(/["“][^"”]*["”]|\bhas affinity for [\w ]+/g, '') : rawOf(a))
       : (a.kind === 'static');
     if(a.kind==='static'&&A.decisionServedTrigger?.(a))return {text,served:true,by:'decision'};
+    // A quoted trigger the attachment gives counts when it is read whole
+    // (Ninja's Blades drew and discarded, and nobody lost life).
+    const given = /^(?:Equipped|Enchanted) \w+ .*["“]((?:When|Whenever|At)\b[^"”]+)["”]/i.exec(rawOf(a))?.[1];
+    if (given && A.compileAbilities({ ...clauseCard(a), rulesText: given, typeLine: 'Creature', keywords: [] }).some(x => (x.effects || []).some(e => e.kind === 'unparsed')))
+      return { text, served: false, by: 'statics (partial)' };
     if (a.kind === 'static' || staticOwned) {
       // Still a CARD-level question, deliberately. A sibling restriction the
       // vocabulary drops taints the claim on this card; P5 and P6 retire its
@@ -1601,8 +1690,10 @@ const classifyFaceAbilitiesAs = (card, engine) => {
     }
     // AUDIT FIX 2 — "Enchant creature" is a casting restriction, and auras.js
     // enforces it (canEnchant). It read as a dead ability on every Aura.
+    // Only for a clause it reads: an Aura with any other ("Enchant noncommander
+    // creature", Become the Pilot) finds nothing it may enchant, and is never cast.
     if (engine.auras?.isAura?.(card) && /^enchant\b/i.test((a.raw || '').trim())) {
-      return { text, served: true, by: 'auras' };
+      return { text, served: !!engine.auras.enchantSpec({ typeLine: 'Enchantment — Aura', rulesText: a.raw }), by: 'auras' };
     }
     // EDHREC cluster 137 — a modal trigger is served only when its event is
     // (Caesar's "you may sacrifice another creature. When you do" header).
@@ -1689,6 +1780,7 @@ const classifyFaceAbilitiesAs = (card, engine) => {
       return { text, served: true, by: 'decision' };
     }
     if (a.kind === 'spell' && A.fixedSpellTargetSpec?.(card, {activePlayer:'player',currentPhase:'main1'}, 'player')) return {text,served:true,by:'announced targets'};
+    if (a.kind === 'spell' && slotsServed(card, engine)) return {text,served:true,by:'announced targets'};
     // EDHREC cluster 413 — a divided-damage spell's announced division (zoneTargets.js, resolution.js).
     if (a.kind === 'spell' && (a.effects || []).some(e => e.kind === 'dividedDamage') && A.spellDivisionShape?.(card)) return {text,served:true,by:'announced targets'};
     // EDHREC cluster 417 — a number chosen as the spell resolves (engine/numberChoice.js).
@@ -1697,6 +1789,8 @@ const classifyFaceAbilitiesAs = (card, engine) => {
     if (a.kind === 'spell' && A.keywordChoiceShape?.(A.compiledSpellEffects(card))) return {text,served:true,by:'decision'};
     // EDHREC cluster 432 — the cards with different names, picked as it resolves (engine/distinctReturn.js).
     if (a.kind === 'spell' && (a.effects || []).length === 1 && a.effects[0].kind === 'distinctReturn' && A.compiledSpellEffects(card).length === 1) return {text,served:true,by:'decision'};
+    // A sacrifice and the return that counts it, both chosen as the spell resolves (engine/exchangeReturn.js).
+    if (a.kind === 'spell' && A.soleExchangeReturn?.(a) && A.compiledSpellEffects(card).length === 1) return { text, served: true, by: 'decision' };
     // EDHREC cluster 431 — every player's creature type, asked in turn order (engine/typeBidding.js).
     if (a.kind === 'spell' && (a.effects || []).length === 1 && a.effects[0].kind === 'typeBidding' && A.compiledSpellEffects(card).length === 1) return {text,served:true,by:'decision'};
     // EDHREC cluster 539 — each listed player's vote or choice, asked in turn order (engine/polls.js).
@@ -1771,7 +1865,7 @@ const classifyFaceAbilitiesAs = (card, engine) => {
     if (/^jump-start\.?$/i.test((a.raw || '').trim()) && A.graveyardCastOptions?.(card)?.some(o => o.keyword === 'jump-start')) {
       return { text, served: true, by: 'jump-start' };
     }
-    if ((/^escape\s*[—-]/i.test((a.raw || '').trim()) || /^this creature escapes with /i.test((a.raw || '').trim())) && A.escapeCostOf?.(card)) {
+    if ((/^escape\s*[—-]/i.test((a.raw || '').trim()) || /^this creature escapes with \w+ \+1\/\+1 counters? on it\.?$/i.test((a.raw || '').trim())) && A.escapeCostOf?.(card)) {
       return { text, served: true, by: 'escape' };
     }
     if (/^rebound\b/i.test((a.raw || '').trim()) && engine.rebound?.reboundsOnResolution({ card, castFrom: 'hand' })) {
@@ -1818,6 +1912,10 @@ const classifyFaceAbilitiesAs = (card, engine) => {
         !engine.events.triggerReachable(card, a)) {
       return { text, served: false, by: null };
     }
+    // "Return X target cards …", X paid in the ability's cost (Shigeki's channel; engine/graveyardXReturn.js).
+    if (a.kind === 'activated' && a.effects?.length === 1 && a.effects[0].kind === 'returnXCards') return { text, served: true, by: 'decision' };
+    // The mana alone is not the line: "Spend this mana only to foretell …".
+    if (a.kind === 'mana' && !engine.abilities.manaLineSpendServed(a.raw)) return { text, served: false, by: null };
     if (emits(a)) return { text, served: true, by: 'emits' };
     return { text, served: false, by: null };
   };
@@ -1832,6 +1930,9 @@ const classifyFaceAbilitiesAs = (card, engine) => {
   // The survey past the fixed top 1,000 clusters dead rows by mechanism, and
   // the 70-character `text` cuts the clause it needs to read.
   abilities.forEach((a, i) => { rows[i].full = a.raw || a.effectText || ''; });
+
+  const cast = rowsAsCast(card, abilities, rows, engine);
+  if (cast !== rows) return { total: cast.length, served: cast.filter(r => r.served).length, rows: cast, wholeCard: false };
 
   return {
     total: rows.length,

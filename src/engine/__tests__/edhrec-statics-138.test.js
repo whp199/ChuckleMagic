@@ -247,9 +247,9 @@ describe('138: base sets (layer 7b)', () => {
 describe('138: the attach sentence the audit half reads', () => {
   // EDHREC cluster 169 — Colossus Hammer's "loses flying" is read now.
   it('names the remaining partial sentence, and none of the served ones', () => {
-    for (const name of ['Dance of the Dead'])
-      expect(unclaimedStaticRestriction(card(name))).toBeTruthy();
-    for (const name of ['Eldrazi Conscription', 'Colossus Hammer', 'Bloodthirsty Blade', 'Super State', 'Wrecking Ball Arm', 'Shiny Impetus', 'Parasitic Impetus', 'Ghoulish Impetus',
+    expect(unclaimedStaticRestriction({ ...card('Dance of the Dead'), rulesText: 'Enchanted creature gets +1/+1 and has whistling.' })).toBeTruthy();
+    // "gets +1/+1 and doesn't untap …" is a bonus and a host lock (hostLocks.js).
+    for (const name of ['Dance of the Dead', 'Eldrazi Conscription', 'Colossus Hammer', 'Bloodthirsty Blade', 'Super State', 'Wrecking Ball Arm', 'Shiny Impetus', 'Parasitic Impetus', 'Ghoulish Impetus',
       'Sword of Feast and Famine', 'Sword of Fire and Ice', "Commander's Plate", 'Angelic Destiny', 'The Reaver Cleaver', 'Thran Power Suit',
       'Mantle of the Ancients', 'Blackblade Reforged', 'Ancestral Mask', "Conqueror's Flail", 'All That Glitters', 'Whispersilk Cloak',
       'Aqueous Form', 'Brotherhood Regalia', 'Silver Shroud Costume', 'Lightning Greaves', 'Swiftfoot Boots', 'Ethereal Armor', 'Lion Sash'])

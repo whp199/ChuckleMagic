@@ -22,9 +22,12 @@ export default function ResolutionChoiceModal({request,onAnswer}) {
     showAbilityText={request.resumeKey==='triggerOrder'}
     need={{description:request.choiceDescription,emptyText:'No cards to choose.',atom:{kind:'choice'},count:request.max,min:request.min,exactOrNone:request.exactOrNone,prompt:request.prompt || request.choiceLabel,
       // EDHREC cluster 238 — a total to reach (collect evidence's mana value); declining answers none.
+      ...(Number.isFinite(request.totalPowerMax) ? { totalPowerMax: request.totalPowerMax, powers: request.powers } : {}),
       ...(request.threshold ? { metric: request.metric, threshold: request.threshold } : {}), ...(request.declinable ? { cancelLabel: 'Decline' } : {})}}
     onConfirm={onAnswer} onCancel={request.declinable ? () => onAnswer([]) : undefined} />;
-  return <ModalChoiceModal isOpen sourceCardName={request.sourceCardName} modes={request.labels}
+  // And by the card asked about: after the first of two commanders on their
+  // way to a hand its answer must not stand chosen for the second.
+  return <ModalChoiceModal key={`${request.resumeKey}:${request.payload?.cardId??''}:${request.payload?.to??''}`} isOpen sourceCardName={request.sourceCardName} modes={request.labels}
     confirmLabel={['chosenBlocks','chosenBlocksTax'].includes(request.resumeKey)?'Continue':'Resolve'}
     choiceNote={request.choiceNote} choiceLabel={request.choiceLabel || 'option'}
     min={request.multiple ? request.min : 1} max={request.multiple ? request.max : 1}

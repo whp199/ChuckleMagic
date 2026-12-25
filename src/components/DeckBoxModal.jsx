@@ -59,6 +59,13 @@ export default function DeckBoxModal({ seatId, persona = null, onClose, onPick }
     return bad;
   };
   useEffect(() => { refresh(); }, []);
+  // Escape closes the box, unless it only ended a renaming, or would throw a pasted list away.
+  const pasted = !!draft.trim();
+  useEffect(() => {
+    const onKey = e => { if (e.key === 'Escape' && !e.defaultPrevented && !pasted) onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose, pasted]);
 
   const forYou = seatId === 'player';
   const accent = forYou ? '#38bdf8' : (persona?.accent || '#c084fc');
@@ -87,6 +94,7 @@ export default function DeckBoxModal({ seatId, persona = null, onClose, onPick }
     if (!text) { setNotice('Paste a decklist first.'); return; }
     const kept = await rememberDeck({ name: draftName.trim() || `Pasted deck (${countCards(text)} cards)`, decklistText: text });
     if (failed(kept, 'Not saved.')) return;
+    setDraft(''); setDraftName('');
     setNotice('Saved to your deck box.');
     setTab('shelf');
     refresh();
@@ -114,7 +122,7 @@ export default function DeckBoxModal({ seatId, persona = null, onClose, onPick }
               autoFocus
               value={renaming.value}
               onChange={e => setRenaming({ ...renaming, value: e.target.value })}
-              onKeyDown={e => { if (e.key === 'Enter') commitRename(); if (e.key === 'Escape') setRenaming(null); }}
+              onKeyDown={e => { if (e.key === 'Enter') commitRename(); if (e.key === 'Escape') { e.preventDefault(); setRenaming(null); } }}
               onBlur={commitRename}
               style={{
                 width: '100%', background: 'rgba(0,0,0,0.5)', color: 'var(--text-heading)',

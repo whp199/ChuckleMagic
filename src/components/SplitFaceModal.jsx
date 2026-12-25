@@ -14,10 +14,11 @@ import ChoiceOverlay from './ChoiceOverlay';
 const WORDING={
  split:{title:'cast which half?',body:"A split card is cast as one half, for that half's cost."},
  adventure:{title:'cast which face?',body:'Cast the card, or cast its Adventure. An Adventure that resolves goes into exile, and you may cast the card from there later.'},
+ omen:{title:'cast which face?',body:"Cast the card, or cast its Omen. An Omen that resolves is shuffled into its owner's library."},
  modal_dfc:{title:'cast which face?',body:"A modal double-faced card is cast as one face, for that face's cost."}
 };
 export default function SplitFaceModal({card,faces=[],onChoose,onCancel}){
- const words=WORDING[faceLayoutOf(card)]||WORDING.split;
+ const words=faces.some(face=>face.omen)?WORDING.omen:WORDING[faceLayoutOf(card)]||WORDING.split;
  const text=face=>String(face?.rulesText||'').split('\n').filter(line=>!/^(?:fuse|aftermath)\b/i.test(line)).join(' ');
  return <ChoiceOverlay label={card.name} role="dialog" aria-modal="true" aria-labelledby="split-face-title" style={{position:'fixed',inset:0,zIndex:3000,
   background:'rgba(7,5,12,.92)',color:'var(--text-heading)',display:'grid',placeItems:'center',padding:24,fontFamily:'Outfit, Inter, sans-serif'}}>
@@ -31,7 +32,7 @@ export default function SplitFaceModal({card,faces=[],onChoose,onCancel}){
      return <CardHover as="button" card={face.index===1&&card.backImageUrl?{...card,activeFaceFlipped:true}:card} key={face.index} id={`btn-split-face-${face.index}`} data-face-name={face.name} disabled={disabled} title={face.reason||undefined}
       onClick={()=>!disabled&&onChoose(face.index)} style={{textAlign:'left',padding:'12px 14px',borderRadius:8,
       border:'1px solid #64748b',background:'var(--bg-dark)',color:'var(--text-heading)',cursor:disabled?'not-allowed':'pointer',opacity:disabled?0.5:1}}>
-      <div style={{fontWeight:700,fontSize:16}}>{face.name}{face.adventure?' (Adventure)':''} <span style={{fontWeight:400,color:'var(--text-secondary)'}}>— {formatManaCost(parseManaCost(face.manaCost||''))} · {face.typeLine}</span></div>
+      <div style={{fontWeight:700,fontSize:16}}>{face.name}{face.adventure?' (Adventure)':face.omen?' (Omen)':''} <span style={{fontWeight:400,color:'var(--text-secondary)'}}>— {formatManaCost(parseManaCost(face.manaCost||''))} · {face.typeLine}</span></div>
       <div style={{marginTop:4,fontSize:14,color:'var(--text-secondary)'}}>{text(face)}</div>
       {disabled&&<div style={{marginTop:4,fontSize:13,color:'#f59e0b'}}>{face.reason}</div>}
      </CardHover>;})}

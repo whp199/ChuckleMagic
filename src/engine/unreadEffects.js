@@ -18,7 +18,7 @@
 
 import { resolveScriptedItem } from './resolution';
 import {
-  compiledSpellEffects, overloadEffects, soleModalClause, spellDivisionShape, toMutations,
+  compiledSpellEffects, overloadEffects, unservedGate, soleModalClause, spellDivisionShape, toMutations,
   sequencedSpellTargetSpecs, sequencedTargetSpecs, fixedSpellTargetSpec, compiledSpellTargetSpec, triggerTargetSpec, variableTargetSpec, graveyardVariableSpec
 } from './abilities';
 import { getEffectTargetSpec } from './effects';
@@ -29,10 +29,13 @@ import { legalSequencedTargets } from './sequencedTargets';
 import { zoneTargetCandidates, announcedTriggerSpec, rememberAbilityGraveyardTarget } from './zoneTargets';
 import { isPermanentCard } from './mutations';
 import { practiceBoard } from './practiceBoard';
+import { strangersFor } from './practiceFit';
+import { turnOrdinal } from './phases';
+import { DEFAULT_ORDER } from './seats';
 
 const TRIAL_ID = 'trial_item';
 const isSpellItem = card => !!card && !card.isAbility && !card.isTrigger;
-const hasUnreadPart = ability => ability?.confidence === 'unparsed' || (ability?.effects || []).some(e => e.kind === 'unparsed');
+const hasUnreadPart = ability => ability?.confidence === 'unparsed' || (ability?.effects || []).some(e => e.kind === 'unparsed') || unservedGate(ability);
 
 /** Does the resolver take this item on this table? A fizzle is not a reading. */
 const resolverTakes = (state, item, ctx) => {
@@ -59,6 +62,43 @@ const aimedAt = cards => ({
   ...(cards[0]?.graveyardObjectId ? { targetGraveyardObjectId: cards[0].graveyardObjectId } : {}),
   ...(cards[0]?.enteredAt != null ? { targetEnteredAt: cards[0].enteredAt } : {})
 });
+
+/** The one target the item's own readers name for it, each as its description. */
+const soleSpecsOf = item => {
+  const { card } = item, source = card.originalCard || card;
+  return (isSpellItem(card) ? [attempt(() => getEffectTargetSpec(card), null), attempt(() => compiledSpellTargetSpec(card), null)]
+    : [attempt(() => announcedTriggerSpec(item) || (card.ability && triggerTargetSpec(card.ability, source)) || getEffectTargetSpec(card), null)]).filter(Boolean);
+};
+const candidatesOn = (board, spec, source) => attempt(() => spec.zone === 'stack' && !spec.counterFilter
+  ? board.stack.filter(i => spec.legal(i.card)).map(i => ({ instanceId: i.instanceId }))
+  : zoneTargetCandidates(board, { ...spec, zone: spec.zone || 'battlefield', sourceCard: spec.sourceCard || source }, 'player'), []);
+
+/**
+ * The practice table with what the printed target asks for laid on it, when
+ * it holds nothing of the kind ("creature with defender", "snow land").
+ */
+const fitted = ({ board, trial }) => {
+  const source = trial.card.originalCard;
+  for (const spec of soleSpecsOf(trial)) {
+    const zone = spec.zone || 'battlefield';
+    if (!['battlefield', 'graveyard'].includes(zone) || candidatesOn(board, spec, source || trial.card).length) continue;
+    const lacks = attempt(() => strangersFor(spec.hint, source, turnOrdinal(board)), null);
+    if (!lacks) continue;
+    const changed = source && Object.keys(lacks.source).length ? { ...source, ...lacks.source } : source;
+    const item = changed === source ? trial : { ...trial, card: { ...trial.card, originalCard: changed } };
+    const table = { ...board, creatureDamageThisTurn: [...(board.creatureDamageThisTurn || []), ...lacks.damage] };
+    for (const side of DEFAULT_ORDER) {
+      const pile = `${side}${zone === 'graveyard' ? 'Graveyard' : 'Battlefield'}`, field = `${side}Battlefield`;
+      table[pile] = [...table[pile], ...lacks.cards.filter(x => x.seat === side).map(x => zone === 'graveyard' ? { ...x.card, graveyardObjectId: `${x.card.instanceId}:object` } : x.card)];
+      if (changed !== source) table[field] = table[field].map(c => (c.instanceId === source.instanceId ? changed : c));
+    }
+    const own = triggerSpecAgain(item, spec);
+    if (candidatesOn(table, own, changed || item.card).length) return { board: table, trial: item };
+  }
+  return { board, trial };
+};
+// A target that depends on its source ("creature blocking this creature") is read with the source as it stands now.
+const triggerSpecAgain = (item, spec) => soleSpecsOf(item).find(s => s.hint === spec.hint) || spec;
 
 /**
  * The ways this item could be aimed on the practice table, by the same readers
@@ -95,12 +135,8 @@ const trialAims = (board, item) => {
   if (spell && attempt(() => graveyardVariableSpec(card), null)) aims.push({ targetCardIds: attempt(() => graveyardVariableCandidates(board, card, 'player', 3), []).slice(0, 1).map(c => c.instanceId) });
   // A counterspell with no target chosen takes the newest spell, as the table does.
   if (spell && /\bcounter target\b[^.]*\bspell\b/i.test(card.rulesText || '')) aims.push({ targetCardId: 'trial_stack_instant' });
-  const specs = spell ? [attempt(() => getEffectTargetSpec(card), null), attempt(() => compiledSpellTargetSpec(card), null)]
-    : [attempt(() => announcedTriggerSpec(item) || (card.ability && triggerTargetSpec(card.ability, source)) || getEffectTargetSpec(card), null)];
-  specs.filter(Boolean).forEach(spec => {
-    const legal = attempt(() => spec.zone === 'stack' && !spec.counterFilter
-      ? board.stack.filter(i => spec.legal(i.card)).map(i => ({ instanceId: i.instanceId }))
-      : zoneTargetCandidates(board, { ...spec, zone: spec.zone || 'battlefield', sourceCard: spec.sourceCard || source }, 'player'), []);
+  soleSpecsOf(item).forEach(spec => {
+    const legal = candidatesOn(board, spec, source);
     // The activation marks "any target" as chosen from players and permanents alike.
     const any = !spell && spec.zone === 'damageTargets' ? { announcedDamageTarget: true } : {};
     // An ability's reader may offer more than its text takes: one of each kind a side has.
@@ -129,9 +165,12 @@ const onPracticeTable = (item) => {
   const line = card.originalCard?.typeLine || '';
   const source = card.originalCard && { ...card.originalCard,
     ...(/\b(?:aura|equipment|fortification)\b/i.test(line) ? { attachedTo: 'trial_player_bear' } : /\bcreature\b/i.test(line) ? { blocking: 'trial_ai_giant' } : {}) };
+  // What the text does is the question, so its printed condition holds here ("if it isn't that player's turn"):
+  // a trigger set aside for its condition (CR 603.4) says nothing about who reads the rest.
+  const ability = item.isTrigger && card.ability?.interveningIf ? { ability: { ...card.ability, interveningIf: null } } : {};
   const trial = { instanceId: TRIAL_ID, controller: 'player', countered: false, targetCardId: null, xValue: 3, costPaid: PAID,
     ...(item.isTrigger ? { isTrigger: true, triggerContext: item.triggerContext } : {}), ...(item.isAbility ? { isAbility: true } : {}),
-    card: source ? { ...card, originalCard: { ...source, tapped: false } } : { ...card, ...paidCast(card) } };
+    card: source ? { ...card, ...ability, originalCard: { ...source, tapped: false } } : { ...card, ...paidCast(card) } };
   if (!source) return { board: base, trial };
   // The source is where its ability is activated from.
   const zone = card.ability?.activationZone === 'graveyard' ? 'playerGraveyard' : 'playerBattlefield';
@@ -162,7 +201,7 @@ const readsInPractice = (item, ctx) => {
   // a modal spell's modes (refused whole when one mode is not read) and the
   // split of a spell's damage.
   if (spell && (attempt(() => soleModalClause(card), null) || attempt(() => spellDivisionShape(card), null))) return true;
-  const { board, trial } = onPracticeTable(item);
+  const { board, trial } = fitted(onPracticeTable(item));
   const aims = trialAims(board, trial).map(aim => ({ ...trial, ...aim }));
   const compiled = spell ? attempt(() => card.isOverloaded ? overloadEffects(trial.card) : compiledSpellEffects(trial.card), [])
     : card.ability && !hasUnreadPart(card.ability) ? [card.ability] : [];
@@ -188,6 +227,8 @@ export const isUnreadItem = (state, item, ctx = {}) => {
   const card = item?.card;
   if (!card || item.countered) return false;
   if (isSpellItem(card) && isPermanentCard(card)) return false;
+  // Whether it triggered at all is what nobody could read.
+  if (card.ability?.unreadTrigger) return true;
   // A trigger the compiler read whole does nothing because of the board.
   if (card.isTrigger && card.ability && !hasUnreadPart(card.ability)) return false;
   return unreadInPractice(item, ctx) && !resolverTakes(state, item, ctx);
@@ -222,4 +263,4 @@ export const abilityItem = (source, ability, more = {}) => ({ instanceId: TRIAL_
     instanceId: `${source.instanceId}_ability_${ability.id}`, isAbility: true, originalCard: source, ability } });
 
 export const isUnreadAbility = (source, ability, ctx = {}) => unreadInPractice(abilityItem(source, ability), ctx);
-export const __forTests = { resolverTakes, trialAims, onPracticeTable, practiceAnswers };
+export const __forTests = { resolverTakes, trialAims, onPracticeTable, practiceAnswers, fitted };

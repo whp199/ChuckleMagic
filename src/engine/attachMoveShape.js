@@ -98,6 +98,9 @@ const READERS = [
   // Halvar, God of Battle: a target Aura or Equipment on one of your creatures, onto a target creature of yours.
   [/^you may attach target aura or equipment attached to a creature you control to target creature you control\.?$/i,
     { move: 'targetToTarget', piece: 'onYourCreature', optional: true, on: ['triggered'] }],
+  // Kor Outfitter: a target Equipment of yours, onto a target creature of yours.
+  [/^you may attach target equipment you control to target creature you control\.?$/i,
+    { move: 'targetToTarget', piece: 'yourEquipment', optional: true, on: ['triggered'] }],
   // Blacksmith's Talent: a target Equipment of yours, onto up to one target creature of yours.
   [/^attach target equipment you control to up to one target creature you control\.?$/i,
     { move: 'targetToTarget', piece: 'yourEquipment', upToOne: true, on: ['triggered'] }],
@@ -115,6 +118,14 @@ export const attachMoveAtomOf = (text) => {
   const hit = READERS.find(([re]) => re.test(whole));
   return hit ? { kind: 'attachMove', ...hit[1], raw: whole } : null;
 };
+
+/**
+ * "Attach target Equipment you control to target creature you control" of a
+ * trigger (Kor Outfitter) or of what "When you do," creates (Weapons Vendor):
+ * the same two targets, one after the other. An activated ability has its own.
+ */
+export const aimedAttach = (effects) => effects?.length === 1 && effects[0].kind === 'attachToTarget' && effects[0].targets?.join() === 'Equipment you control,creature you control'
+  ? [{ kind: 'attachMove', move: 'targetToTarget', piece: 'yourEquipment', ...(effects[0].optional ? { optional: true } : {}), on: ['triggered'], raw: effects[0].raw }] : effects;
 
 /**
  * Gilgamesh's reflexive ability: one of the Equipment the dig put onto the

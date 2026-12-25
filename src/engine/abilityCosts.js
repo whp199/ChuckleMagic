@@ -17,7 +17,7 @@ import { loyaltyAmongJaces } from './empower';
 // unify. validateCosts reports whether the mana is solvable; Tabletop spends
 // it with the same plumbing casting uses.
 
-import { normalizeCounters, activationSummoningSick, hasKeywordWithStatics } from '../services/rules';
+import { normalizeCounters, activationSummoningSick, getStats, hasKeywordWithStatics } from '../services/rules';
 import { computeStatics, effectiveStats, hasLostAllAbilities, boastLimitFor } from './statics';
 import { attemptUntap, collectUntapTriggers } from './untap';
 import { lastKnownRecord } from './lastKnown';
@@ -27,10 +27,11 @@ import { effectiveTypeLine } from './replacements';
 import { distinctCardTypes, cardTypeLinesOf } from './cardTypes';
 import { isLifeLocked } from './playerProtection';
 import { zoneKey, asSeat, labelFor, opponentsOf, isSeatId, seatOfPermanent, defaultDefender, nextSeatAfter, liveSeats, findPermanent } from './seats';
-import { creatureTypeNames } from './creatureTypeEffects';
+import { creatureTypeNames, cardHasCreatureSubtype } from './creatureTypeEffects';
 
 const PERMANENT_TYPES = ['artifact', 'battle', 'creature', 'enchantment', 'land', 'planeswalker'];
 import { playerCountersOf, spendEnergy } from './playerCounters';
+import { permanentCounterLock } from './counterLocks';
 import { loyaltyDelta } from './loyaltyX';
 import { exhaustSpent, exhaustRefueled } from './exhaust';
 import { evidenceCandidates, evidenceValue, canCollectEvidence, collectEvidenceMutations } from './evidence';
@@ -44,6 +45,7 @@ import { spellManaValue } from './delayedMana';
 import { shedOrder } from './shedOrder';
 import { detachEquipment } from './equipment';
 import { matchesOfferingType } from './offering';
+import { counted } from './words';
 import { craftCandidates, craftMaterialsPay, craftMaterialsMax, autoCraftMaterials, canCraft, craftStamp, craftKey } from './craft';
 
 const typeOf = (card) => String(card?.typeLine || '').toLowerCase();
@@ -97,8 +99,9 @@ const handKey = (side) => zoneKey(asSeat(side, 'ai'), 'Hand');
 const lifeKey = (side) => zoneKey(asSeat(side, 'ai'), 'Life');
 const label = (side) => labelFor(asSeat(side, 'ai'));
 
+// Without a commander the number is undefined and the cost can't be paid (CR 903.4f).
 export const activationLifeCost=(atom,state,side)=>atom.amount==='commanderColors'?
-  (commanderIdentity(state?.[zoneKey(side,'CommandZone')])||[]).length:Number(atom.amount);
+  commanderIdentity(state?.[zoneKey(side,'CommandZone')])?.length??Infinity:Number(atom.amount);
 
 // Life committed to another activated cost cannot also pay a Phyrexian pip.
 export const activationLifePaymentContext = (state, side, ability) => ({
@@ -117,29 +120,71 @@ export const activationLifePaymentContext = (state, side, ability) => ({
 // these must refuse rather than pass, because "is it absent from the type line"
 // is trivially true for every card and would widen the filter to everything.
 const NON_TYPE_QUALIFIERS = new Set([
-  'white', 'blue', 'black', 'red', 'green', 'colorless', 'colourless', 'multicolored',
-  'token', 'tapped', 'attacking', 'blocking'
+  'attacking', 'blocking'
 ]);
+
+// … and the ones it can judge from the card itself, asked word by word ahead
+// of the type words: a colour (CR 105.2 — "another black creature", "a green
+// creature"), a token (CR 111.1), tapped, and the host of the source ("Sacrifice
+// enchanted creature").
+const FILTER_COLORS = new Set(['white', 'blue', 'black', 'red', 'green']);
+const FILTER_ADJECTIVES = {
+  // Artifacts, legendaries, and Sagas are historic (CR 700.6).
+  historic: card => /\b(?:artifact|legendary|saga)\b/i.test(card.typeLine || ''),
+  // Assassins, Mercenaries, Pirates, Rogues and Warlocks are outlaws (CR 700.12).
+  outlaw: (card, statics) => creatureTypeNames(card, statics).some(type => /^(?:assassin|mercenary|pirate|rogue|warlock)$/i.test(type)),
+  colorless: (card, statics) => cardColors(card, statics).size === 0,
+  monocolored: (card, statics) => cardColors(card, statics).size === 1,
+  multicolored: (card, statics) => cardColors(card, statics).size > 1,
+  token: card => !!card.isToken,
+  tokens: card => !!card.isToken,
+  tapped: card => !!card.tapped,
+  untapped: card => !card.tapped,
+  enchanted: (card, _statics, source) => !!source?.attachedTo && source.attachedTo === card.instanceId,
+  equipped: (card, _statics, source) => !!source?.attachedTo && source.attachedTo === card.instanceId
+};
+const adjectiveHolds = (word, card, statics, source) => FILTER_COLORS.has(word) ? cardColors(card, statics).has(word)
+  : FILTER_ADJECTIVES[word] ? FILTER_ADJECTIVES[word](card, statics, source) : null;
 
 // Words that carry no type information inside a filter phrase. "creature card"
 // and "creature" restrict the same set; keeping `card` would fail every match,
 // since no type line contains it.
 const FILTER_FILLER = new Set(['card', 'cards', 'target', 'permanent', 'permanents']);
 
+// Whole words of the type line: a Pirate is no Rat. A changeling is every
+// creature type, wherever it is (CR 702.73a).
+const hasTypeWord = (card, word, statics) => new RegExp(`(?:^|[^a-z-])${word.replace(/[^a-z-]/g, '\\$&')}(?![a-z-])`).test(typeOf(card)) ||
+  ((!!card?.lastKnownChangeling || hasKeywordWithStatics(card, 'changeling', statics)) && cardHasCreatureSubtype(card, word, statics));
+
 export const matchesFilter = (card, filter, source, statics = null) => {
   if (card && statics) card = { ...card, typeLine: effectiveTypeLine(card, statics) };
   const f = String(filter || '').toLowerCase().trim();
   if (!f) return false;
-  if (/^(a|an|another|other)\s+/.test(f) && /another|other/.test(f) &&
+  // "A land with a trap counter on it": the counter, and the rest of the words.
+  const marked = f.match(/^(.+?) with an? (\S+) counter on it$/);
+  if (marked) return Number(normalizeCounters(card)[marked[2]]) > 0 && matchesFilter(card, marked[1], source, statics);
+  if (/^(?:(?:\d+|two|three|four|five|six|seven|eight|nine|ten)\s+)?(?:another|other)\s+/.test(f) && !/\bor\b(?! (?:greater|less)\b)/.test(f) &&
       card.instanceId === source?.instanceId) return false;
+  // "Monocolored instant or sorcery" (Maestros Confluence): the color goes for both.
+  const tinted = f.match(/^(\S+) (instant or sorcery)$/), tint = tinted && adjectiveHolds(tinted[1], card, statics, source);
+  if (typeof tint === 'boolean') return tint && matchesFilter(card, tinted[2], source, statics);
   // A compound type filter — Deadly Dispute's "an artifact or creature",
   // Chaos Warp's "artifact or enchantment". Split and accept either side.
   // Without this the filter matched nothing at all, so a cost the parser had
   // just accepted could never be paid: the picker would offer zero legal
   // sacrifices on a board full of them.
-  if (/\bor\b/.test(f)) {
-    const parts = f.split(/\s+or\s+/).map(p => p.trim()).filter(Boolean);
-    if (parts.length > 1) return parts.some(p => matchesFilter(card, p, source));
+  // "artifacts and/or creatures" is the same choice for each one picked.
+  if (/\bor\b(?! (?:greater|less)\b)/.test(f)) {
+    const parts = f.split(/,?\s+(?:and\/)?or\s+(?!greater\b|less\b)|,\s+/).map(p => p.trim()).filter(Boolean);
+    if (parts.length > 1) {
+      // One "another" goes for the whole choice ("another creature or
+      // artifact"), unless the next word has a determiner of its own ("another
+      // creature or an artifact"); and "a black or artifact creature" is a creature.
+      const other = /^(?:(?:\d+|two|three|four|five|six|seven|eight|nine|ten)\s+)?(?:another|other)\s+/.test(f);
+      const noun = parts.at(-1).match(/\s(creatures?|permanents?)$/);
+      return parts.map((p, i) => i < parts.length - 1 && noun && FILTER_COLORS.has(p.replace(/^(?:an?|another|other)\s+/, '')) ? `${p} ${noun[1]}` : p)
+        .some((p, i) => matchesFilter(card, i > 0 && other && !/^(?:an?|another|other)\s/.test(p) ? `other ${p}` : p, source, statics));
+    }
   }
   // Drop determiners and a leading count. The parser normally hands us a bare
   // noun (it captures the count separately), but direct callers may not.
@@ -166,6 +211,22 @@ export const matchesFilter = (card, filter, source, statics = null) => {
   // keyword, granted ones included, and then the rest of the filter.
   const withKeyword = noun.match(/^(.+?)\s+with\s+(flying|defender|reach|trample|haste|vigilance|deathtouch|lifelink|menace|first strike|double strike)$/);
   if (withKeyword) return hasKeywordWithStatics(card, withKeyword[2], statics) && matchesFilter(card, withKeyword[1], source, statics);
+  // "a creature with power 4 or greater" (Savage Order), "a creature named
+  // Festering Newt", "a creature of the chosen type" (Etchings of the Chosen).
+  const withStat = noun.match(/^(.+?)\s+with\s+(power|toughness|mana value)\s+(\d+)(?:\s+or\s+(greater|less))?$/);
+  if (withStat) {
+    const have = withStat[2] === 'mana value' ? spellManaValue({ ...card, xValue: 0 }) : getStats(card, statics?.get?.(card.instanceId))[withStat[2]];
+    const want = Number(withStat[3]);
+    return (withStat[4] === 'greater' ? have >= want : withStat[4] === 'less' ? have <= want : have === want) && matchesFilter(card, withStat[1], source, statics);
+  }
+  const namedNoun = noun.match(/^(.+?)\s+named\s+(.+)$/);
+  if (namedNoun) return String(card?.name || '').toLowerCase() === namedNoun[2] && matchesFilter(card, namedNoun[1], source, statics);
+  const chosenNoun = noun.match(/^(.+?)\s+of the chosen type$/);
+  if (chosenNoun) return !!source?.chosenType && creatureTypeNames(card, statics).some(t => t.toLowerCase() === String(source.chosenType).toLowerCase()) &&
+    matchesFilter(card, chosenNoun[1], source, statics);
+  const [adjective, afterAdjective] = noun.split(/\s+(.*)/s);
+  const holds = adjectiveHolds(adjective, card, statics, source);
+  if (holds !== null) return holds && (!afterAdjective || matchesFilter(card, afterAdjective, source, statics));
   const negated = noun.match(/^non-?([\w-]+)(?:\s+(.*))?$/);
   if (negated) {
     // 0.7.7 review — a negation this predicate cannot EVALUATE must narrow,
@@ -176,12 +237,12 @@ export const matchesFilter = (card, filter, source, statics = null) => {
     // (0.5.0 rule 3). Refuse instead. No corpus filter reaches this today;
     // Dark Hatchling's "destroy target nonblack creature" is one template away.
     if (NON_TYPE_QUALIFIERS.has(negated[1])) return false;
-    if (typeOf(card).includes(negated[1])) return false;
+    const judged = adjectiveHolds(negated[1], card, statics, source);
+    if (judged === null ? hasTypeWord(card, negated[1], statics) : judged) return false;
     const rest = (negated[2] || '').trim();
-    return rest ? matchesFilter(card, rest, source) : true;
+    return rest ? matchesFilter(card, rest, source, statics) : true;
   }
   if (!noun || noun === 'permanent' || noun === 'permanents') return true;
-  const tl = typeOf(card);
   // 0.7.7 review — a MULTI-WORD type phrase is a conjunction of its words, not
   // a substring. Oracle text writes "Dragon creature card" and the type line
   // writes "Creature — Dragon", so `tl.includes('dragon creature')` is false
@@ -194,8 +255,9 @@ export const matchesFilter = (card, filter, source, statics = null) => {
     const forms = [w];
     if (w.endsWith('ves')) forms.push(w.slice(0, -3) + 'f');
     if (w.endsWith('ies')) forms.push(w.slice(0, -3) + 'y');
+    if (w.endsWith('es')) forms.push(w.slice(0, -2));
     if (w.endsWith('s')) forms.push(w.slice(0, -1));
-    return forms.some(f => tl.includes(f));
+    return forms.some(f => hasTypeWord(card, f, statics)) || (/^tokens?$/.test(w) && !!card.isToken);
   };
   return words.every(wordMatches);
 };
@@ -220,6 +282,9 @@ export const counterToRemove = (card) => {
   const kinds = Object.entries(normalizeCounters(card)).filter(([, n]) => Number(n) > 0).map(([k]) => k);
   return kinds.find(k => k === '-1/-1') || kinds.find(k => !COUNTER_KEEP.includes(k)) || COUNTER_KEEP.find(k => kinds.includes(k)) || null;
 };
+const countersOf = (card, type) => Number(normalizeCounters(card)[type]) || 0;
+/** A creature the loss of its +1/+1 counter would kill pays last. */
+const NAMED_COUNTER_RANK = (card, type) => Number(type === '+1/+1' && isCreature(card) && getStats(card).toughness <= 1) * 100 - countersOf(card, type);
 const COUNTER_LOSS_RANK = (card) => { const k = counterToRemove(card); return k === '-1/-1' ? 0 : !COUNTER_KEEP.includes(k) ? 1 : 2 + COUNTER_KEEP.indexOf(k); };
 
 export const candidatesFor = (state, side, atom, source) => {
@@ -237,17 +302,17 @@ export const candidatesFor = (state, side, atom, source) => {
     case 'sacrifice':
       return field.filter(c => (atom.offering ? matchesOfferingType(c, atom.filter, statics) : matchesFilter(c, atom.filter, source, statics)) && (atom.returnToHand || !cantBeSacrificed(c)) &&
         (!atom.unblockedAttacker || (c.attacking && !(c.blockedBy || []).length)) && (!atom.tappedOnly || !!c.tapped) && !(atom.exceptIds || []).includes(c.instanceId) &&
-        (!atom.nontoken || !c.isToken) && (!atom.color || cardColors(c, statics).has(atom.color)) &&
+        !(atom.notSource && c.instanceId === source?.instanceId) && (!atom.nontoken || !c.isToken) && (!atom.color || cardColors(c, statics).has(atom.color)) &&
         (!Number.isFinite(atom.minPower) || effectiveStats(state, c).power >= atom.minPower));
     // EDHREC cluster 243 — conspire's "that share a color with it" (the spell).
     case 'tapOther':
       return field.filter(c => !c.tapped && matchesFilter(c, atom.filter, source, statics) &&
-        c.instanceId !== source?.instanceId &&
+        (atom.sourceToo || c.instanceId !== source?.instanceId) &&
         (!atom.color || cardColors(c, statics).has(atom.color)) &&
         (!atom.sharesColorWith || [...cardColors(c, statics)].some(color => cardColors(source, statics).has(color))));
     // EDHREC cluster 361 — a permanent of the filter with a counter on it.
     case 'removeCounterFrom':
-      return field.filter(c => matchesFilter(c, atom.filter, source, statics) && Object.values(normalizeCounters(c)).some(n => Number(n) > 0));
+      return field.filter(c => matchesFilter(c, atom.filter, source, statics) && (atom.counterType ? countersOf(c, atom.counterType) > 0 : Object.values(normalizeCounters(c)).some(n => Number(n) > 0)));
     case 'returnToHand':
       // EDHREC cluster 124 — ninjutsu's "an unblocked attacking creature you
       // control": attacking, and no blocker named it once blocks were made.
@@ -319,6 +384,8 @@ export const costNeeds = (ability, source) =>
     // trap this replaces. min 1 on purpose: an X of 0 pays nothing for
     // nothing, and offering it is noise.
     ...(atom.count === 'X' || atom.amount === 'X' ? { variable: true, min: 1 } : {}),
+    // "Sacrifice three artifact tokens with different names": one of a name.
+    ...(atom.distinctNames ? { groupBy: 'name' } : {}),
     // EDHREC cluster 545 — craft's materials, from both zones in one picker:
     // "N or more" is sized by the picks (never fewer than N); a list or a
     // shared card type is checked as a whole (craftMaterialsPay).
@@ -377,7 +444,8 @@ export const bindDiscardX = (ability, mv) => ({ ...ability, costs: (ability.cost
   c.kind === 'discard' && c.manaValueX ? { ...c, mvExact: mv } : c) });
 
 export const validExileCostChoices = (state, ability, source, side, chosen = {}) =>
-  costNeeds(ability, source).every((need, index) => {
+  // One permanent sacrificed (or returned) pays one part of the cost.
+  !paidTwice(costNeeds(ability, source), chosen) && costNeeds(ability, source).every((need, index) => {
     // EDHREC cluster 528 — a bound discard (Kozilek) is paid with exactly one
     // card of that mana value from the hand; an unbound one is not payable.
     if (need.atom.kind === 'discard' && need.atom.manaValueX) {
@@ -397,6 +465,64 @@ export const validExileCostChoices = (state, ability, source, side, chosen = {})
       picked.every(id => candidates.some(c => c.instanceId === id));
   });
 
+/** Can every part of a cost be paid with cards of its own (a bipartite matching)? */
+const distinctPayment = (parts, idsFor) => {
+  const slots = parts.flatMap(a => { const ids = idsFor(a); return Array.from({ length: a.count ?? 1 }, () => ids); });
+  const holder = new Map();
+  const place = (slot, seen) => slots[slot].some(id => {
+    if (seen.has(id)) return false;
+    seen.add(id);
+    if (holder.has(id) && !place(holder.get(id), seen)) return false;
+    holder.set(id, slot);
+    return true;
+  });
+  return slots.every((_, slot) => place(slot, new Set()));
+};
+
+/**
+ * What may be picked for one part of a cost: nothing an earlier part already
+ * takes, and nothing that would leave a later sacrifice without a card.
+ */
+export const costPickCandidates = (state, side, needs, index, chosen, source) => {
+  // A creature tapped for one part may still be sacrificed for the next.
+  const need = needs[index], taps = n => n.atom.kind === 'tapOther' || n.atom.kind === 'crew';
+  const spent = needs.slice(0, index).flatMap((n, i) => n.atom.kind === 'removeCounterFrom' || (taps(n) && !taps(need)) ? [] : chosen?.[i] || []);
+  // The counters named for the parts before this one are gone.
+  const removed = id => needs.slice(0, index).filter((n, i) => n.atom.kind === 'removeCounterFrom' && n.atom.counterType === need.atom.counterType && (chosen?.[i] || []).includes(id)).length;
+  const free = candidatesFor(state, side, need.atom, source).filter(c => !spent.includes(c.instanceId) &&
+    !(need.atom.kind === 'removeCounterFrom' && need.atom.counterType && countersOf(c, need.atom.counterType) <= removed(c.instanceId)));
+  const later = need.atom.kind === 'sacrifice' && need.count === 1
+    ? needs.slice(index + 1).map(n => n.atom).filter(a => a.kind === 'sacrifice' && Number.isInteger(a.count ?? 1)) : [];
+  if (!later.length) return free;
+  const open = later.map(a => candidatesFor(state, side, a, source).map(c => c.instanceId).filter(id => !spent.includes(id)));
+  return free.filter(c => distinctPayment(later, a => open[later.indexOf(a)].filter(id => id !== c.instanceId)));
+};
+
+const paidTwice = (needs, chosen) => {
+  const ids = needs.flatMap((need, index) => ['sacrifice', 'returnToHand', 'exile'].includes(need.atom.kind) ? chosen[index] || [] : []);
+  return new Set(ids).size !== ids.length;
+};
+
+/**
+ * The X a counted cost sets ("Tap X untapped Knights you control", "Sacrifice
+ * X Squirrels"): how many were chosen, or null when no part of the cost does.
+ */
+export const countedCostX = (ability, source, chosen) => {
+  const at = costNeeds(ability, source).findIndex(need => need.variable && ['sacrifice', 'tapOther'].includes(need.atom.kind));
+  return at < 0 ? null : (chosen?.[at] || []).length;
+};
+/** … and as it was paid, off the stack item's record. */
+export const paidCostX = (ability, costPaid) => {
+  const atom = (ability?.costs || []).find(a => a.count === 'X' || a.amount === 'X');
+  const paid = atom?.kind === 'sacrifice' ? costPaid?.sacrificed : atom?.kind === 'tapOther' ? costPaid?.tapped : null;
+  return Array.isArray(paid) ? paid.length : null;
+};
+/** … and the choices for an X the activating seat names: no more than that, null when it can't. */
+export const costChoicesForX = (ability, source, chosen, x) => {
+  const at = Number.isSafeInteger(x) && x > 0 ? costNeeds(ability, source).findIndex(need => need.variable && ['sacrifice', 'tapOther'].includes(need.atom.kind)) : -1;
+  return at < 0 ? chosen : (chosen?.[at] || []).length < x ? null : { ...chosen, [at]: chosen[at].slice(0, x) };
+};
+
 /**
  * Pick cards to pay each choice-requiring cost, for a side with no UI
  * (0.3.0 R3). Returns the same { needIndex: [instanceId] } shape the player's
@@ -409,14 +535,17 @@ export const validExileCostChoices = (state, ability, source, side, chosen = {})
  */
 export const autoCostChoices = (state, ability, source, side, claimed = {}) => {
   const chosen = {};
-  costNeeds(ability, source).forEach((need, index) => {
+  costNeeds(ability, source).forEach((need, index, all) => {
     // EDHREC cluster 545 — craft: the materials the seat misses least
     // (engine/craft.js), or the model's own picks when they pay.
     if (need.atom.kind === 'craft') {
       chosen[index] = autoCraftMaterials(state, side, need.atom, source, computeStatics(state), claimed[index]);
       return;
     }
-    const candidates = candidatesFor(state, side, need.atom, source);
+    // What pays one part of the cost can't pay another ("Sacrifice a Swamp and
+    // a Forest" is two lands), and a card a later part could need goes last.
+    const candidates = costPickCandidates(state, side, all, index, chosen, source);
+    const later = new Set(all.slice(index + 1).filter(n => n.atom.kind === need.atom.kind).flatMap(n => candidatesFor(state, side, n.atom, source).map(c => c.instanceId)));
 
     // 0.7.0 P7 — a THRESHOLD need takes the FEWEST creatures that reach it, so
     // biggest first. The count-based sort below is ascending on purpose (give
@@ -480,13 +609,21 @@ export const autoCostChoices = (state, ability, source, side, claimed = {}) => {
         : need.atom.kind === 'discard'
         ? (b.cmc || 0) - (a.cmc || 0)
         // EDHREC cluster 361 — the counter that costs least to lose (counterToRemove).
+        : need.atom.kind === 'removeCounterFrom' && need.atom.counterType ? NAMED_COUNTER_RANK(a, need.atom.counterType) - NAMED_COUNTER_RANK(b, need.atom.counterType)
         : need.atom.kind === 'removeCounterFrom' ? COUNTER_LOSS_RANK(a) - COUNTER_LOSS_RANK(b)
         : ability?.keyword === 'station' ? statPower(b, state) - statPower(a, state)
         : prefer ? prefer(a, b)
         : (givesUpPermanent ? Number(!!a.isCommander) - Number(!!b.isCommander) : 0) ||
           (Number(a.power) || 0) - (Number(b.power) || 0));
 
-    chosen[index] = [...legal, ...rest.map(c => c.instanceId)].slice(0, want);
+    // An ability of a graveyard card doesn't pay with that card while others will do (Salvage Titan).
+    if (need.atom.kind === 'exile' && need.atom.zone === 'graveyard') rest.sort((a, b) => Number(a.instanceId === source?.instanceId) - Number(b.instanceId === source?.instanceId));
+    // Nor does one that taps permanents tap its source first ("Tap an untapped creature you control: This creature gains flying").
+    if (need.atom.sourceToo) rest.sort((a, b) => Number(a.instanceId === source?.instanceId) - Number(b.instanceId === source?.instanceId));
+    if (later.size) rest.sort((a, b) => Number(later.has(a.instanceId)) - Number(later.has(b.instanceId)));
+    const nameOf = id => candidates.find(c => c.instanceId === id)?.name;
+    chosen[index] = [...legal, ...rest.map(c => c.instanceId)]
+      .filter((id, i, ids) => !need.atom.distinctNames || ids.findIndex(x => nameOf(x) === nameOf(id)) === i).slice(0, want);
   });
   return chosen;
 };
@@ -511,6 +648,8 @@ export const activationConditionHolds = (condition, state, side, source = null) 
   const ok = { ok: true, reason: null }, no = reason => ({ ok: false, reason });
   // EDHREC cluster 554 — forecast: "Activate only during your upkeep".
   if (condition.kind === 'ownUpkeep') return state?.activePlayer === side && /^upkeep$/i.test(String(state?.currentPhase || '')) ? ok : no('Activate only during your upkeep.');
+  if (condition.kind === 'beforeAttackers') return state?.activePlayer === side && ['untap', 'upkeep', 'draw', 'main1', 'beginCombat'].includes(state?.currentPhase)
+    ? ok : no('Activate only during your turn, before attackers are declared.');
   if (condition.kind === 'controlsLegendaryCreature') {
     const statics = computeStatics(state);
     return (state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).some(c => !c.phasedOut && /\blegendary\b/i.test(effectiveTypeLine(c, statics)) && /\bcreature\b/i.test(effectiveTypeLine(c, statics)))
@@ -820,6 +959,7 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
       case 'life': {
         const amount=activationLifeCost(atom,state,side);
         const life = state[lifeKey(side)] || 0;
+        if (amount === Infinity) return { ok: false, reason: 'You have no commander, so this cost can\'t be paid.' };
         if (life <= amount && amount > 0) {
           return { ok: false, reason: `Paying ${amount} life would be lethal (you have ${life}).` };
         }
@@ -857,8 +997,9 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
           break;
         }
         const need = atom.count ?? 1;
-        if (available.length < need) {
-          return { ok: false, reason: `You need ${need} ${atom.filter} to sacrifice (you control ${available.length}).` };
+        const have = atom.distinctNames ? new Set(available.map(c => c.name)).size : available.length;
+        if (have < need) {
+          return { ok: false, reason: `You need ${need} ${atom.filter}${atom.distinctNames ? ' with different names' : ''} to sacrifice (you control ${have}).` };
         }
         break;
       }
@@ -886,11 +1027,11 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
         }
         if (atom.filter) {
           const typed = candidatesFor(state, side, atom, source);
-          if (typed.length < need) return { ok: false, reason: `You need ${need} ${atom.filter} card(s) in hand to discard (you have ${typed.length}).` };
+          if (typed.length < need) return { ok: false, reason: `You need ${counted(need, `${atom.filter} card`)} in hand to discard (you have ${typed.length}).` };
           break;
         }
         if (hand.length < need) {
-          return { ok: false, reason: `You need ${need} card(s) in hand to discard (you have ${hand.length}).` };
+          return { ok: false, reason: `You need ${counted(need, 'card')} in hand to discard (you have ${hand.length}).` };
         }
         break;
       }
@@ -914,7 +1055,8 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
         // EDHREC cluster 449 — the source itself (Shigeki): always payable, as exileSelf is.
         if (atom.self) break;
         const available = candidatesFor(state, side, atom, source);
-        if (available.length < 1) return { ok: false, reason: `You control no ${atom.filter} to return.` };
+        const need = atom.count ?? 1;
+        if (available.length < need) return { ok: false, reason: need > 1 ? `You need ${need} ${atom.filter} to return (you control ${available.length}).` : `You control no ${atom.filter} to return.` };
         break;
       }
 
@@ -922,13 +1064,19 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
         const need = atom.count ?? 1;
         if (candidatesFor(state, side, atom, source).length < need) {
           return { ok: false, reason: atom.zone === 'battlefield' ? `You control no ${atom.filter} to exile.`
-            : `You need ${need} ${atom.filter} card(s) in your graveyard to exile.` };
+            : `You need ${counted(need, /\bcards?$/i.test(atom.filter) ? atom.filter.replace(/s$/i, '') : `${atom.filter} card`)} in your graveyard to exile.` };
         }
         break;
       }
 
       // EDHREC cluster 361 — a permanent with a counter to remove.
       case 'removeCounterFrom':
+        if (atom.counterType) {
+          const want = (ability.costs || []).filter(a => a.kind === atom.kind && a.counterType === atom.counterType && a.filter === atom.filter).length;
+          const have = candidatesFor(state, side, atom, source).reduce((n, c) => n + countersOf(c, atom.counterType), 0);
+          if (have < want) return { ok: false, reason: `You need ${counted(want, `${atom.counterType} counter`)} on ${atom.filter}s you control (you have ${have}).` };
+          break;
+        }
         if (candidatesFor(state, side, atom, source).length < (atom.amount || 1)) return { ok: false, reason: `You control no ${atom.filter} with a counter on it.` };
         break;
 
@@ -936,8 +1084,16 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
         const counters = normalizeCounters(source);
         const have = counters[atom.counterType] || 0;
         if (have < atom.amount) {
-          return { ok: false, reason: `"${source.name}" has ${have} ${atom.counterType} counter(s); ${atom.amount} needed.` };
+          return { ok: false, reason: `"${source.name}" has ${counted(have, `${atom.counterType} counter`)}; ${atom.amount} needed.` };
         }
+        break;
+      }
+
+      // CR 118.3 — a counter that can't be put is a price that can't be paid
+      // (Devoted Druid beside Solemnity).
+      case 'putCounter': {
+        const lock = permanentCounterLock(state, source);
+        if (lock) return { ok: false, reason: `"${lock.name}": counters can't be put on "${source.name}".` };
         break;
       }
 
@@ -988,6 +1144,13 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
           return { ok: false, reason: `Crafting "${source.name}" needs ${atom.materials.text} among the other permanents you control and the cards in your graveyard.` };
         break;
 
+      // More cards than the library holds can't be milled, so the cost can't be paid (CR 701.17b).
+      case 'mill': {
+        const have = (state[zoneKey(side, 'Library')] || []).length;
+        if (have < atom.amount) return { ok: false, reason: `You need ${counted(atom.amount, 'card')} in your library to mill (you have ${have}).` };
+        break;
+      }
+
       // EDHREC cluster 167 — energy is a player counter the controller must
       // have: every {E} of the cost together (one atom per symbol).
       case 'energy': {
@@ -1002,6 +1165,11 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
         break; // unknown atoms don't block activation in R2
     }
   }
+  // Two parts of one cost take two different permanents (CR 601.2h): a lone
+  // dual land is not "a Swamp and a Forest".
+  const parts = (ability.costs || []).filter(a => a.kind === 'sacrifice' && !a.self && Number.isInteger(a.count ?? 1));
+  if (parts.length > 1 && !distinctPayment(parts, a => candidatesFor(state, side, a, source).map(c => c.instanceId)))
+    return { ok: false, reason: `You need ${parts.map(a => a.filter).join(' and ')} to sacrifice, a different permanent for each.` };
 
   return { ok: true, reason: null };
 };
@@ -1101,6 +1269,12 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
         const names = crewers.map(c => `"${c.name}"`).join(', ');
         // EDHREC cluster 236 — the creatures that saddled it (CR 702.171c).
         if (atom.saddle) paid.saddledBy = crewers.map(c => c.instanceId);
+        // And those that crewed it (CR 702.122c), kept on the Vehicle for the turn (engine/saddle.js helpersOf).
+        else {
+          const turn = turnOrdinal(next);
+          next[fKey] = next[fKey].map(c => c.instanceId !== source.instanceId ? c
+            : { ...c, crewedTurn: turn, crewedBy: [...new Set([...(c.crewedTurn === turn ? c.crewedBy || [] : []), ...ids])] });
+        }
         logs.push(crewers.length
           ? `[Cost] ${who} taps ${names} to ${atom.saddle ? 'saddle' : 'crew'} "${source.name}".`
           : `[Cost] ${who} ${atom.saddle ? 'saddles' : 'crews'} "${source.name}" with nothing.`);
@@ -1124,7 +1298,9 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
         // EDHREC cluster 140 — the whole last-known record, shared with the
         // spell's additional cost (castPayment.js) and the casualty ledger:
         // mana value (Birthing Pod, Oswald), legendary, controller.
-        going.forEach(c => paid.sacrificed.push(lastKnownRecord(state, c, side)));
+        // What will be copied is the card as it was printed, not its record (CR 707.2, Cleaver Skaab).
+        const copied = ability?.effects?.some(e => e.kind === 'tokenCopyOfSacrificedCost');
+        going.forEach(c => paid.sacrificed.push({ ...lastKnownRecord(state, c, side), ...(copied ? { copiable: c } : {}) }));
         // EDHREC cluster 540 — Zack Fair hands on what it carried: its
         // counters and the Equipment attached to it, as it is sacrificed.
         if (atom.self && going.length === 1 && (ability.effects || []).some(e => e.kind === 'handOffSelf'))
@@ -1200,7 +1376,9 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
         going.forEach(c => mutations.push({
           type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', controller: side, discarded: true
         }));
-        if (going.length > 0) logs.push(`[Cost] ${who} discards ${going.length} card(s).`);
+        // As they were, for "If the discarded card was a creature card" (Moria Scavenger).
+        if (going.length > 0) paid.discarded = [...(paid.discarded || []), ...going.map(c => ({ instanceId: c.instanceId, name: c.name, typeLine: c.typeLine || '' }))];
+        if (going.length > 0) logs.push(`[Cost] ${who} discards ${counted(going.length, 'card')}.`);
         break;
       }
 
@@ -1213,7 +1391,7 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
         });
         next[fKey] = (next[fKey] || []).map(c => ids.has(c.instanceId) ? { ...c, tapped: true } : c);
         ids.forEach(id => paid.tapped.push(id));
-        logs.push(`[Cost] ${who} taps ${ids.size} other permanent(s).`);
+        logs.push(`[Cost] ${who} taps ${counted(ids.size, `${ids.has(source?.instanceId) ? '' : 'other '}permanent`)}.`);
         break;
       }
 
@@ -1244,7 +1422,7 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
       case 'removeCounterFrom': {
         const { picked } = takeChoice(atom);
         const target = (next[fKey] || []).find(c => picked.has(c.instanceId));
-        const kind = target ? counterToRemove(target) : null;
+        const kind = !target ? null : atom.counterType ? (countersOf(target, atom.counterType) > 0 ? atom.counterType : null) : counterToRemove(target);
         if (!kind) break;
         next[fKey] = next[fKey].map(c => c.instanceId === target.instanceId
           ? { ...c, counters: { ...normalizeCounters(c), [kind]: Math.max(0, (normalizeCounters(c)[kind] || 0) - 1) } } : c);
@@ -1260,14 +1438,23 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
           counters[atom.counterType] = Math.max(0, (counters[atom.counterType] || 0) - atom.amount);
           return { ...c, counters };
         });
-        logs.push(`[Cost] ${who} removes ${atom.amount} ${atom.counterType} counter(s) from "${source.name}".`);
+        logs.push(`[Cost] ${who} removes ${counted(atom.amount, `${atom.counterType} counter`)} from "${source.name}".`);
         break;
       }
+
+      // Through the applier, like a card that moves: whatever changes or
+      // watches a counter being put (CR 614.1) sees this one too.
+      case 'putCounter':
+        mutations.push({ type: 'ADD_COUNTER', cardId: source.instanceId, counterType: atom.counterType, amount: atom.amount, controller: side, cost: true });
+        logs.push(`[Cost] ${who} puts ${counted(atom.amount, `${atom.counterType} counter`)} on "${source.name}".`);
+        break;
 
       case 'loyalty': {
         // EDHREC cluster 229 — "−X" removes the chosen X.
         const delta = atom.x ? loyaltyDelta(atom, chosen) : atom.amount;
-        next[fKey] = (next[fKey] || []).map(c => {
+        // CR 606.4 — "+N" puts N counters on it: like the counter above, what changes or watches that sees it.
+        if (delta > 0) mutations.push({ type: 'ADD_COUNTER', cardId: source.instanceId, counterType: 'loyalty', amount: delta, controller: side, cost: true });
+        else next[fKey] = (next[fKey] || []).map(c => {
           if (c.instanceId !== source.instanceId) return c;
           const counters = { ...normalizeCounters(c) };
           counters.loyalty = Math.max(0, (counters.loyalty || 0) + delta);
@@ -1276,6 +1463,11 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
         logs.push(`[Cost] ${who} ${delta >= 0 ? 'adds' : 'removes'} ${Math.abs(delta)} loyalty on "${source.name}"${atom.x ? ` (X=${Math.abs(delta)})` : ''}.`);
         break;
       }
+
+      case 'mill':
+        mutations.push({ type: 'MILL', controller: side, amount: atom.amount });
+        logs.push(`[Cost] ${who} mills ${counted(atom.amount, 'card')}.`);
+        break;
 
       // EDHREC cluster 167 — energy paid off the controller's counters.
       case 'energy': {

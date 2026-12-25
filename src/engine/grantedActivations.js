@@ -16,6 +16,7 @@
 // mana solver reads). The legacy tap-to-damage reader keeps its exact shape
 // (attachedDamageAbility.js); this reader skips it so nothing is granted twice.
 import { attachedDamageAbility } from './attachedDamageAbility';
+import { rememberText } from './rememberedReads';
 
 // EDHREC cluster 223 — a run of symbols too ("{1}{U}: …", Deadeye Navigator), not only a comma list.
 const COST = String.raw`\{[^}]+\}(?:,?\s*\{[^}]+\})*`;
@@ -51,19 +52,23 @@ export const anthemWithQuoteOf = (line) => {
   return m && ACTIVATED_QUOTE.test(m[3].slice(1, -1).trim()) ? { anthem: `${m[1]} ${m[2]}.`, grant: `${m[1]} have ${m[3]}` } : null;
 };
 
-export const classActivatedGrantOf = (line) => {
+export const classActivatedGrantOf = rememberText((line) => {
   const text = anthemWithQuoteOf(line)?.grant || clean(line);
   const m = text.match(/^([Ll]ands you control|[Cc]reatures you control|[Oo]ther ([A-Z][\w-]+)) have "([^"]+)"\.?$/);
   // EDHREC cluster 335 — "All Slivers have …" (Gemhide Sliver: every player's)
   // and "Sliver creatures you control have …" (Manaweft Sliver), the source too.
   // EDHREC cluster 379 — and a bare plural, "Squirrels you control have …"
   // (The Odd Acorn Gang): that type's creatures its controller controls.
+  // "White creatures you control have …" (Resplendent Mentor): those of the color.
+  const colored = !m && text.match(/^(White|Blue|Black|Red|Green) creatures you control have "([^"]+)"\.?$/);
+  if (colored) return ACTIVATED_QUOTE.test(colored[2].trim())
+    ? { subject: 'creatures you control', color: colored[1].toLowerCase(), quote: colored[2].trim().replace(/\.?$/, '.') } : null;
   const typed = !m && text.match(/^(?:[Aa]ll ([A-Z][\w-]+)s|([A-Z][\w-]+) creatures you control|(?!(?:Artifacts|Enchantments|Planeswalkers|Permanents|Tokens|Spells|Battles)\b)([A-Z][\w-]+) you control) have "([^"]+)"\.?$/);
   if (typed && ACTIVATED_QUOTE.test(typed[4].trim()))
     return { subject: typed[1] ? 'allType' : 'ownType', type: typed[1] || typed[2] || typed[3], quote: typed[4].trim().replace(/\.?$/, '.') };
   if (!m || !ACTIVATED_QUOTE.test(m[3].trim())) return null;
   return { subject: m[2] ? 'otherType' : m[1].toLowerCase(), ...(m[2] ? { type: m[2] } : {}), quote: m[3].trim().replace(/\.?$/, '.') };
-};
+});
 
 // EDHREC cluster 542 — loyalty abilities granted to a class: Planeswalkers you
 // control have "[0]: Proliferate" and "[−12]: Take an extra turn after this

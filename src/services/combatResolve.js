@@ -47,7 +47,7 @@ import {addPlayerCounter,playerCountersOf} from '../engine/playerCounters';
 // stays in Tabletop: it toasts, and it runs per batch.
 
 import { computeStatics } from '../engine/statics';
-import { hasKeywordWithStatics,normalizeCounters } from './rules';
+import { getStats,hasKeywordWithStatics,normalizeCounters } from './rules';
 import { collectReplacements,replaceCounterAmount } from '../engine/replacements';
 import { isLifeLocked } from '../engine/playerProtection';
 import { lifeGainBlockers, replaceLifeGain, replaceLifeLoss, floorDamageLoss } from '../engine/lifeGain';
@@ -57,6 +57,7 @@ import { isBattle, damageBattle, defenseOf } from '../engine/battles';
 import { isCombatStep, turnOrdinal } from '../engine/phases';
 import { seatsOf, liveSeats, seatIsHuman, isEliminated, zoneKey, labelFor } from '../engine/seats';
 import { defenderOf, defenderFallbackNote } from '../engine/attackers';
+import { countedLines } from '../engine/countedLines';
 import {
   resolveCombatSide, combatLifeLine, withCombatLifeLost, withCombatDamageDealt, combatHasFirstStrike
 } from './combat';
@@ -211,7 +212,7 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
       assignAsUnblocked,
       stepFilter, priorMarked, firstStrikeIds
     });
-    combat.events.forEach(e => logs.push(`Combat: ${e}`));
+    logs.push(...countedLines(combat.events).map(e => `Combat: ${e}`));
     return { ...pair, skipped: false, combat };
   });
 
@@ -303,6 +304,22 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
     combat.deadAttackers.forEach(id => dead[attackerSeat].add(id));
     combat.deadDefenders.forEach(id => dead[defenderSeat].add(id));
   });
+  // Damage and the life it gives or takes come together (CR 510.2, 120.3f), and
+  // only then is it looked at what dies (CR 704.3): one sized by a life total
+  // (Elenda, Saint of Dusk) is as large as that total now makes it.
+  const moved = seats.filter(seat => Number.isFinite(prev[lifeKey(seat)]) && updatedLife[seat] !== prev[lifeKey(seat)]);
+  if (moved.length && seats.some(seat => dead[seat].size)) {
+    const now = computeStatics({ ...prev, ...Object.fromEntries(moved.map(seat => [lifeKey(seat), updatedLife[seat]])) });
+    const marks = new Map(results.flatMap(r => r.combat.marked || []).map(mark => [mark.instanceId, mark]));
+    // The -1/-1 counters of this same damage (wither, infect) are on it already.
+    const withered = id => results.flatMap(r => r.combat.counterDamage || []).reduce((n, d) => n + (d.instanceId === id ? d.amount : 0), 0);
+    seats.forEach(seat => fields[seat].filter(c => dead[seat].has(c.instanceId)).forEach(c => {
+      const mark = marks.get(c.instanceId), stats = getStats(c, now.get(c.instanceId)), lost = withered(c.instanceId);
+      if (!mark || mark.deathtouch || stats.toughness - lost <= mark.total) return;
+      dead[seat].delete(c.instanceId);
+      logs.push(`Combat: "${c.name}" is now ${stats.power - lost}/${stats.toughness - lost} and survives.`);
+    }));
+  }
 
   // Commander combat damage tracking (21+ from one commander = loss), a row
   // per seat, credited per pair to the seat that was hit.

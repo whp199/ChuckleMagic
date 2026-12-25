@@ -5,6 +5,7 @@ import {commandPair} from '../engine/commanderPermission';
 import { emptyManaAtBoundary } from '../engine/manaPool';
 import { manaRetentionFor } from '../engine/manaRetention';
 import {attemptUntap,collectUntapTriggers,noteUntapStepUntaps} from '../engine/untap';
+import {neverUntaps} from '../engine/hostLocks';
 import { untapChoiceFor, beginUntapChoices } from '../engine/tappedHolds';
 import { untapLimitsInForce, inUntapLimitClass, applyUntapLimits } from '../engine/untapLimits';
 // Core MTG Commander Game State Engine
@@ -15,7 +16,7 @@ import { ownerOf, revertControlWhere } from '../engine/ownership';
 import {settleLinkedControl} from '../engine/linkedControl';
 // 0.4.0 W1: the turn structure lives in one place now. engine/phases imports
 // only the seats leaf, so this cannot cycle either.
-import { STEPS, normalizeStep, stepGrantsPriority, permissionLapsed, turnOrdinal, nextTurnOf, extraTurnOf, takePhaseGrants, turnCountShiftAfter } from '../engine/phases';
+import { STEPS, normalizeStep, stepGrantsPriority, permissionLapsed, turnOrdinal, nextTurnOf, extraTurnOf, takePhaseGrants, turnCountShiftAfter, turnBeginsFor } from '../engine/phases';
 import { skipsOpponentsExtraTurns } from '../engine/extraTurnShape';
 import { activatesLoyaltyAtInstantSpeed } from '../engine/loyaltyTiming';
 // EDHREC cluster 336 — the statics map, computed only when an emblem could grant instant loyalty.
@@ -35,7 +36,7 @@ import { staticConditionHolds } from '../engine/staticConditions';
 import { effectiveTypeLine, KEEPS_DAMAGE_LINE } from '../engine/replacements';
 import { lastingPreventions } from '../engine/combatPrevention';
 import { cardColors } from '../engine/colors';
-import { staysTappedInUntap, staysTappedUnlessStory, untapsDuringOthersUntap, untapsAllDuringOthersUntap, untapsAllColorsOf, untapLockClassOf } from './triggers';
+import { staysTappedInUntap, staysTappedIfs, staysTappedUnlessStory, untapsDuringOthersUntap, untapsAllDuringOthersUntap, untapsAllColorsOf, untapLockClassOf } from './triggers';
 // The four-seat series, step 2A: every seat's zones are reached through the
 // seat vocabulary (engine/seats.js, a leaf), the turn wraps to the next LIVE
 // seat, and priority opens for `activeForPriority` (engine/priorityCore.js).
@@ -388,6 +389,9 @@ export const initializeGame = (playerDeckList, aiDeckList, playerCommanderCard, 
     opponentId: options.opponentId
   });
 
+/** Would the next card `seat` draws be the first of its own draw step? (A card drawn in the upkeep before is not.) */
+const firstDrawOfDrawStep = (state, seat) => state.currentPhase === 'draw' && state.activePlayer === seat && !(state.drawStepDraws ?? state.drawsThisTurn?.[seat]);
+
 /**
  * Draws n cards for a side, marking deckedOut when the library runs dry.
  * All draw effects should funnel through here so decking is never missed.
@@ -403,7 +407,8 @@ export const drawCards = (state, side, n = 1, options = {}) => {
   let next = {...state, [libKey]:[...(state[libKey] || [])], [handKey]:[...(state[handKey] || [])],
     logHistory:[...(state.logHistory || [])]};
   let count = Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
-  let logged = false, drawnCount = 0, extras = 0;
+  let logged = false, drawnCount = 0;
+  const added = [];
   for (let i = 0; i < count; i++) {
     // Deck D — the draw replacements (engine/drawReplacements.js), read per
     // draw event. An empty library under Out of the Tombs or Laboratory Maniac
@@ -423,7 +428,7 @@ export const drawCards = (state, side, n = 1, options = {}) => {
     if (!options.skipDredge && next[libKey].length) {
       const dredges = dredgeOptions(next, seat);
       if (dredges.length) {
-        next = {...next, pendingResolutionChoice:dredgeDrawRequest({controller:seat, options:dredges, remainingDraws:count - i - 1}),
+        next = {...next, pendingResolutionChoice:dredgeDrawRequest({controller:seat, options:dredges, remainingDraws:count - i - 1, stolenDraw:!!options.stolenDraw}),
           logHistory:[...next.logHistory, `[Replacement] ${labelFor(seat)} may dredge instead of drawing (${dredges.map(d => `"${d.source.name}"`).join(', ')}).`]};
         break;
       }
@@ -433,15 +438,21 @@ export const drawCards = (state, side, n = 1, options = {}) => {
     // draws instead (a draw event of theirs, with their own replacements).
     // The draw it makes is not taken again, so two Thieves cannot loop.
     if (!options.stolenDraw) {
-      const firstNow = (next.drawsThisTurn?.[seat] || 0) === 0 && next.currentPhase === 'draw' && next.activePlayer === seat;
+      const firstNow = firstDrawOfDrawStep(next, seat);
       const thief = !firstNow && drawStealerFor(next, seat);
       if (thief) {
-        if (extras > 0) extras -= 1;
+        added.shift();
         next = {...next, logHistory:[...next.logHistory,
           `[Replacement] "${thief.source.name}": ${labelFor(seat)} skips that draw and ${labelFor(thief.seat)} draws a card instead.`]};
         next = drawCards(next, thief.seat, 1, {stolenDraw:true});
         next = {...next, [libKey]:[...(next[libKey] || [])], [handKey]:[...(next[handKey] || [])], logHistory:[...(next.logHistory || [])]};
-        if (next.pendingResolutionChoice && next.pendingResolutionChoice !== state.pendingResolutionChoice) break;
+        const asked = next.pendingResolutionChoice;
+        if (asked && asked !== state.pendingResolutionChoice) {
+          // The thief is asked about its own draw: the draws `seat` still owes follow its answer (CR 121.2).
+          if (count - i - 1 > 0) next = {...next, pendingResolutionChoice:{...asked, payload:{...asked.payload, continuations:[...(asked.payload?.continuations || []),
+            {controller:seat, mutations:[{type:'DRAW_CARDS', controller:seat, amount:count - i - 1}], context:{deferStateBasedActions:true}}]}}};
+          break;
+        }
         continue;
       }
     }
@@ -458,31 +469,30 @@ export const drawCards = (state, side, n = 1, options = {}) => {
         `System: ${labelFor(seat)} attempts to draw from an empty library — that's a game loss!`]};
       break;
     }
-    // A doubler applies to an ORIGINAL draw event and never to the card it
-    // added (CR 614.5); `extras` counts the added cards still owed, so the
-    // events they stand for are not read as originals.
-    if (extras > 0) {
-      extras -= 1;
-    } else {
-      const drawIndexNext = (next.drawsThisTurn?.[seat] || 0) + 1;
-      const firstOfDrawStep = drawIndexNext === 1 && next.currentPhase === 'draw' && next.activePlayer === seat;
-      const doubler = replacements.find(r => r.kind === 'drawTwo') ||
-        (!next[handKey].length && replacements.find(r => r.kind === 'emptyHandDrawTwo')) ||
-        (!firstOfDrawStep && replacements.find(r => r.kind === 'exceptFirstDrawTwo')) || null;
-      if (doubler) {
-        count += 1; extras += 1;
-        next = {...next, logHistory:[...next.logHistory, doubler.kind === 'emptyHandDrawTwo'
-          ? `[Replacement] "${doubler.source.name}": ${labelFor(seat)} has no cards in hand — draws two cards instead of one.`
-          : `[Replacement] "${doubler.source.name}": ${labelFor(seat)} draws two cards instead of one.`]};
-      }
+    // CR 614.5, 616.1f — a doubler applies once to a draw and never again to
+    // the cards it added, but another doubler does: two of them draw four.
+    // `added` holds the added cards still owed, each as the list of doublers
+    // that made it. The one that asks for an empty hand comes first, for with
+    // a card drawn it no longer applies.
+    const spent = added.shift() || [];
+    const firstOfStep = firstDrawOfDrawStep(next, seat);
+    const doubles = {emptyHandDrawTwo:!next[handKey].length, drawTwo:true, exceptFirstDrawTwo:!firstOfStep};
+    for (const kind of Object.keys(doubles)) for (const doubler of doubles[kind] ? replacements : []) {
+      if (doubler.kind !== kind || spent.includes(doubler.source.instanceId)) continue;
+      spent.push(doubler.source.instanceId);
+      count += 1; added.unshift([...spent]);
+      next = {...next, logHistory:[...next.logHistory, kind === 'emptyHandDrawTwo'
+        ? `[Replacement] "${doubler.source.name}": ${labelFor(seat)} has no cards in hand — draws two cards instead of one.`
+        : `[Replacement] "${doubler.source.name}": ${labelFor(seat)} draws two cards instead of one.`]};
     }
     const card = state.mulliganPhase ? next[libKey][0] : { ...next[libKey][0], drawnAtTurn: turnOrdinal(next) }, drawIndex = (next.drawsThisTurn?.[seat] || 0) + 1;
     // EDHREC — Orcish Bowmasters' exception ("except the first one they draw
-    // in each of their draw steps") reads this off the event: the turn's
-    // first draw, in the drawer's own draw step.
-    const firstOfDrawStep = drawIndex === 1 && next.currentPhase === 'draw' && next.activePlayer === seat;
+    // in each of their draw steps") reads this off the event: the first draw
+    // of the drawer's own draw step.
+    const firstOfDrawStep = firstDrawOfDrawStep(next, seat);
     next = {...next, [libKey]:next[libKey].slice(1), [handKey]:[...next[handKey], card],
       drawsThisTurn:{...(next.drawsThisTurn || {}), [seat]:drawIndex},
+      ...(next.currentPhase === 'draw' && next.activePlayer === seat ? {drawStepDraws:(next.drawStepDraws ?? next.drawsThisTurn?.[seat] ?? 0) + 1} : {}),
       pendingDrawEvents:[...(next.pendingDrawEvents || []), {type:'draw', controller:seat, subject:card, payload:{drawIndex, firstOfDrawStep}}],
       logHistory:next.logHistory};
     drawnCount++;
@@ -707,15 +717,15 @@ export const clearCleanupEffects = (state) => {
   delete updatedState.gameResultLocksThisTurn;
   delete updatedState.lifeFloorsThisTurn;
   // EDHREC cluster 155 — Single Combat's lock ends with its caster's next turn.
-  if(state.castLocksUntil?.length)updatedState.castLocksUntil=expireCastLocks(state.castLocksUntil,state.activePlayer,turnOrdinal(state));
+  if(state.castLocksUntil?.length)updatedState.castLocksUntil=expireCastLocks(state.castLocksUntil,state.activePlayer,turnOrdinal(state),upcoming.departed);
   // EDHREC cluster 505 — Reflector Mage's lock ends as its controller's next turn begins.
-  if(state.nameCastLocks?.length)updatedState.nameCastLocks=state.nameCastLocks.filter(l=>l.until!==nextActivePlayer);
+  if(state.nameCastLocks?.length)updatedState.nameCastLocks=state.nameCastLocks.filter(l=>!turnBeginsFor(upcoming,l.until));
   updatedState.nextSpellUncounterable={};
   updatedState.uncounterableThisTurn={};
   updatedState.tokenMultipliersThisTurn={};
   updatedState.nextSpellImprovise={};
   // EDHREC cluster 536 — but for a shield made "until your next turn".
-  { const lasting=lastingPreventions(updatedState.combatPreventionEffects,nextActivePlayer);
+  { const lasting=lastingPreventions(updatedState.combatPreventionEffects,upcoming);
     if(lasting.length)updatedState.combatPreventionEffects=lasting;else delete updatedState.combatPreventionEffects; }
   delete updatedState.temporaryManaBonuses;
   seats.forEach(seat=>{
@@ -857,8 +867,11 @@ export const progressPhase = (state) => {
     // EDHREC cluster 61 — the turn's per-object attack tally, attacked seats
     // and exert stamp end with it too.
     seats.forEach(seat=>{updatedState[zoneKey(seat,'Battlefield')]=mapKeepingIdentity(updatedState[zoneKey(seat,'Battlefield')],card=>{
-      if(card.enteredTurn===undefined&&card.attacksThisTurn===undefined&&card.attackedSeatsThisTurn===undefined&&card.attackedPlayersThisTurn===undefined&&card.exertedThisTurn===undefined&&card.mustAttackThisTurn===undefined&&card.mustAttackSeat===undefined)return card;
-      const next={...card};delete next.enteredTurn;delete next.attacksThisTurn;delete next.attackedSeatsThisTurn;delete next.attackedPlayersThisTurn;delete next.exertedThisTurn;delete next.mustAttackThisTurn;delete next.mustAttackSeat;return next;
+      if(card.enteredTurn===undefined&&card.attacksThisTurn===undefined&&card.attackedSeatsThisTurn===undefined&&card.attackedPlayersThisTurn===undefined&&card.exertedThisTurn===undefined&&card.mustAttackThisTurn===undefined&&card.mustAttackSeat===undefined&&!card.attackedLastTurn)return card;
+      const next={...card};
+      // "… if it attacked during your last turn" (Goblin Rock Sled): kept from one own turn to the next.
+      if(seat===state.activePlayer){delete next.attackedLastTurn;if(card.attacksThisTurn>0&&/attacked during your last turn/i.test(card.rulesText||''))next.attackedLastTurn=true;}
+      delete next.enteredTurn;delete next.attacksThisTurn;delete next.attackedSeatsThisTurn;delete next.attackedPlayersThisTurn;delete next.exertedThisTurn;delete next.mustAttackThisTurn;delete next.mustAttackSeat;return next;
     });});
 
     // Reset lands played counter
@@ -876,9 +889,12 @@ export const progressPhase = (state) => {
     // EDHREC cluster 132 — Teferi's "until your next turn" ends as that turn begins.
     if (updatedState.flashUntilNextTurn?.length) updatedState.flashUntilNextTurn = updatedState.flashUntilNextTurn.filter(g => g.seat !== nextActivePlayer);
     // EDHREC cluster 557 — Avatar's Wrath's restriction ends as its caster's next turn begins.
-    if (updatedState.handOnlyCastLocks?.length) updatedState.handOnlyCastLocks = updatedState.handOnlyCastLocks.filter(l => l.seat !== nextActivePlayer);
+    if (updatedState.handOnlyCastLocks?.length) updatedState.handOnlyCastLocks = updatedState.handOnlyCastLocks.filter(l => !turnBeginsFor(upcoming, l.seat));
+    // CR 800.4k — and the spell tax of a player who left ends as their turn would have begun.
+    if ((updatedState.temporarySpellTaxes || []).some(t => upcoming.departed.includes(t.seat)))
+      updatedState.temporarySpellTaxes = updatedState.temporarySpellTaxes.filter(t => !upcoming.departed.includes(t.seat));
     // EDHREC cluster 536 — but for a shield made "until your next turn".
-    { const lasting = lastingPreventions(updatedState.combatPreventionEffects, nextActivePlayer);
+    { const lasting = lastingPreventions(updatedState.combatPreventionEffects, upcoming);
       if (lasting.length) updatedState.combatPreventionEffects = lasting; else delete updatedState.combatPreventionEffects; }
     updatedState.castLockThisTurn = [];
     delete updatedState.noAttacksThisTurn;
@@ -888,9 +904,9 @@ export const progressPhase = (state) => {
     delete updatedState.gameResultLocksThisTurn;
     delete updatedState.lifeFloorsThisTurn;
     // EDHREC cluster 155 — Single Combat's lock ends with its caster's next turn.
-    if (state.castLocksUntil?.length) updatedState.castLocksUntil = expireCastLocks(state.castLocksUntil, state.activePlayer, turnOrdinal(state));
+    if (state.castLocksUntil?.length) updatedState.castLocksUntil = expireCastLocks(state.castLocksUntil, state.activePlayer, turnOrdinal(state), upcoming.departed);
     // EDHREC cluster 505 — Reflector Mage's lock ends as its controller's next turn begins.
-    if (state.nameCastLocks?.length) updatedState.nameCastLocks = state.nameCastLocks.filter(l => l.until !== nextActivePlayer);
+    if (state.nameCastLocks?.length) updatedState.nameCastLocks = state.nameCastLocks.filter(l => !turnBeginsFor(upcoming, l.until));
     // EDHREC cluster 110 — "until your next turn" grants (Elspeth, Storm
     // Slayer's flying) end as the turn they name begins: every entry whose
     // recorded ordinal the new turn has reached is dropped, on every field.
@@ -981,6 +997,10 @@ export const progressPhase = (state) => {
     // EDHREC cluster 546 — and the turn's record of which creature damaged which.
     delete updatedState.creatureDamageThisTurn;
     delete updatedState.descendedThisTurn;
+    // And what an alternative cost asks of the turn (engine/altCosts.js).
+    delete updatedState.cardsBuriedThisTurn;
+    delete updatedState.librariesSearchedThisTurn;
+    delete updatedState.creatureSpellCounteredThisTurn;
     delete updatedState.venturesThisTurn;   // EDHREC cluster 555 — Keen-Eared Sentry's count
     // EDHREC — the turn's tokens and attackers (Idol of Oblivion, Minas Tirith).
     updatedState.tokensCreatedThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
@@ -990,7 +1010,7 @@ export const progressPhase = (state) => {
     // EDHREC cluster 450 — and revolt's departures.
     delete updatedState.permanentLeftThisTurn;
     // EDHREC cluster 462 — this turn's delayed triggers (emblems marked thisTurn) end with it.
-    if ((updatedState.emblems || []).some(e => e.thisTurn)) updatedState.emblems = updatedState.emblems.filter(e => !e.thisTurn);
+    if ((updatedState.emblems || []).some(e => e.thisTurn)) updatedState.emblems = updatedState.emblems.filter(e => !e.thisTurn || e.skipsEnd).map(e => (e.skipsEnd ? { ...e, skipsEnd: undefined } : e));
     // EDHREC cluster 543 — and one "until your next turn" ends as that player's turn begins (Tamiyo, Field Researcher's watch).
     if ((updatedState.emblems || []).some(e => e.until && e.until === nextActivePlayer)) updatedState.emblems = updatedState.emblems.filter(e => !(e.until && e.until === nextActivePlayer));
     delete updatedState.attackedCreatureRefsThisTurn;
@@ -1147,7 +1167,7 @@ export const progressPhase = (state) => {
       const attackedRefs = updatedState.attackedCreatureRefsThisTurn || [];
       const untapped = [];
       updatedState[key] = mapKeepingIdentity(updatedState[key] || [], c => {
-        if (!c.tapped || c.phasedOut || !/\bcreature\b/i.test(c.typeLine || '')) return c;
+        if (!c.tapped || c.phasedOut || !/\bcreature\b/i.test(c.typeLine || '') || neverUntaps(updatedState, c)) return c;
         if (pendingUntap.filter === 'attacked' && !attackedRefs.some(r => r.cardId === c.instanceId && r.enteredAt === (c.enteredAt ?? null))) return c;
         const next = attemptUntap(c, newLogs);
         if (!next.tapped) untapped.push(c.name);
@@ -1310,7 +1330,8 @@ export const progressPhase = (state) => {
       // 0.8.0 S7 — "doesn't untap during your untap step" (Mana Vault, Basalt
       // and Grim Monolith): stays as it is. A permanent that has lost its
       // abilities (Imprisoned in the Moon) has lost this one too.
-      if (staysTappedInUntap(card) && !hasLostAllAbilities(untapStatics, card)) {
+      if ((staysTappedInUntap(card) || card.tapped && staysTappedIfs(card).some(c => staticConditionHolds(c, updatedState, nextActivePlayer, card))) &&
+        !hasLostAllAbilities(untapStatics, card)) {
         return { ...card, ...common };
       }
       // EDHREC cluster 553 — "… unless you have an enduring story" (Bombur, Gentle Dreamer).
@@ -1358,7 +1379,7 @@ export const progressPhase = (state) => {
         new RegExp(`\\b${cls.slice(0, -1)}\\b`, 'i').test(effectiveTypeLine(card, untapStatics))) &&
         (!colorsOf[i].length || colorsOf[i].some(color => cardColors(card, untapStatics).has(color))));
       updatedState[otherKey] = mapKeepingIdentity(updatedState[otherKey], card =>
-        card.tapped && ((classes.length > 0 && admits(card)) || (untapsDuringOthersUntap(card) && !hasLostAllAbilities(untapStatics, card)))
+        card.tapped && !neverUntaps(updatedState, card) && ((classes.length > 0 && admits(card)) || (untapsDuringOthersUntap(card) && !hasLostAllAbilities(untapStatics, card)))
           ? attemptUntap(card, newLogs) : card);
       untapAllSources.forEach(source => newLogs.push(`[Untap] ${labelFor(seat)}'s ${untapsAllDuringOthersUntap(source)} untap during ${labelFor(nextActivePlayer)}'s untap step (${source.name}).`));
     });
@@ -1422,7 +1443,10 @@ export const progressPhase = (state) => {
   if (nextPhaseName === 'draw') {
     emptyPools();
     // Active player draws a card (decking-aware)
-    const before = { ...updatedState, logHistory: newLogs };
+    // It is that player's draw step already as they draw: "except the first
+    // card you draw in each of your draw steps" asks.
+    const before = { ...updatedState, currentPhase: nextPhaseName, activePlayer: nextActivePlayer, turnNumber: nextTurnNumber,
+      drawStepDraws: 0, logHistory: newLogs };
     // 2A / CR 800.4 — a departed active seat takes no turn-based action: no
     // draw, and no draw-step echo for the event bus.
     const drawn = isEliminated(state, nextActivePlayer) ? before : drawCards(before, nextActivePlayer, 1);

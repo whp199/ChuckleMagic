@@ -1,8 +1,9 @@
 import {effectiveTypeLine} from '../engine/replacements';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { normalizeCounters, getStats, grantedKeywordsNow } from '../services/rules';
 import {activeAttackGrants, attackGrantAbility} from '../engine/grantedTriggers';
-import { createHoverGuard } from './hoverGuard';
+import { clearHoverIf, createHoverGuard, hoverMoved } from './hoverGuard';
+import { nowCalled } from './hoverPreview';
 
 /**
  * The hovered card, large, following the cursor. 0.4.4 A6.
@@ -45,7 +46,7 @@ const GAP = 18;
 // The ordering is pinned by card-preview-layer-source.test.js.
 const Z_INDEX = 6000;
 
-export default function CardPreview({ card, statics, sourceKey = '', setHovered = null }) {
+export default function CardPreview({ card, statics, sourceKey = '', zone = null, setHovered = null }) {
   const [pos, setPos] = useState(null);
 
   // Tracked unconditionally rather than only while a card is hovered. Two
@@ -83,6 +84,15 @@ export default function CardPreview({ card, statics, sourceKey = '', setHovered 
     if (sourceKey && setHovered) createHoverGuard({ key: sourceKey, setHovered, doc: document }).afterCommit();
   });
 
+  // And when the card has left the zone it was hovered in: it died, say, and is
+  // drawn on top of its graveyard now, far from the pointer.
+  const beganRef = useRef(null);
+  useEffect(() => {
+    const { began, left } = hoverMoved(beganRef.current, sourceKey, zone);
+    beganRef.current = began;
+    if (left && sourceKey && setHovered) setHovered(clearHoverIf(sourceKey));
+  }, [sourceKey, zone, setHovered]);
+
   if (!card || !pos) return null;
 
   const hasImage = !!card.imageUrl;
@@ -110,6 +120,9 @@ export default function CardPreview({ card, statics, sourceKey = '', setHovered 
       data-cm-preview-key={sourceKey}
       style={{
         position: 'fixed', left, top, width: w, zIndex: Z_INDEX,
+        // Counters and notes under the picture make it taller than `h`: moved
+        // up by what would run off the bottom, but never off the top.
+        transform: `translateY(max(${GAP - top}px, min(0px, calc(${window.innerHeight - GAP - top}px - 100%))))`,
         pointerEvents: 'none',            // never eat a click meant for the board
         display: 'flex', flexDirection: 'column', gap: '6px'
       }}
@@ -192,7 +205,7 @@ export default function CardPreview({ card, statics, sourceKey = '', setHovered 
       {statics?.get?.(card.instanceId)?.losesAbilities&&(
         <div data-abilities-lost="1" style={{background:'#2f1d10',border:'1px solid #ac8060',borderRadius:8,padding:'8px 12px',color:'#ffe3c5',fontSize:'.85rem'}}>
           Has lost all its abilities{(card.tempCharacteristics||[]).some(e=>e?.loseAbilities&&!Number.isFinite(e.expiresAtTurn)) ? ' until end of turn'
-            : (card.tempCharacteristics||[]).some(e=>e?.loseAbilities) ? ' until a player’s next turn' : ''} — now {effectiveTypeLine(card, statics)}.
+            : (card.tempCharacteristics||[]).some(e=>e?.loseAbilities) ? ' until a player’s next turn' : ''} — now {nowCalled(card, statics)}{effectiveTypeLine(card, statics)}.
         </div>
       )}
       {statics?.get?.(card.instanceId)?.mustAttack&&(

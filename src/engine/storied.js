@@ -14,8 +14,10 @@
 import { liveSeats, zoneKey, labelFor } from './seats';
 import { computeStatics, hasLostAllAbilities } from './statics';
 import { effectiveTypeLine } from './replacements';
+import { says } from './fieldTexts';
 
-export const hasStoried = card => /(?:^|\n)storied\b/i.test(card?.rulesText || '');
+const saysStoried = text => /(?:^|\n)storied\b/i.test(text);
+export const hasStoried = card => saysStoried(card?.rulesText || '');
 const STORY_RE = /\b(?:artifact|legendary|saga)\b/i;
 const fieldOf = (state, side) => (state?.[zoneKey(side, 'Battlefield')] || []).filter(c => !c.phasedOut);
 
@@ -39,7 +41,7 @@ export const hasEnduringStory = (state, side) => !!state?.enduringStory?.[side] 
 export const updateEnduringStory = (state) => {
   let next = state, statics = null;
   for (const side of liveSeats(state)) {
-    if (next.enduringStory?.[side] || fieldOf(next, side).length < 3 || !fieldOf(next, side).some(hasStoried)) continue;
+    if (next.enduringStory?.[side] || !says(next[zoneKey(side, 'Battlefield')], saysStoried) || fieldOf(next, side).length < 3 || !fieldOf(next, side).some(hasStoried)) continue;
     statics = statics || computeStatics(next);
     if (!canTellStory(next, side, statics)) continue;
     next = { ...next, enduringStory: { ...next.enduringStory, [side]: true },

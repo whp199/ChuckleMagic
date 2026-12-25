@@ -1,0 +1,117 @@
+{
+ "Thwart": {
+  "name": "Thwart",
+  "typeLine": "Instant",
+  "rulesText": "You may return three Islands you control to their owner's hand rather than pay this spell's mana cost.\nCounter target spell.",
+  "manaCost": "{2}{U}{U}",
+  "cmc": 4,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "U"
+  ],
+  "colorIdentity": [
+   "U"
+  ],
+  "layout": "normal"
+ },
+ "Delraich": {
+  "name": "Delraich",
+  "typeLine": "Creature — Horror",
+  "rulesText": "You may sacrifice three black creatures rather than pay this spell's mana cost.\nTrample",
+  "manaCost": "{6}{B}",
+  "cmc": 7,
+  "power": "6",
+  "toughness": "6",
+  "loyalty": null,
+  "keywords": [
+   "Trample"
+  ],
+  "colors": [
+   "B"
+  ],
+  "colorIdentity": [
+   "B"
+  ],
+  "layout": "normal"
+ },
+ "Tymna the Weaver": {
+  "name": "Tymna the Weaver",
+  "typeLine": "Legendary Creature — Human Cleric",
+  "rulesText": "Lifelink\nAt the beginning of each of your postcombat main phases, you may pay X life, where X is the number of opponents that were dealt combat damage this turn. If you do, draw X cards.\nPartner (You can have two commanders if both have partner.)",
+  "manaCost": "{1}{W}{B}",
+  "cmc": 3,
+  "power": "2",
+  "toughness": "2",
+  "loyalty": null,
+  "keywords": [
+   "Lifelink",
+   "Partner"
+  ],
+  "colors": [
+   "B",
+   "W"
+  ],
+  "colorIdentity": [
+   "B",
+   "W"
+  ],
+  "layout": "normal"
+ },
+ "Carnophage": {
+  "name": "Carnophage",
+  "typeLine": "Creature — Zombie",
+  "rulesText": "At the beginning of your upkeep, tap this creature unless you pay 1 life.",
+  "manaCost": "{B}",
+  "cmc": 1,
+  "power": "2",
+  "toughness": "2",
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "B"
+  ],
+  "colorIdentity": [
+   "B"
+  ],
+  "layout": "normal"
+ },
+ "Pulverize": {
+  "name": "Pulverize",
+  "typeLine": "Sorcery",
+  "rulesText": "You may sacrifice two Mountains rather than pay this spell's mana cost.\nDestroy all artifacts.",
+  "manaCost": "{4}{R}{R}",
+  "cmc": 6,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "R"
+  ],
+  "colorIdentity": [
+   "R"
+  ],
+  "layout": "normal"
+ },
+ "Dark Triumph": {
+  "name": "Dark Triumph",
+  "typeLine": "Instant",
+  "rulesText": "If you control a Swamp, you may sacrifice a creature rather than pay this spell's mana cost.\nCreatures you control get +2/+0 until end of turn.",
+  "manaCost": "{4}{B}",
+  "cmc": 5,
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "keywords": [],
+  "colors": [
+   "B"
+  ],
+  "colorIdentity": [
+   "B"
+  ],
+  "layout": "normal"
+ }
+}

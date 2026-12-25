@@ -11,6 +11,7 @@
 //   "convert it" — transform (CR 701.28a), compiled to the transform atom.
 // A leaf: transform.js only.
 import { canTransform, transformFace } from './transform';
+import { rememberRules } from './rememberedReads';
 
 const MTMTE_LINE = /(?:^|\n)\s*more than meets the eye\s*[—-]?\s*((?:\{[^}]+\}\s*)+)/i;
 const stripReminder = line => String(line || '').replace(/\s*\([^)]*\)/g, '').trim();
@@ -29,4 +30,4 @@ export const mtmteAvailable = card => !!mtmteCostOf(card) && !card?.transformFro
 export const convertedFaceOf = card => card?.castConverted && card.transformFront ? card : { ...transformFace(card, 1), castConverted: true };
 
 /** Does the permanent's live text print living metal? */
-export const hasLivingMetal = card => String(card?.rulesText || '').split('\n').some(line => /^living metal\.?$/i.test(stripReminder(line)));
+export const hasLivingMetal = rememberRules(text => text.split('\n').some(line => /^living metal\.?$/i.test(stripReminder(line))));

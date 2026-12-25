@@ -14,7 +14,6 @@ import { phaseInFor } from '../phasing';
 import { additionalCastCostOptions } from '../abilities';
 import { applyAiAction } from '../aiExecutor';
 import { viewFor, fromView, swapAction } from '../mirror';
-import { validateAiAction } from '../../services/aiValidation';
 import { emitEvent } from '../events';
 import { runStateBasedActions } from '../sba';
 import { normalizeCounters } from '../../services/rules';
@@ -29,7 +28,6 @@ const foesOf = who => SEATS.filter(s => s !== who);
 const pool = over => ({ W: 0, U: 0, B: 0, R: 0, G: 0, C: 0, ...over });
 const view = (s, who, a) => [viewFor(s, who), swapAction(a, who, 'ai')];
 const act = (s, who, a) => drain(fromView(applyAiAction(...view(s, who, a)).state, who));
-const valid = (s, who, a) => validateAiAction(...view(s, who, a)).ok;
 const held = (s, c) => SEATS.some(seat => (s[seat + 'PhasedOut'] || []).some(x => x.instanceId === c.instanceId));
 const live = (s, c) => SEATS.flatMap(seat => s[seat + 'Battlefield'] || []).find(x => x.instanceId === c.instanceId);
 const total = p => ['W', 'U', 'B', 'R', 'G', 'C'].reduce((n, k) => n + (p?.[k] || 0), 0);
@@ -41,7 +39,7 @@ describe('phasing and the Marches (EDHREC cluster 394)', () => {
     const s = board(who, { [who + 'Battlefield']: [bears, giant], [who + 'Hand']: [march, opt], [who + 'ManaPool']: pool({ U: 1 }) });
     const spell = { type: 'CAST_SPELL', cardId: march.instanceId, xValue: 2, targetCardIds: [bears.instanceId, giant.instanceId] };
     // {2}{U} with only {U}: not without the exile.
-    expect(valid(s, who, { ...spell, additionalCostChoices: [0] })).toBe(false);
+    expect(act(s, who, { ...spell, additionalCostChoices: [0] })[who + 'Hand'].map(c => c.name)).toEqual(['March of Swirling Mist', 'Opt']);
     const options = additionalCastCostOptions(march, s, who)[0].options;
     expect(options[1]).toMatchObject({ available: true });
     expect(options[2]).toMatchObject({ available: false });

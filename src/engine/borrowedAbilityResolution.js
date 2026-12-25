@@ -13,7 +13,7 @@ export const copyableActivatedAbilities = (card, statics) => {
   const record = statics.get(card.instanceId);
   const types = effectiveTypeLine(card, statics);
   const mana = [];
-  if (!record?.losesAbilities && /\bland\b/i.test(types)) for (const [type, color] of
+  if ((!record?.losesAbilities || record.landTypesAddedLater) && /\bland\b/i.test(types)) for (const [type, color] of
     [['Plains','W'],['Island','U'],['Swamp','B'],['Mountain','R'],['Forest','G']]) {
     if (new RegExp(`\\b${type}\\b`, 'i').test(types)) mana.push(`{T}: Add {${color}}.`);
   }

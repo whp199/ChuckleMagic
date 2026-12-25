@@ -84,13 +84,13 @@ try {
   let army = s.aiBattlefield.find(c => /Army/.test(c.typeLine));
   assert.ok(army, 'an Army was amassed');
   assert.equal(army.counters?.['+1/+1'], 1);
-  assert.equal(army.typeLine, 'Token Creature — Zombie Orc Army');
+  assert.equal(army.typeLine, 'Token Creature — Orc Army');
   assert.equal(s.playerLife, life3 - 1, 'the Bowmasters shot the human');
   await tapTop(); await settle();
   s = await state();
   assert.equal(s.aiBattlefield.filter(c => /Army/.test(c.typeLine)).length, 1, 'the same Army grows');
   assert.equal(s.aiBattlefield.find(c => /Army/.test(c.typeLine)).counters?.['+1/+1'], 2);
-  assert.match(logs(s), /\[Amass\] AI amasses Orcs 1: "Zombie Army Token" gets 1 \+1\/\+1 counter\(s\)\./);
+  assert.match(logs(s), /\[Amass\] AI amasses Orcs 1: "Orc Army Token" gets 1 \+1\/\+1 counter\(s\)\./);
   console.log("PASS: Orcish Bowmasters — each of the human's main-phase draws is a shot and an amass; the Army grows to two counters.");
 
   // 4. The human's own Bowmasters enters: the target picker asks, the human picks the opponent's creature, and amasses.

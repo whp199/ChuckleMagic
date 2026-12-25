@@ -31,6 +31,7 @@ import {answerAiDrawPark} from './drawResolution';
 import {runCleanupStep} from './cleanupStep';
 import {activeForPriority} from './priorityCore';
 import {isDrawParkKey,isInstructionParkKey} from './resumers';
+import { askForPlayer } from './requests';
 import {attachDugEquipment,attachOneOf} from './attachMoves';
 import {chosenManaOptions,chosenManaPolicy,manaBundleLabel} from './chosenMana';
 import {lookData,lookChoice,aiLookOrder,commitLookOrder} from './lookTop';
@@ -48,6 +49,7 @@ import './libraryDigResolution';
 import {digLookedIds,digStillLooked,digCardMatches,nextDigStage,digPolicy,digRequest,validDigSpec} from './libraryDig';
 import {consumeDrawEvents} from './events';
 import {updateCommander, commanderEntry, commandersInZone} from './commandZone';
+import { commanderDestination, commanderHomeLine, markCommanderHome } from './commanderHome';
 import {resolveEquipAttachment, attachEquipment, detachEquipment, canAttachEquipment} from './equipment';
 import {resolveFortifyAttachment} from './fortify';
 import {beginTokenCreation} from './tokenEntry';
@@ -56,7 +58,8 @@ import { updateCityBlessing } from './ascend';
 import { updateEnduringStory } from './storied';
 import {validAttackingDefender} from './attackingTokens';
 import {attemptUntap,collectUntapTriggers} from './untap';
-import {addControlEffect,withPostControlGrants} from './linkedControl';
+import {neverUntaps} from './hostLocks';
+import {addControlEffect,joinsControlOrder,underControlEffect,withPostControlGrants} from './linkedControl';
 import {stackPendingUntapTriggers,stackPendingTappedTriggers} from './events';
 import {collectTappedTriggers,tappedTriggerRecords,queueTappedTriggers,rememberTappedSource,manaByCardIdFromPlan} from './tappedTriggers';
 import {rememberCopiedStackItem} from './stackCopies';
@@ -74,6 +77,8 @@ import { finishDrawReturn } from './sylvanLibrary';
 import { matchesCounterFilter } from './counterTargets';
 import { cardColors, COLOR_LETTERS } from './colors';
 import { spellManaValue } from './delayedMana';
+import { isOfCreatureType } from './returnedCreature';
+import { GRAVEYARD_CARD_LISTENER } from './graveyardCardTriggers';
 import { casualtyRecord, casualtiesFor } from './lastKnown';
 import { scheduleUpkeepDraw } from './delayedDraw';
 import {scheduleUpkeepPayment} from './upkeepPayments';
@@ -81,20 +86,22 @@ import { exileForRebound } from './rebound';
 import {hasSuspend,suspendTrigger} from './suspend';
 import {observeGraveyardArrivals} from './graveyardArrivals';
 import {setGraveyardReplacementApplier} from './graveyardReplacement';
-import { escapeCostOf, impendingOf, kickerChoiceOf, kickedEntryRead } from './abilities';
+import { escapeCostOf, impendingOf, kickerChoiceOf, kickedEntryRead, manaLineRiderMutations, manaLineRiderServed } from './abilities';
+import { manaRiderText } from './manaLine';
 import { hasKeywordWithStatics, normalizeCounters, isOffspring } from '../services/rules';
 import { computeStatics, effectiveStats, hasLostAllAbilities, opponentEntersTappedSource, opponentLandEntersTappedSource, landsEnterUntappedSource, graveyardLibraryEntryLock } from './statics';
 import {enteringCreatureTypeLine} from './continuousTypes';
 import { lifeGainBlockers, replaceLifeGain, replaceLifeLoss, cantGainLife, floorDamageLoss } from './lifeGain';
 import { creatureCardHasType, creatureTypeNames } from './creatureTypeEffects';
 import { evaluateLandEntry } from './landEntry';
-import { emitEvent, emitPermanentLeft, orderSimultaneousTriggers, emitSpellCopy, reflexiveStackItem, emitDiscardBatch, emitDayNight, transformHeard } from './events';
-import { entryBatchItem, entryBatchListened, leaveBatchListened } from './battlefieldBatch';
+import { emitEvent, emitPermanentLeft, orderSimultaneousTriggers, emitSpellCopy, reflexiveStackItem, emitDiscardBatch, emitDayNight, transformHeard, asOneDeparture } from './events';
+import { entryBatchItem, entryBatchListened } from './battlefieldBatch';
 import { interveningConditionHolds } from './abilityTriggers';
 import { stackRadTrigger, radCountersOf } from './radCounters';
 import { cantBeSacrificed } from './selfRestrictions';
 import { spellCantBeCountered } from './uncounterable';
 import {orderNewControllerTriggers} from './triggerOrder';
+import { aimAfterSpell } from './zoneTargets';
 import { runStateBasedActions } from './sba';
 import { imprintHandKey } from './imprint';
 // 2D — "you win the game" / "loses the game" at a table of N seats (the
@@ -106,10 +113,11 @@ import { emitDamageEvents } from './damageEvents';
 import {activeDamageGrants} from './grantedTriggers';
 import { ownerOf } from './ownership';
 import { untilLeavesDue } from './linkedExile';
+import { releaseFormerObject } from './formerObject';
 import { meetsDiscardUnless, discardUnlessLabel } from './discardUnless';
 import { preventionRewardMutations, preventedEventsOf, consumedShieldsOf, spendShields } from './preventionRewards';
 import { shieldNames } from './shieldShape';
-import { roomOnEntry, lockedDoors, unlockedDoors, doorFace, roomWithDoors } from './rooms';
+import { isRoom, roomOnEntry, lockedDoors, unlockedDoors, doorFace, roomWithDoors } from './rooms';
 import { printedExileSelfCast } from './graveyardCasting';
 // Four-seat series, step 1A — every zone is reached through the seat
 // vocabulary: `zoneKey(seat, Suffix)` for a key, `allOf` for "every
@@ -131,22 +139,24 @@ import { chooseOpponent } from './threat';
 import { registerResumer, resumerFor } from './resumers';
 // The pure two-seat helper, kept only as the fallback of the two "the one
 // opponent" rows below until wave 3 replaces them with a chooser.
-import { isAura, canEnchant, canEnchantPlayer } from './auras';
+import { isAura, canEnchant, canEnchantPlayer, BECOMES_AURA } from './auras';
 import {auraEntryPlan,auraEntryHostRefs,auraAttachmentFromFields,sameAuraAttachment,defaultAuraAttachment} from './auraEntry';
 import { canTarget } from './targeting';
 import { canRegenerate, regenerateCard } from './regeneration';
+import { shieldCountersOn, spendShieldCounter, oneShieldCounterEach } from './shieldCounters';
 import { umbraArmorFor, umbraSaved } from './umbraArmor';
 import { endBestow } from './bestow';
 import {deathDestination,deathExileCard} from './deathDestination';
 import { tokenCopySpec, addTypesToLine } from './tokens';
-import { compileAbilities, parseTokenSpec, cloneShapeOf, evaluateCondition, conditionDescription, matchesSearchFilter, resolveXAmount, toMutations, GRANTABLE_KEYWORDS, modalMutations, sacrificePool } from './abilities';
+import { compileAbilities, parseTokenSpec, cloneShapeOf, evaluateCondition, conditionDescription, matchesSearchFilter, resolveXAmount, parseXDescriptor, toCount, toMutations, GRANTABLE_KEYWORDS, modalMutations, sacrificePool } from './abilities';
+import { commanderCastCount } from './nextCast';
 import { modePickPool, modePickLegal, modePickPolicy, modePickNone, modePickPrompt, modeTypePolicy, modeSacrificePolicy } from './modeSteps';
 import { policySearchPicks, searchPlacementOf } from './searchPolicy';
 import { searchLimitOf, searchableCards, searchLimitLine, searchAgentOf, agentPermission, agentExileLine, agentDeclineLine } from './searchHosers';
 import { stripUntilEndOfTurn, TEMPORARY_COPY_PAIRS } from './temporary';
 // 0.8.5 S19 — the permanent "loses all abilities and becomes a … creature"
 // stamp (Oko's +1) and its restore; imports only seats.js.
-import { applyVanillaCreature, applyBecomeTreasure, restorePrinted } from './vanilla';
+import { applyVanillaCreature, applyBecomeTreasure, restorePrinted, withoutCreatureType } from './vanilla';
 import { applyEarthbend, restoreEarthbent } from './earthbend';
 import { restoreReconfigured } from './reconfigure';
 import { devourOf, devourCandidates, aiDevourPick } from './devour';
@@ -167,7 +177,7 @@ import { kickedEntriesOf, kickedEntryApplies, kickerCostTexts, kickCountOf } fro
 import { webSlingingEntryCounters, isWebSlingingEntryLine } from './webSlinging';
 import { phaseOutPermanents, phaseOutAllOf } from './phasing';
 // EDHREC cluster 113 — a split card's face leaving the stack is the whole card again.
-import { restoreCastFace, isAdventureSpell, adventureExileCard, withinManaValueCap, castExileFor } from './castFaces';
+import { restoreCastFace, isAdventureSpell, isOmenSpell, adventureExileCard, withinManaValueCap, castExileFor } from './castFaces';
 import { faceDownObject } from './faceDown';
 import { returnsByBuyback } from './buyback';
 import { temptRing, RING_ABILITY_TEXT } from './theRing';
@@ -192,6 +202,7 @@ import { turnOrdinal, windowExpiry, endStepKeyOf, phaseTriggerEventFor, phaseTri
 // battlefield applies to it. engine/dice imports only services/gameEngine.
 import { diceEntrySeed, performRoll, rollLogLines } from './dice';
 import { applyNthResolutionStamp, nthResolutionLine } from './nthResolution';
+import { counted } from './words';
 
 /**
  * Wave-3 3E — the `resumeKey` a parked CHOOSE_PLAYER carries: the APPLIER's
@@ -303,7 +314,7 @@ export const fireEnteredBatch = (state, arrivals, ctx = {}) => {
 function enteredFromOf(ctx, card) {
   const batch = ctx?.enteredFromById?.[card?.instanceId];
   if (batch) return { zone: batch.zone, seat: batch.seat ?? null };
-  return ctx?.enteredFrom?.cardId === card?.instanceId ? { zone: ctx.enteredFrom.zone, seat: ctx.enteredFrom.seat ?? null } : null;
+  return ctx?.enteredFrom?.cardId === card?.instanceId ? { zone: ctx.enteredFrom.zone, seat: ctx.enteredFrom.seat ?? null, ...(ctx.enteredFrom.played ? { played: true } : {}) } : null;
 }
 
 // A counter event carries its previous total so a multi-counter instruction
@@ -351,7 +362,7 @@ export const advanceSagas = (state, side, ctx = {}) => {
 // Share), cleared with the turn (gameEngine.js).
 export const fireLandfall = (state, controller, ctx = {}, subject = null) =>
   emitEvent({ ...state, landsEnteredThisTurn: { ...(state.landsEnteredThisTurn || {}), [controller]: (Number(state.landsEnteredThisTurn?.[controller]) || 0) + 1 } },
-    { type: 'landfall', controller, subject }, ctx).state;
+    { type: 'landfall', controller, subject, payload: { from: subject ? enteredFromOf(ctx, subject) : null } }, ctx).state;
 
 /**
  * Upkeep/end-step triggers for the active player.
@@ -493,12 +504,12 @@ export const seedEnterCounters = (card) => {
   // this read. Absent or zero means the spell was never kicked, which is a real
   // answer (no counters) rather than a refusal.
   const kicked = text.match(new RegExp(
-    `${ENTERS}\\s+with\\s+an?\\s+([\\w+/\\-']+?)\\s+counter\\s+on\\s+(?:it|~|this)\\s+for\\s+each\\s+time\\s+it\\s+was\\s+kicked`, 'i'));
+    `${ENTERS}\\s+with\\s+(an?|two|three)\\s+([\\w+/\\-']+?)\\s+counters?\\s+on\\s+(?:it|~|this)\\s+for\\s+each\\s+time\\s+it\\s+was\\s+kicked`, 'i'));
   if (kicked) {
-    const n = Math.max(0, parseInt(card.timesKicked, 10) || 0);
+    const n = Math.max(0, parseInt(card.timesKicked, 10) || 0) * ({ two: 2, three: 3 }[kicked[1].toLowerCase()] || 1);
     if (n === 0) return card;
     const counters = { ...normalizeCounters(card) };
-    counters[kicked[1]] = (counters[kicked[1]] || 0) + n;
+    counters[kicked[2]] = (counters[kicked[2]] || 0) + n;
     return { ...card, counters };
   }
 
@@ -509,6 +520,13 @@ export const seedEnterCounters = (card) => {
     // when only one form is matched.
     text.match(/\bas\s+[^.]{0,60}?\benters\b[^.]{0,20}?,\s*put\s+(\w+)\s+([\w+/\-']+?)\s+counters?\s+on\s+(?:it|~|this)/i) ||
     text.match(new RegExp(`${ENTERS}\\s+with\\s+(\\w+)\\s+([\\w+/\\-']+?)\\s+counters?`, 'i'));
+  // The keyword without its reminder (Power Depot's "Modular 1"; CR 702.43a,
+  // 702.63a, 702.32a).
+  const keyword = !m && text.match(/^(modular|vanishing|fading) (\d+)$/im);
+  if (keyword) {
+    const type = { modular: '+1/+1', vanishing: 'time', fading: 'fade' }[keyword[1].toLowerCase()], counters = { ...normalizeCounters(card) };
+    return { ...card, counters: { ...counters, [type]: (counters[type] || 0) + Number(keyword[2]) } };
+  }
   if (!m) return card;
   // 0.7.7 I1 — this seeder reads RAW oracle text on purpose: Vanishing and
   // Fading state their counter counts only inside reminder text, so stripping
@@ -525,7 +543,14 @@ export const seedEnterCounters = (card) => {
     beforeMatch.lastIndexOf('.'), beforeMatch.lastIndexOf('('), beforeMatch.lastIndexOf('\n')
   ) + 1);
   if (/\bif\b/i.test(sentence)) return card;
-  const NUMS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+  // "… a +1/+1 counter on it FOR EACH creature card in your graveyard" is a
+  // number the board gives (seedEnterCountersX, entryCountOf), or none at all
+  // when the count is not read: never the one its article spells.
+  if (/^\s+(?:on (?:him|her|them) )?(?:plus an additional [^ ]+ counter on it )?for\s+each\b/i.test(text.slice(m.index + m[0].length))) return card;
+  // "… on it IF a creature died this turn": asked of the table as it enters
+  // (seedEnterCountersX, entryIfOf), and none at all when it is not read.
+  if (/^\s+(?:on (?:him|her|them) )?(?:if|unless)\b/i.test(text.slice(m.index + m[0].length))) return card;
+  const NUMS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
   const rawN = m[1].toLowerCase();
   const n = /^\d+$/.test(rawN) ? parseInt(rawN, 10) : NUMS[rawN];
   if (!n) return card;
@@ -545,6 +570,80 @@ export const seedEnterCounters = (card) => {
 };
 
 /**
+ * The card's own "enters with …" line whose number is counted: "a +1/+1
+ * counter on it for each creature card in your graveyard" (Golgari
+ * Grave-Troll), "a number of +1/+1 counters on it equal to …", "X +1/+1
+ * counters on it, where X is …". `{ type, per, xFrom }`, or null when the card
+ * prints none or the count is one nobody reads.
+ */
+const ENTRY_COUNT_RE = /^(?:[^—]{1,40} — )?(.{1,80}?) enters(?: the battlefield)?(?: tapped)? with (?:(an?|one|two|three)(?: additional)? ([\w+/\-']+) counters? on (?:it|him|her|them)( plus an additional \3 counter on it)? for each (.+?)|a number of(?: additional)? ([\w+/\-']+) counters on (?:it|him|her|them) equal to (.+?)|x(?: additional)? ([\w+/\-']+) counters? on (?:it|him|her|them), where x is (.+?))\.?$/i;
+// Counts only an entering permanent asks for, beside the shared vocabulary.
+const ENTRY_COUNTS = [[/^(?:the amount of )?mana spent to cast it$/i, { kind: 'selfManaSpent' }], [/^creature that convoked it$/i, { kind: 'entryConvoked' }],
+  [/^time you['’]ve cast your commander from the command zone this game$/i, { kind: 'entryCommanderCasts' }],
+  [/^\+1\/\+1 counter among other creatures you control$/i, { kind: 'entryCountersAmong', type: '+1/+1' }],
+  [/^other creature you control with a \+1\/\+1 counter on it$/i, { kind: 'creaturesWithCounter', counterType: '+1/+1' }]];
+const entryXOf = phrase => ENTRY_COUNTS.find(([re]) => re.test(phrase))?.[1] || parseXDescriptor(phrase);
+const entryNumber = (xFrom, state, seat, card, convoked) => (xFrom.kind === 'entryConvoked' ? convoked
+  : xFrom.kind === 'entryCommanderCasts' ? commanderCastCount(state, seat)
+    : xFrom.kind === 'entryCountersAmong' ? (state?.[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, computeStatics(state))))
+      .reduce((n, c) => n + (normalizeCounters(c)[xFrom.type] || 0), 0)
+      : Number(resolveXAmount(xFrom, { state, controller: seat, sourceCard: card })) || 0);
+export const entryCountOf = (card) => {
+  const own = [String(card?.name || ''), String(card?.name || '').split(',')[0]].map(n => n.toLowerCase()).filter(Boolean);
+  for (const line of String(card?.rulesText || '').replace(/\([^)]*\)/g, '').split(/\n|(?<=\.)\s+/)) {
+    const m = ENTRY_COUNT_RE.exec(line.trim());
+    if (!m || !(/^this [a-z]+$/i.test(m[1]) || own.includes(m[1].toLowerCase()))) continue;
+    const type = m[3] || m[6] || m[8];
+    // "… for each other red creature you control and a +1/+1 counter on it for
+    // each other green creature you control" (Ulasht): two counts, one sum.
+    const counts = String(m[5] || m[7] || m[9]).split(` and a ${type} counter on it for each `).map(entryXOf);
+    // Kicks and colors of mana are the cast's, seeded by seedEnterCounters.
+    return type !== 'loyalty' && counts.every(x => x && !['timesKicked', 'colorsSpent'].includes(x.kind)) ? { type, per: m[2] ? toCount(m[2]) || 1 : 1, ...(m[4] ? { base: 1 } : {}), counts } : null;
+  }
+  return null;
+};
+
+/**
+ * "This creature enters with two +1/+1 counters on it if a creature died this
+ * turn" (CR 614.1c, 614.12): the condition of the card's own entry line, as the
+ * triggers read theirs, or one of the few only an entering permanent asks.
+ * `{ type, n, when }`, or null when the card prints none or it is not read.
+ */
+const ENTRY_IF_RE = /^(?:[^—]{1,40} — )?(.{1,80}?) enters(?: the battlefield)?(?: tapped)? with (an?|one|two|three|four|five|six|seven|eight) ([\w+/\-']+) counters? on (?:it|him|her) (if|unless) ([^.]+)\.?$/i;
+const fromHandCast = card => !!card.wasCast && (card.castFromZone ?? 'hand') === 'hand';
+const ENTRY_IFS = [[/^you cast it$/i, card => !!card.wasCast], [/^you cast it from your hand$/i, fromHandCast], [/^you didn['’]t cast it from your hand$/i, card => !fromHandCast(card)],
+  [/^it wasn['’]t cast or no mana was spent to cast it$/i, card => !card.wasCast || Number(card.entryManaSpent) === 0],
+  [/^an opponent lost life this turn$/i, (card, state, seat) => opponentsOf(state, seat).some(s => Number(state?.lifeLostThisTurn?.[s]) > 0)],
+  [/^you['’]ve cast two or more spells this turn$/i, (card, state, seat) => Number(state?.spellsCastThisTurn?.[seat]?.all) >= 2],
+  // "Another": than this one, if it was cast itself (Hotheaded Giant).
+  [/^you['’]ve cast another (white|blue|black|red|green) spell this turn$/i, (card, state, seat, m) => (state?.spellsCastThisTurn?.[seat]?.cards || [])
+    .filter(c => cardColors(c).has(m[1].toLowerCase())).length > (card.wasCast && cardColors(card).has(m[1].toLowerCase()) ? 1 : 0)],
+  [/^it['’]s not your turn$/i, (card, state, seat) => !!state?.activePlayer && state.activePlayer !== seat],
+  [/^two or more colors of mana were spent to cast it$/i, card => !!card.wasCast && Number(card.castColorsSpent) >= 2]];
+const entryIfs = new Map();
+const entryIfReader = words => {
+  if (!entryIfs.has(words)) {
+    const [re, asked] = ENTRY_IFS.find(([shape]) => shape.test(words)) || [], own = asked && ((card, state, seat) => asked(card, state, seat, re.exec(words)));
+    const [ability, more] = own ? [] : compileAbilities({ name: 'Entry', typeLine: 'Creature', rulesText: `When this creature enters, if ${words}, draw a card.` });
+    const [effect, second] = ability?.effects || [];
+    entryIfs.set(words, own || (!ability || more || second ? null
+      : ability.interveningIf && effect?.kind === 'draw' ? (card, state, seat) => interveningConditionHolds(ability, { state, controller: seat, subjectController: seat, subject: card, sourceCard: card })
+        : !ability.interveningIf && effect?.kind === 'conditional' && !effect.else && effect.then?.length === 1 && effect.then[0].kind === 'draw' ? (card, state, seat) => evaluateCondition(state, effect.condition, seat, card) : null));
+  }
+  return entryIfs.get(words);
+};
+export const entryIfOf = (card) => {
+  const own = [String(card?.name || ''), String(card?.name || '').split(',')[0]].map(n => n.toLowerCase()).filter(Boolean);
+  for (const line of String(card?.rulesText || '').replace(/\([^)]*\)/g, '').split('\n')) {
+    const m = ENTRY_IF_RE.exec(line.trim());
+    if (!m || !(/^this [a-z]+$/i.test(m[1]) || own.includes(m[1].toLowerCase()))) continue;
+    const held = entryIfReader(m[5]), when = held && /^unless$/i.test(m[4]) ? (...asked) => !held(...asked) : held;
+    return when && { type: m[3], n: toCount(m[2]) || ({ four: 4, five: 5, six: 6, seven: 7, eight: 8 })[m[2].toLowerCase()], when };
+  }
+  return null;
+};
+
+/**
  * 0.7.19 — the STATE-AWARE sibling of seedEnterCounters, for an X the board
  * defines: "enters with X <type> counters on it, where X is the greatest power
  * among other creatures you control" (Prime Speaker Zegana). seedEnterCounters
@@ -558,7 +657,7 @@ export const seedEnterCounters = (card) => {
  * read — counters and anthems on the other creatures count, as printed. An
  * empty board is X=0, a real answer, not a refusal.
  */
-export const seedEnterCountersX = (card, state, side) => {
+export const seedEnterCountersX = (card, state, side, { from = null, convoked = 0 } = {}) => {
   const chosenCounter=chosenTypeEntryCounterOf(card);
   if(chosenCounter){
     const statics=computeStatics(state),field=state[zoneKey(side,'Battlefield')]||[];
@@ -607,7 +706,19 @@ export const seedEnterCountersX = (card, state, side) => {
   }
   const m = String(card.rulesText || '').match(
     /enters(?:\s+the\s+battlefield)?\s+with\s+x\s+([\w+/\-']+?)\s+counters?\s+on\s+it,\s+where\s+x\s+is\s+the\s+greatest\s+power\s+among\s+other\s+creatures\s+you\s+control/i);
-  if (!m) return card;
+  if (!m) {
+    const entry = entryCountOf(card);
+    if (!entry) {
+      const given = entryIfOf(card);
+      return given && state && given.when(card, state, asSeat(side, 'ai')) ? { ...card, counters: { ...normalizeCounters(card), [given.type]: (normalizeCounters(card)[given.type] || 0) + given.n } } : card;
+    }
+    // CR 614.12 — counted before it enters: a card that comes from the
+    // graveyard still lies there and counts itself.
+    const pile = from?.zone === 'Graveyard' && from.seat ? zoneKey(from.seat, 'Graveyard') : null;
+    const before = pile && !(state?.[pile] || []).some(c => c.instanceId === card.instanceId) ? { ...state, [pile]: [...(state[pile] || []), card] } : state;
+    const n = (entry.base || 0) + entry.per * entry.counts.reduce((sum, x) => sum + entryNumber(x, before, asSeat(side, 'ai'), card, convoked), 0);
+    return n > 0 ? { ...card, counters: { ...normalizeCounters(card), [entry.type]: (normalizeCounters(card)[entry.type] || 0) + n } } : card;
+  }
   const type = m[1];
   const fieldKey = zoneKey(asSeat(side, 'ai'), 'Battlefield');
   const x = ((state || {})[fieldKey] || [])
@@ -799,7 +910,7 @@ const freshOnEntry = (card) => {
   //
   // Everything below must SURVIVE end of turn and must NOT survive a zone
   // change, which is exactly why it is here and not in the shared list.
-  ['attacksThisTurn', 'attackedSeatsThisTurn', 'attackedPlayersThisTurn', 'discoveredTurn', 'nthResolutions', 'exertedThisTurn', 'entryTargetHint', 'mustAttackThisTurn', 'mustAttackSeat', 'counters', 'counterTimestamps', 'escaped', 'graveyardMode', 'permanentActivatedAbilities',
+  ['attacksThisTurn', 'attackedLastTurn', 'attackedSeatsThisTurn', 'attackedPlayersThisTurn', 'discoveredTurn', 'nthResolutions', 'exertedThisTurn', 'entryTargetHint', 'mustAttackThisTurn', 'mustAttackSeat', 'counters', 'counterTimestamps', 'escaped', 'graveyardMode', 'permanentActivatedAbilities',
     // EDHREC cluster 110 — a grant that lasts until its controller's next turn ends with the zone change too (CR 400.7).
     'nextTurnGrants',
     // EDHREC cluster 563 — detain lasts until the detainer's next turn on this battlefield object.
@@ -822,7 +933,7 @@ const freshOnEntry = (card) => {
     // EDHREC cluster 62 — the defender a blinked attacker was declared against (CR 400.7).
     'attackingPlayer', 'proposedDefender',
     // Borrowed control, and mana provenance.
-    'controlSourceId', 'controlUntilEndOfTurn', 'controlEffects', 'controlledSinceUpkeep', 'floatingFrom',
+    'controlSourceId', 'controlUntilEndOfTurn', 'controlUntilOrdinal', 'controlEffects', 'controlledSinceUpkeep', 'floatingFrom',
     // EDHREC cluster 535 — a hold "for as long as … remains tapped" is on that object.
     'tappedHolds',
     // Per-turn locks. Both are cleared by a LATER step than end of turn —
@@ -867,7 +978,7 @@ const freshOnEntry = (card) => {
     // EDHREC cluster 231 — a spent exhaust ability is this object's.
     'exhaustedAbilities',
     // EDHREC cluster 236 — saddled, and by whom, is this object's (CR 702.171b).
-    'saddledTurn', 'saddledBy',
+    'saddledTurn', 'saddledBy', 'crewedTurn', 'crewedBy',
     // EDHREC cluster 237 — and so is suspected (CR 701.60d).
     'suspected',
     // EDHREC cluster 252 — and renowned.
@@ -945,7 +1056,7 @@ const freshOnEntry = (card) => {
     // 0.8.4 S18 — "if you cast it" (The One Ring) is a fact about ONE
     // entry, re-stamped by enterBattlefield from the entry's own context; a
     // reanimated Ring was not cast (CR 400.7).
-    'wasCast', 'castFromZone', 'riotHaste', 'goads', 'detains', 'permanentKeywords', 'permanentAddedTypes', 'sacrificeArchive', 'sharedExilePlayedTurn', 'graveyardObjectId','graveyardArrivalId','graveyardFromBattlefieldTurn','livingDeathExile', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste','sagaEnteredTurn','unearthed','leavesToExile','sacrificeReturn','departureReturn','ringBearer',
+    'wasCast', 'castFromZone', 'riotHaste', 'goads', 'detains', 'permanentKeywords', 'permanentAddedTypes', 'permanentAddedColors', 'sacrificeArchive', 'sharedExilePlayedTurn', 'graveyardObjectId','graveyardArrivalId','graveyardFromBattlefieldTurn','livingDeathExile', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste','sagaEnteredTurn','unearthed','leavesToExile','sacrificeReturn','departureReturn','ringBearer',
     // EDHREC cluster 149 — facts about ONE visit: the life Soulgorger Orgg's
     // entry took, and a combat this creature assigns no damage in.
     'entryLifeLost', 'noCombatDamage',
@@ -990,7 +1101,7 @@ export const cloneCandidates = (state, card, controller, shape, ctx={}) => {
     if (shape.filter.includes('artifact or creature')) return /\bartifact\b|\bcreature\b/.test(tl);
     if (shape.filter === 'artifact or enchantment') return /\bartifact\b|\benchantment\b/.test(tl);
     if (shape.filter === 'equipment') return /\bequipment\b/.test(tl);
-    if (shape.filter.includes('creature or planeswalker')) return /\bcreature\b/.test(tl);
+    if (shape.filter.includes('creature or planeswalker')) return /\bcreature\b|\bplaneswalker\b/.test(tl);
     if (/^artifact$/.test(shape.filter)) return /\bartifact\b/.test(tl);
     if (shape.filter==='land' || shape.filter==='land card') return /\bland\b/.test(tl);
     // EDHREC cluster 117 — Clever Impersonator: any nonland permanent.
@@ -1071,6 +1182,8 @@ export const applyCloneOnto = (card, source, shape) => {
     cloneOf: source.name,
     printedName: card.printedName || card.name
   };
+  // Dominion Saboteur: it enters with the counters of what it copies too (enterBattlefield).
+  if (shape?.copyCounters) copied.entryCopyCounters = normalizeCounters(source);
   if(shape?.addedAbilities?.length)copied.rulesText=[copied.rulesText,...shape.addedAbilities].filter(Boolean).join('\n');
   // EDHREC cluster 332 — Flesh Duplicate: vanishing N when the copied
   // creature has none, its time counters with it.
@@ -1164,6 +1277,11 @@ export const tokenLikenessPick = (state, tokens) => {
   return best && gain(best) > 0 ? best : null;
 };
 
+/** The counters a copy enters with on top of its own, as entry overrides (Spark Double, Altered Ego). */
+const copyCounterOverrides = shape => ({
+  ...(shape?.extraCounter ? { extraCopyCounter: shape.extraCounter, ...(shape.extraCounterX ? { extraCopyCounterX: true } : {}), ...(shape.extraCounterIfCreature ? { extraCopyCounterIfCreature: true } : {}) } : {}),
+  ...(shape?.extraLoyalty ? { extraCopyLoyalty: shape.extraLoyalty } : {})
+});
 const bestCloneTarget = (candidates) => [...candidates].sort((a, b) =>
   ((Number(b.power) || 0) + (b.cmc || 0)) - ((Number(a.power) || 0) + (a.cmc || 0)))[0];
 
@@ -1223,6 +1341,12 @@ export const stampEntering = (state, card, controller, {
   // Legacy entry paths without a continuation still choose their default.
   asEntersAnswer = undefined,
   riotAnswer = undefined,
+  // Where the card came from (`{ zone, seat }`) and how many creatures convoked
+  // it, for the counts that ask (`entryCountOf`).
+  from = null, convoked = 0,
+  // Loyalty counters beyond a planeswalker's own (Spark Double): with the
+  // starting loyalty, so before the counter replacements (CR 614.1c).
+  extraLoyalty = 0,
   // The running entry ordinal, for a BATCH: each token of one mint takes its
   // own, in mint order, so the last minted is the newest. Defaults to the
   // state's counter, which is the single-entry case.
@@ -1252,8 +1376,9 @@ export const stampEntering = (state, card, controller, {
   // to its starting loyalty (Ral, Leyline Prodigy), once that is on it.
   const freshLoyalty = card?.counters?.loyalty === undefined;
   let cardToInsert = withFirstLoreCounter(withStartingDefense(withStartingLoyalty(
-    seedEnterCountersFromBoard(seedBloodthirst(seedEnterCountersX(seedWebSlingEntry(seedKickedEntry(seedEnterCounters(card), state, controller)), state, controller), state, controller), state, controller))),first);
+    seedEnterCountersFromBoard(seedBloodthirst(seedEnterCountersX(seedWebSlingEntry(seedKickedEntry(seedEnterCounters(card), state, controller)), state, controller, { from, convoked }), state, controller), state, controller))),first);
   if (freshLoyalty) cardToInsert = seedSpellLoyalty(cardToInsert, state, controller);
+  if (extraLoyalty && isPlaneswalker(cardToInsert)) cardToInsert = { ...cardToInsert, counters: { ...normalizeCounters(cardToInsert), loyalty: loyaltyOf(cardToInsert) + extraLoyalty } };
   // EDHREC cluster 389 — Solemnity: an artifact, creature, enchantment or land
   // enters with no counters (a planeswalker keeps its loyalty).
   if (Object.values(normalizeCounters(cardToInsert)).some(n => Number(n) > 0) && permanentCounterLock(state, cardToInsert)) {
@@ -1511,12 +1636,14 @@ export const stampEntering = (state, card, controller, {
   return { card: cardToInsert, logs, choice, entryOrdinal: enteredAt, rolled };
 };
 
-export const selfEntersTapped = (card) => {
+// "This creature enters tapped if it's not your turn." (Eddymurk Crab): only then.
+export const selfEntersTapped = (card, state = null, seat = null) => {
   const esc = value => String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const names = [card?.name, String(card?.name || '').split(',')[0]].filter(Boolean).map(esc);
   const self = [...names, 'this (?:creature|permanent|artifact|enchantment|land)'].join('|');
-  return new RegExp(`(?:^|[.\\n]\\s*)(?:${self})\\s+enters(?:\\s+the\\s+battlefield)?\\s+tapped\\b(?!\\s+unless)`, 'i')
-    .test(String(card?.rulesText || ''));
+  const m = new RegExp(`(?:^|[.\\n]\\s*)(?:${self})\\s+enters(?:\\s+the\\s+battlefield)?\\s+tapped\\b(?!\\s+unless)(?: if ([^.\\n]+))?`, 'i').exec(String(card?.rulesText || ''));
+  const when = m?.[1] && state && entryIfReader(m[1]);
+  return !!m && (!when || !!when(card, state, seat));
 };
 
 const entryContext = ctx => Object.fromEntries(['castEntry','entryCastFrom','auraSpellEntry','entryCastCard','autoClone','exileOnResolve','rebound','deferStateBasedActions','forceStackTriggers','deferTriggerAnnouncement','tokenEtbDepth','enteredFrom','enteredFromById'].filter(key=>ctx[key]!==undefined).map(key=>[key,ctx[key]]));
@@ -1610,7 +1737,7 @@ const preflightMutationEntries = (state,entries,mutation,effectController,ctx) =
       const temp=!!(source&&shape.untilEndOfTurn);
       if(source&&!temp)arriving=applyCloneOnto(entry.card,source,shape);
       own={...own,copyResolved:true,tapped:!!(source&&shape.tapped)||own.tapped,
-        ...(source&&shape.extraCounter?{extraCopyCounter:shape.extraCounter,...(shape.extraCounterX?{extraCopyCounterX:true}:{})}:{}),
+        ...(source?copyCounterOverrides(shape):{}),
         ...(temp?{copyUntilEndOfTurn:{source,shape}}:{})};
     }
     const card=entry.preparedCard||(own.copyUntilEndOfTurn?
@@ -1707,10 +1834,7 @@ const finishDig = (state, mut, controller, ctx) => {
   }
   const enteringIds = new Set(entering.map(c => c.instanceId)), handIds = new Set(toHand.map(p => p.card.instanceId));
   const rest = data.lookedIds.filter(id => !enteringIds.has(id) && !handIds.has(id)).map(id => byId.get(id));
-  // "Otherwise, put it into your hand" (Fecund Greenshell): a card the pick
-  // could not have taken; one it could have taken and did not stays on top.
-  const nonMatching = spec.rest.nonMatchingTo === 'hand' ? rest.filter(c => !digCardMatches(c, spec.slots[0], statics)) : [];
-  const restToHand = spec.rest.to === 'hand' ? rest : nonMatching;
+  const restToHand = spec.rest.to === 'hand' ? rest : [];
   const restStays = rest.filter(c => !restToHand.includes(c));
   const bottom = spec.rest.to === 'bottom' ? restStays : [];
   const bottomIds = new Set(bottom.map(c => c.instanceId));
@@ -1732,7 +1856,9 @@ const finishDig = (state, mut, controller, ctx) => {
   if (!picked.length) next = say(next, `${label} takes nothing ("${data.sourceName}").`);
   if (entering.length) {
     next = say(next, `${label} puts ${entering.map(c => `"${c.name}"`).join(', ')} onto the battlefield ("${data.sourceName}").`);
-    next = enterBattlefieldBatch(next, entering, side, ctx, entryOverrides);
+    // What the entries wake waits until the rest has gone too (CR 603.3b): a card
+    // drawn in between would be one of the rest, and leave the hand with it.
+    next = enterBattlefieldBatch(next, entering, side, restStays.length && !bottom.length || spec.rest.to === 'shuffle' ? { ...ctx, forceStackTriggers: true } : ctx, entryOverrides);
   }
   if (bottom.length) next = say(next, `${bottom.length} card${bottom.length === 1 ? '' : 's'} go${bottom.length === 1 ? 'es' : ''} to the bottom of ${label}'s library${spec.rest.order === 'random' ? ' in a random order' : ''}.`);
   // The graveyard through MOVE_CARD, so Rest in Peace and the graveyard
@@ -1901,7 +2027,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
             { ...state, logHistory: [...(state.logHistory || []), `"${card.name}" enters as a copy of "${best.name}"${untilNote}.`] },
             temp ? card : applyCloneOnto(card, best, shape), controller, ctx,
             { ...overrides, copyResolved: true, tapped: shape.tapped || overrides.tapped,
-              extraCopyCounter:shape.extraCounter,...(shape.extraCounterX?{extraCopyCounterX:true}:{}),
+              ...copyCounterOverrides(shape),
               ...(temp ? { copyUntilEndOfTurn: { source: best, shape } } : {}) });
           return entered;
         }
@@ -2074,6 +2200,9 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   // EDHREC cluster 179 — and whether that cast was an escape (Uro's "unless it escaped").
   const arriving = { ...scrubbed, wasCast: !!ctx.castEntry, ...(ctx.castEntry && ctx.entryCastFrom ? { castFromZone: ctx.entryCastFrom } : {}), ...(ctx.castEntry && card.escaped ? { escaped: true } : {}), ...(ctx.castEntry && card.bargained ? { bargained: true } : {}), ...(ctx.castEntry && card.isKicked ? { isKicked: true, ...(Array.isArray(card.kickedWith) ? { kickedWith: [...card.kickedWith] } : {}) } : {}), ...(ctx.castEntry && kickCountOf(card) > 0 ? { kickCount: kickCountOf(card) } : {}), ...(ctx.castEntry && card.giftPromised ? { giftPromised: card.giftPromised } : {}), ...(ctx.castEntry && card.emerged ? { emerged: true, ...(card.emergeSacrificed ? { emergeSacrificed: card.emergeSacrificed } : {}) } : {}), ...(ctx.castEntry && card.offered ? { offered: true } : {}), ...(ctx.castEntry && card.prowled ? { prowled: true } : {}), ...(ctx.castEntry && card.freerun ? { freerun: true } : {}), ...(convergeColors !== undefined ? { convergeColors } : {}), ...(ctx.castEntry && card.surged ? { surged: true } : {}), ...(ctx.castEntry && card.spectacled ? { spectacled: true } : {}), ...(ctx.castEntry && card.sneaked ? { sneaked: true } : {}), ...(ctx.castEntry && card.webSlung ? { webSlung: true, ...(card.webSlingReturned ? { webSlingReturned: card.webSlingReturned } : {}) } : {}), ...(ctx.castEntry && card.evidenceCollected ? { evidenceCollected: true } : {}), ...(ctx.castEntry && card.beheld ? { beheld: true, ...(card.beheldSubtype ? { beheldSubtype: card.beheldSubtype } : {}) } : {}), ...(ctx.castEntry && card.additionalCostPaid ? { additionalCostPaid: true } : {}), ...(ctx.castEntry && !card.isCopy && Number(card.castManaSpent) > 0 ? { entryManaSpent: Number(card.castManaSpent) } : {}), ...(tappedBy ? { tapped: true } : {}),
     ...(overrides.entryAddedTypes?{permanentAddedTypes:[...overrides.entryAddedTypes]}:{}),
+    ...(overrides.entryAddedColors?{permanentAddedColors:[...overrides.entryAddedColors]}:{}),
+    // The printed line of a card that entered as something less, for the zone it leaves to (vanilla.js restorePrinted).
+    ...(overrides.typeLineSetFrom?{typeLineSetFrom:overrides.typeLineSetFrom}:{}),
     ...(overrides.unearthed?{unearthed:{...overrides.unearthed},permanentKeywords:['haste']}:{}),
     // EDHREC cluster 555 — "If that creature would leave the battlefield, exile
     // it instead of putting it anywhere else." (From the Catacombs): unearth's
@@ -2093,14 +2222,17 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   // only) and, above it, freshOnEntry's CR 400.7 scrub.
   const entryCounters={...normalizeCounters(arriving)};
   for(const [name,count] of Object.entries(overrides.entryCounters||{}))entryCounters[name]=(entryCounters[name]||0)+count;
+  // "If it enters as a creature, it enters with an additional +1/+1 counter on it." (Teferi's Time Twist)
+  if(overrides.creatureCounters&&/\bcreature\b/i.test(String(arriving.typeLine||'')))for(const [name,count] of Object.entries(overrides.creatureCounters))entryCounters[name]=(entryCounters[name]||0)+count;
   // EDHREC cluster 391 — a put's counters on an artifact (Oviya, Automech Artisan).
   if(overrides.putRiders?.artifactCounters&&/\bartifact\b/i.test(String(arriving.typeLine||'')))entryCounters['+1/+1']=(entryCounters['+1/+1']||0)+overrides.putRiders.artifactCounters;
   // EDHREC cluster 270 — Summon: Fenrir's "that creature enters with an
   // additional +1/+1 counter on it": the stamp its cast took (engine/nextCast.js).
   if(ctx.castEntry)for(const [name,count] of Object.entries(card.nextCastCounters||{}))entryCounters[name]=(entryCounters[name]||0)+(Number(count)||0);
   // EDHREC cluster 363 — Altered Ego's X additional counters: the X its cast paid.
-  if(overrides.extraCopyCounter)entryCounters[overrides.extraCopyCounter]=(entryCounters[overrides.extraCopyCounter]||0)+
+  if(overrides.extraCopyCounter&&(!overrides.extraCopyCounterIfCreature||/\bcreature\b/i.test(String(arriving.typeLine||''))))entryCounters[overrides.extraCopyCounter]=(entryCounters[overrides.extraCopyCounter]||0)+
     (overrides.extraCopyCounterX?(ctx.castEntry?Math.max(0,Number(card.xValue)||0):0):1);
+  for(const [name,count] of Object.entries(card.entryCopyCounters||{}))entryCounters[name]=(entryCounters[name]||0)+(Number(count)||0);
   // EDHREC cluster 221 — devour's counters, before the CR 614.1c pass.
   if (devouredCount > 0) entryCounters['+1/+1'] = (entryCounters['+1/+1'] || 0) + devour.amount * devouredCount;
   // EDHREC cluster 560 — amplify's counters, before the CR 614.1c pass.
@@ -2112,11 +2244,11 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
     ...(timesKicked !== undefined ? { timesKicked } : {}),
     ...(castColorsSpent !== undefined ? { castColorsSpent } : {}),
     ...(grantedBloodthirst !== undefined ? { grantedBloodthirst } : {}),
-    counters: entryCounters,
+    counters: entryCounters, ...(card.entryCopyCounters ? { entryCopyCounters: undefined } : {}),
     // EDHREC — an opponent's enters-tapped static wins over the fresh default.
     tapped: overrides.tapped !== undefined ? overrides.tapped : !!tappedBy,
     summoningSickness: overrides.summoningSickness !== undefined ? overrides.summoningSickness : true
-  }, controller, { asEntersAnswer: overrides.asEntersAnswer,riotAnswer:overrides.riotAnswer, ordinal: state.entryOrdinal });
+  }, controller, { asEntersAnswer: overrides.asEntersAnswer,riotAnswer:overrides.riotAnswer, extraLoyalty: overrides.extraCopyLoyalty || 0, ordinal: state.entryOrdinal, from: enteredFromOf(ctx, card), convoked: ctx.castEntry ? (card.convokedBy || []).length : 0 });
   let cardToInsert = stamped.card;
   const entryRolled = stamped.rolled;
   const dashId = dashed ? generateInstanceId('dash') : null;
@@ -2134,6 +2266,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   const putRiders = overrides.putRiders || null;
   const putId = putRiders?.departure ? generateInstanceId('put') : null;
   if (putRiders?.haste) cardToInsert = { ...cardToInsert, putHaste: true };
+  if (putRiders?.hasteThisTurn) cardToInsert = { ...cardToInsert, haste: true, tempGrants: [...new Set([...(cardToInsert.tempGrants || []), 'haste'])] };
   if (putRiders?.putBy) cardToInsert = { ...cardToInsert, putBy: putRiders.putBy };
   if (putId) cardToInsert = { ...cardToInsert, putId };
   // EDHREC cluster 124 — ninjutsu: the card enters attacking whom the
@@ -2148,10 +2281,13 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
       ...(card.sneakDefender.walkerId ? { attackingWalkerId: card.sneakDefender.walkerId } : {}), blockedBy: [] };
   if (overrides.enterAttacking?.defender) cardToInsert = { ...cardToInsert, attacking: true, attackingPlayer: overrides.enterAttacking.defender,
     ...(overrides.enterAttacking.walkerId ? { attackingWalkerId: overrides.enterAttacking.walkerId } : {}), blockedBy: [] };
+  // CR 400.7 — what is still attached to, blocking, blocked by or aimed at the
+  // earlier existence of this card has nothing to do with the object entering now.
+  const released = releaseFormerObject(state, cardToInsert.instanceId);
   let updated = {
-    ...state,
+    ...released,
     entryOrdinal: stamped.entryOrdinal,
-    [fieldKey]: [...(state[fieldKey] || []), cardToInsert]
+    [fieldKey]: [...(released[fieldKey] || []), cardToInsert]
   };
   // EDHREC cluster 534 — "If it's neither day nor night, it becomes day as
   // this creature enters." (The Celestus, Vadrik): part of entering, so no
@@ -2217,7 +2353,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   // name, or a self-pronoun — the same discriminator abilityTriggers.js uses to
   // decide a trigger is about its own source.
   if (!cardToInsert.tapped && !(card.typeLine || '').toLowerCase().includes('land')) {
-    if (selfEntersTapped(card)) {
+    if (selfEntersTapped(cardToInsert, state, seat)) {
       cardToInsert = { ...cardToInsert, tapped: true };
       updated = { ...updated, [fieldKey]: (updated[fieldKey] || []).map(c =>
         c.instanceId === cardToInsert.instanceId ? cardToInsert : c) };
@@ -2282,6 +2418,20 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
 export const finishEntryEvents = (state, cardToInsert, controller, entryRolled, evoked, ctx) => {
   let updated = state;
   if (/\bland\b/i.test(effectiveTypeLine(cardToInsert,computeStatics(updated)))) updated = fireLandfall(updated, controller, ctx, cardToInsert);
+  // The door a Room was cast by is unlocked as it enters, and "When you unlock
+  // this door" triggers for that too (CR 709.5d, 709.5h).
+  if (isRoom(cardToInsert)) unlockedDoors(cardToInsert).forEach(door => {
+    updated = emitEvent(updated, { type: 'doorUnlocked', controller, subject: cardToInsert, payload: { door, doorText: doorFace(cardToInsert, door)?.rulesText || '' } }, ctx).state; });
+  // 0.7.19 — the entry roll is a ROLL, and "whenever you roll one or more dice"
+  // watches it (Barbarian Class, Vrondiss). Emitted here rather than beside the
+  // seeding above because the permanent has to be on the battlefield before any
+  // trigger reads the board, which is the same ordering fireLandfall keeps. Zero
+  // dice emit nothing: no roll happened.
+  if (entryRolled > 0) {
+    updated = emitEvent(updated, { type: 'diceRolled', controller }, ctx).state;
+  }
+
+  updated = fireEtb(updated, cardToInsert, controller, ctx);
   // 0.6.2 G5 — Squad. The keyword's ETB ("create that many tokens that are
   // copies of it") has no printed clause to compile: it lives entirely in
   // reminder text, which the compiler strips. The count was chosen and PAID
@@ -2297,6 +2447,10 @@ export const finishEntryEvents = (state, cardToInsert, controller, entryRolled, 
   // separate enters trigger (Devastator's "destroy up to one artifact") does
   // not repeat it. Squad is not the place to change how every token in the
   // engine enters.
+  //
+  // After the permanent's own entry was announced (CR 702.157a, 702.175a: the
+  // copies come from a trigger): made before it, a copy of "Whenever another
+  // creature you control enters" heard the very creature it is a copy of.
   const squadCount = Math.max(0, parseInt(cardToInsert.squadCount, 10) || 0);
   if (squadCount > 0) {
     const copyBase = { ...cardToInsert };
@@ -2304,25 +2458,18 @@ export const finishEntryEvents = (state, cardToInsert, controller, entryRolled, 
     // 0.7.1 Q1 — through the shared minter.
     // EDHREC cluster 171 — Offspring's copy is a 1/1.
     const spec = tokenCopySpec(copyBase, { controller, amount: squadCount });
+    // The triggers waiting were aimed before the copies came (CR 603.3d):
+    // Splash Lasher's tap cannot be meant for its own offspring.
+    updated.stack = (updated.stack || []).map(i => i.card?.isTrigger && i.card.ability && i.card.ability.aimedUpTo === undefined
+      ? { ...i, card: { ...i.card, ability: { ...i.card.ability, aimedUpTo: updated.entryOrdinal || 0 } } } : i);
     updated = applyMutations(updated,
       [isOffspring(cardToInsert) ? { ...spec, power: '1', toughness: '1', offspringCopy: true } : spec], controller, ctx);
     updated.logHistory = [...updated.logHistory,
       `[Squad] "${copyBase.name}" enters with ${squadCount} squad payment(s) — ${squadCount} token copy(ies) created.`];
   }
-
-  // 0.7.19 — the entry roll is a ROLL, and "whenever you roll one or more dice"
-  // watches it (Barbarian Class, Vrondiss). Emitted here rather than beside the
-  // seeding above because the permanent has to be on the battlefield before any
-  // trigger reads the board, which is the same ordering fireLandfall keeps. Zero
-  // dice emit nothing: no roll happened.
-  if (entryRolled > 0) {
-    updated = emitEvent(updated, { type: 'diceRolled', controller }, ctx).state;
-  }
-
-  updated = fireEtb(updated, cardToInsert, controller, ctx);
   const entryCounters = normalizeCounters(cardToInsert)['+1/+1'] || 0;
   if(entryCounters>0)updated=emitEvent(updated,{type:'countersPlaced',subject:cardToInsert,controller,
-    payload:{counterType:'+1/+1',amount:entryCounters}},{...ctx,deferTriggerAnnouncement:true}).state;
+    payload:{counterType:'+1/+1',amount:entryCounters,by:asSeat(controller,'ai')}},{...ctx,deferTriggerAnnouncement:true}).state;
   // 0.6.5 K4 — CR 714.2b. The first lore counter was stamped on above, so
   // chapter I is already the live one; this is the event that puts it on the
   // stack. AFTER fireEtb, because a Saga's own ETB and its chapter I are
@@ -2383,7 +2530,7 @@ export const prepareBattlefieldBatch = (state,cards,controller,ctx={},overrides=
       const temporary=!!(source&&shape.untilEndOfTurn);
       if(source&&!temporary)card=applyCloneOnto(original,source,shape);
       own={...own,copyResolved:true,tapped:source&&shape.tapped?true:own.tapped,
-        ...(source&&shape.extraCounter?{extraCopyCounter:shape.extraCounter,...(shape.extraCounterX?{extraCopyCounterX:true}:{})}:{}),
+        ...(source?copyCounterOverrides(shape):{}),
         ...(temporary?{copyUntilEndOfTurn:{source,shape}}:{})};
     }
     const prepared=own.copyUntilEndOfTurn
@@ -2501,6 +2648,8 @@ const wipeFilterMatcher = (state, filter, statics) => (c) => {
   if (filter.excludeIds && filter.excludeIds.includes(c.instanceId)) return false;
   if (filter.multicolored && cardColors(c, statics).size < 2) return false;
   if (filter.monocolored && cardColors(c, statics).size !== 1) return false;
+  if (filter.ofColor && !cardColors(c, statics).has(filter.ofColor)) return false;
+  if (filter.notColor && cardColors(c, statics).has(filter.notColor)) return false;
   if (filter.nontoken && c.isToken) return false;
   if (filter.types && filter.types.length > 0) {
     const tl = effectiveTypeLine(c, statics).toLowerCase();
@@ -2578,7 +2727,7 @@ export const wipeTakes = (state, mut, controller) => {
   if (!mut || !['DESTROY_ALL', 'SACRIFICE_ALL'].includes(mut.type)) return [];
   const statics = computeStatics(state), filter = mut.filter || {};
   const matches = wipeFilterMatcher(state, filter, statics);
-  const regenerates = c => mut.type !== 'SACRIFICE_ALL' && !mut.exile && canRegenerate(c, mut.noRegeneration);
+  const regenerates = c => mut.type !== 'SACRIFICE_ALL' && !mut.exile && (canRegenerate(c, mut.noRegeneration) || shieldCountersOn(c) > 0);
   return seatsNamedBy(state, filter.side, controller).flatMap(side => (state[zoneKey(side, 'Battlefield')] || [])
     .filter(c => matches(c) && !wipeSurvivor(c, mut, statics) && !regenerates(c)).map(card => ({ card, side })));
 };
@@ -2603,12 +2752,14 @@ const carryCasualties = (rest, records) => (!records.length ? rest : (rest || []
 // event per seat that lost cards; a nested batch is inside the outer one's
 // comparison and announces nothing. Watched only while a permanent listens.
 let graveyardWatch = false;
-const graveyardLeaveListened = state => allOf(state, 'Battlefield').some(c => !c.phasedOut && /\bleave your graveyard\b/i.test(c.rulesText || ''));
+const graveyardLeaveListened = state => allOf(state, 'Battlefield').some(c => !c.phasedOut &&
+  (/\bleave your graveyard\b/i.test(c.rulesText || '') || GRAVEYARD_CARD_LISTENER.test(c.rulesText || '')));
 export const announceGraveyardLeft = (before, after, ctx = {}) => {
   let next = after;
   for (const seat of seatsOf(before)) {
     const now = new Set((after?.[zoneKey(seat, 'Graveyard')] || []).map(c => c.instanceId));
     const gone = (before[zoneKey(seat, 'Graveyard')] || []).filter(c => !now.has(c.instanceId));
+    for (const card of gone) next = emitEvent(next, { type: 'graveyardCardLeft', controller: seat, subject: card, payload: {} }, { ...ctx, forceStackTriggers: true }).state;
     if (gone.length) next = emitEvent(next, { type: 'graveyardLeft', controller: seat,
       payload: { count: gone.length, creatureCount: gone.filter(c => /\bcreature\b/i.test(c.typeLine || '')).length,
         // EDHREC cluster 446 — and the artifact cards (Imotekh the Stormlord).
@@ -2622,18 +2773,9 @@ export const announceGraveyardLeft = (before, after, ctx = {}) => {
 // departure funnel) writes each permanent that left and whether it died, and
 // the batch announces one leftBatch per controller. A nested batch writes to
 // the open ledger. Opened only while a permanent listens.
-const announceLeftBatch = (out, ctx = {}) => {
-  if (!out || !Array.isArray(out.departureLedger)) return out;
-  const { departureLedger: left, ...rest } = out;
-  let next = rest;
-  for (const seat of [...new Set(left.map(item => item.controller))]) next = emitEvent(next, { type: 'leftBatch', controller: seat,
-    payload: { left: left.filter(item => item.controller === seat) } }, { ...ctx, forceStackTriggers: true }).state;
-  return next;
-};
 export const applyMutations = (state, mutations, controller, ctx = {}) => {
-  if (state && !state.departureLedger && leaveBatchListened(state))
-    return announceLeftBatch(applyGraveyardWatched({ ...state, departureLedger: [] }, mutations, controller, ctx), ctx);
-  return applyGraveyardWatched(state, mutations, controller, ctx);
+  return aimAfterSpell(state, ctx.deferSpellDisposal ? null : ctx.resolvingCard, from => asOneDeparture(from, ctx, open => applyGraveyardWatched(open, mutations, controller, ctx)),
+    { defer: !!ctx.deferTriggerAnnouncement });
 };
 const applyGraveyardWatched = (state, mutations, controller, ctx = {}) => {
   if (graveyardWatch || !state || !graveyardLeaveListened(state)) return applyMutationsInner(state, mutations, controller, ctx);
@@ -2666,6 +2808,22 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
   const { resolvingCard = null } = ctx;
   let updated = updateEnduringStory(updateCityBlessing({ ...state },resolvingCard,controller));
   const logs = [...updated.logHistory];
+  // "Put a +1/+1 counter on each creature you control" with hundreds of them:
+  // from the tenth in a row on, one line that names their number.
+  // What is said before each of them (a replacement: "1 becomes 2") is there once.
+  let row = null;
+  // A card lying face down in exile is not named.
+  const inLog = c => c.faceDown && !c.faceDownFront ? 'a face-down card' : `"${c.name}"`;
+  const notePlaced = (words, card) => {
+    const between = row ? logs.slice(row.end) : [];
+    const goesOn = row?.words === words && logs[row.at] === row.first && logs[row.end - 1] === row.last &&
+      between.every((line, i) => String(line).startsWith('[Replacement]') && line === logs[row.at - between.length + i]);
+    if (!goesOn) row = { words, count: 0, at: logs.length };
+    row.count++;
+    if (row.count >= 10) logs.splice(row.at);
+    logs.push(row.count >= 10 ? `${words} ${row.count} cards.` : `${words} ${inLog(card)}.`);
+    Object.assign(row, { first: logs[row.at], last: logs[logs.length - 1], end: logs.length });
+  };
   const movedCardIds = new Set();
   // 0.8.4 S18 — "Exile Teferi's Protection": the resolving spell asked to be
   // exiled instead of binned; read by the disposal fallback below.
@@ -2701,6 +2859,21 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
       logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
     }
   };
+  // CR 903.9b — `cards` on their way to a hand or a library: the commanders
+  // among them that go to the command zone instead are sent there, the rest
+  // come back (one whose owner has chosen, with that choice). Of a merged
+  // permanent only the commander card may go there (CR 725.3); its other
+  // cards come back too.
+  const pastCommandZone = (cards, to, hint) => cards.filter(Boolean).flatMap(card => {
+    const home = commanderDestination(updated, card, to, hint);
+    if (home.to === to && !home.settled) return [card];
+    const pieces = splitMerged(card);
+    if (home.to === to) return pieces.map(piece => markCommanderHome(piece, to));
+    const going = pieces.find(piece => piece.isCommander) || card, key = zoneKey(ownerOf(going, hint), 'CommandZone');
+    updated[key] = updateCommander(updated[key], going, { inZone: true });
+    logs.push(commanderHomeLine(going, to));
+    return pieces.filter(piece => piece !== going);
+  });
   const damageHits = [];
   const damageSource = mut => {
     const snapshot = mut.sourceCard || resolvingCard?.originalCard || resolvingCard || null;
@@ -2788,7 +2961,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
     // Deck D — an AI seat's empty-library replacement is answered here and
     // now (the resumer settles it and draws what was still owed); a human's
     // stays parked and halts this batch below, exactly like the reveal.
-    updated = answerAiDrawPark(updated, ctx);
+    updated = answerAiDrawPark(updated, {...ctx, midResolution:true});
     logs.push(...updated.logHistory); updated = {...updated, logHistory:[]};
   };
 
@@ -2848,7 +3021,10 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const host=findPermanent(updated,mut.hostId)?.card,aura=findPermanent(updated,mut.auraId);
           if(!host||!aura||host.phasedOut){logs.push(`"${mut.sourceName||'The Aura'}" has nothing to attach to.`);break;}
           const auraKey=zoneKey(aura.seat,'Battlefield');
-          updated[auraKey]=(updated[auraKey]||[]).map(c=>{if(c.instanceId!==mut.auraId)return c;const attached={...c,attachedTo:host.instanceId,attachedToName:host.name};delete attached.attachedToPlayer;delete attached.attachRefused;return attached;});
+          updated[auraKey]=(updated[auraKey]||[]).map(c=>{if(c.instanceId!==mut.auraId)return c;const attached={...c,attachedTo:host.instanceId,attachedToName:host.name};delete attached.attachedToPlayer;delete attached.attachRefused;
+            // "It becomes an Aura with …" (Necromancy): from here on it has the subtype (CR 205.1b).
+            if(BECOMES_AURA.test(String(c.rulesText||'').toLowerCase())&&!(c.permanentAddedTypes||[]).includes('Aura'))attached.permanentAddedTypes=[...(c.permanentAddedTypes||[]),'Aura'];
+            return attached;});
           logs.push(`"${aura.card.name}" is attached to "${host.name}".`);
           break;
         }
@@ -3100,11 +3276,11 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const destController = to === 'battlefield'
             ? (override || ownerOf(foundCard, ownerHint))
             : ownerOf(foundCard, ownerHint);
-          let entryOverrides={tapped,summoningSickness,...(mut.entryCounters?{entryCounters:mut.entryCounters}:{}),
+          let entryOverrides={tapped,summoningSickness,...(mut.entryCounters?{entryCounters:mut.entryCounters}:{}),...(mut.creatureCounters?{creatureCounters:mut.creatureCounters}:{}),
             // EDHREC cluster 59 — the human's put pick arrives as a MOVE_CARD
             // carrying the put riders (Sneak Attack's haste and end-step sacrifice).
             ...(mut.putRiders?{putRiders:mut.putRiders}:{}),
-            ...(mut.entryAddedTypes?{entryAddedTypes:mut.entryAddedTypes}:{}),...(mut.unearthed?{unearthed:mut.unearthed}:{}),
+            ...(mut.entryAddedTypes?{entryAddedTypes:mut.entryAddedTypes}:{}),...(mut.entryAddedColors?{entryAddedColors:mut.entryAddedColors}:{}),...(mut.unearthed?{unearthed:mut.unearthed}:{}),
             ...(mut.leavesToExile?{leavesToExile:mut.leavesToExile}:{})};
           if(to==='battlefield'){
             const resolving=foundZone==='stack'||foundZone==='resolving';
@@ -3187,6 +3363,10 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               updated[foundZone]=updated[foundZone].map(c=>c.instanceId===foundCard.instanceId?regenerateCard(c):c);
               logs.push(`"${foundCard.name}" regenerates instead of being destroyed.`); break;
             }
+            if (shieldCountersOn(foundCard) > 0) {
+              updated[foundZone]=updated[foundZone].map(c=>c.instanceId===foundCard.instanceId?spendShieldCounter(c):c);
+              logs.push(`A shield counter is removed from "${foundCard.name}" instead of it being destroyed.`); break;
+            }
             // EDHREC cluster 171 — umbra armor: the Aura is destroyed instead.
             const umbra = umbraArmorFor(updated, foundCard);
             if (umbra) {
@@ -3224,6 +3404,12 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             // on the exiled card only, never on the departure snapshot.
             deathMarks=deathExileCard(updated,foundCard,zoneSide);
           }
+          // CR 903.9b — its owner may put a commander into the command zone
+          // instead (engine/commanderHome.js), before anything has moved.
+          let insteadOf=mut.insteadOf;
+          const home=fromZone?.zone.toLowerCase()===to?{to,settled:false}:commanderDestination(updated,foundCard,to,ownerHint);
+          const replaced=home.to!==to; // then one line says where it went, not two
+          if(replaced){logs.push(commanderHomeLine(foundCard,to));insteadOf=to;to=home.to;}
           if (foundZone && foundZone !== 'resolving') {
             if (foundZone === 'stack') {
               updated.stack = updated.stack.filter((_, idx) => idx !== foundIndex);
@@ -3253,13 +3439,13 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             // goes home (CR 725.3); its other cards go where the effect sent
             // the permanent (`insteadOf`, the zone the command zone replaced).
             if (fromZone?.zone === 'Battlefield' && foundCard.mergedCards) {
-              const elsewhere = ['library', 'hand', 'exile'].includes(mut.insteadOf) ? mut.insteadOf : 'graveyard';
+              const elsewhere = ['library', 'hand', 'exile'].includes(insteadOf) ? insteadOf : 'graveyard';
               for (const piece of splitMerged(foundCard)) {
                 const owner = ownerOf(piece, destController);
                 if (piece.isCommander) {
                   const ownCz = zoneKey(owner, 'CommandZone');
                   updated[ownCz] = updateCommander(updated[ownCz], piece, { inZone: true });
-                  logs.push(`Commander "${piece.name}" returns to ${labelFor(owner)}'s Command Zone.`);
+                  if (!replaced) logs.push(`Commander "${piece.name}" returns to ${labelFor(owner)}'s Command Zone.`);
                   continue;
                 }
                 const key = zoneKey(owner, elsewhere[0].toUpperCase() + elsewhere.slice(1)), pile = updated[key] || [];
@@ -3269,7 +3455,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               }
             } else {
               updated[czKey] = updateCommander(updated[czKey],foundCard,{inZone:true});
-              logs.push(`Commander "${foundCard.name}" returns to ${labelFor(destController)}'s Command Zone.`);
+              if (!replaced) logs.push(`Commander "${foundCard.name}" returns to ${labelFor(destController)}'s Command Zone.`);
             }
           } else if (to === 'battlefield') {
             const currentLogs = logs.splice(0, logs.length); // hand logs to enterBattlefield chain
@@ -3321,7 +3507,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               // EDHREC cluster 131 — a new object is no Ring-bearer (CR 400.7).
               if (fromZone?.zone === 'Battlefield' && unattached.ringBearer) { unattached = { ...unattached }; delete unattached.ringBearer; }
               const markedCard = deathMarks && to === 'exile'
-                ? { ...unattached, ...Object.fromEntries(['counters', 'replacementCounters', 'exiledWith', 'exiledWithName', 'replacementGain', 'replacementToken'].filter(k => k in deathMarks).map(k => [k, deathMarks[k]])) }
+                ? { ...unattached, ...Object.fromEntries(['counters', 'replacementCounters', 'exiledWith', 'exiledWithName', 'castPermission', 'replacementGain', 'replacementToken'].filter(k => k in deathMarks).map(k => [k, deathMarks[k]])) }
                 : unattached;
               // EDHREC cluster 188 — Squee, the Immortal: "You may cast this card
               // … from exile" — its owner's standing permission, stamped as it lands.
@@ -3338,7 +3524,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               const placedCard = to === 'exile' && mut.hiddenAway ? hiddenAwayCard(countedCard, mut.hiddenAway.sourceId, mut.hiddenAway.by) : countedCard;
               // EDHREC cluster 551 — a merged permanent is its cards in the new
               // zone at once, each on its own (CR 725.3, engine/mutate.js).
-              const placedCards = fromZone?.zone === 'Battlefield' && placedCard.mergedCards ? splitMerged(placedCard) : [placedCard];
+              const placedCards = (fromZone?.zone === 'Battlefield' && placedCard.mergedCards ? splitMerged(placedCard) : [placedCard])
+                .map(c => (home.settled ? markCommanderHome(c, to) : c));
               const splitLine = mergedSplitNote(placedCard, placedCards, to);
               // 0.7.19 — a NUMERIC position is a depth: "just beneath the top N
               // cards of that library" (Underdark Rift). Read here rather than
@@ -3443,8 +3630,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         }
 
         // EDHREC — Amass (CR 701.47): put N +1/+1 counters on an Army the
-        // controller controls, minting a 0/0 black Zombie Army token first
-        // when there is none; the Army becomes the amassed type too. The
+        // controller controls, minting a 0/0 black Army token of the amassed
+        // type first when there is none ("amass Orcs 1" an Orc Army, CR
+        // 701.47a); the Army becomes the amassed type too. The
         // counters go through the CR 614.1c layer (a Doubling Season doubles
         // them) exactly as an ADD_COUNTER would.
         case 'AMASS': {
@@ -3455,8 +3643,11 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const isArmy = c => !c.phasedOut && /\bArmy\b/i.test(String(c.typeLine || ''));
           let army = (updated[fKey] || []).find(isArmy);
           if (!army) {
+            // The token is of the amassed subtype (CR 701.47a): "Amass Orcs"
+            // makes an Orc Army, never a Zombie one.
+            const kin = word ? word[0].toUpperCase() + word.slice(1).toLowerCase() : 'Zombie';
             updated = beginTokenCreation({ ...updated, logHistory: logs.splice(0, logs.length) },
-              [{ type: 'CREATE_TOKEN', controller: seat, amount: 1, name: 'Zombie Army Token', typeLine: 'Token Creature — Zombie Army', power: '0', toughness: '0', color: 'black' }], seat, ctx);
+              [{ type: 'CREATE_TOKEN', controller: seat, amount: 1, name: `${kin} Army Token`, typeLine: `Token Creature — ${kin} Army`, power: '0', toughness: '0', color: 'black' }], seat, ctx);
             logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
             army = [...(updated[fKey] || [])].reverse().find(c => c.isToken && isArmy(c));
           }
@@ -3609,7 +3800,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const returning = (updated[graveKey] || []).filter(wanted);
           const ids = new Set(returning.map(c => c.instanceId));
           updated[graveKey] = (updated[graveKey] || []).filter(c => !ids.has(c.instanceId));
-          updated[handKey] = [...(updated[handKey] || []), ...returning.map(leaveGraveyard)];
+          updated[handKey] = [...(updated[handKey] || []), ...pastCommandZone(returning.map(leaveGraveyard), 'hand', seat)];
           const name = mut.sourceName ? `"${mut.sourceName}": ` : '';
           logs.push(returning.length
             ? `${name}${labelFor(seat)} returns ${returning.map(c => `"${c.name}"`).join(', ')} from their graveyard to their hand.`
@@ -3753,7 +3944,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             ...(mut.from === 'graveyard' && mut.graveyardObjectId != null ? { graveyardObjectId: mut.graveyardObjectId } : {}),
             sourceName: mut.sourceName || 'Delayed return', after: endStepKeyOf(updated, seat), ...(mut.tapped ? { tapped: true } : {}),
             // EDHREC cluster 240 — Parting Gust's +1/+1 counter on the return.
-            ...(mut.entryCounters ? { entryCounters: { ...mut.entryCounters } } : {}),
+            ...(mut.entryCounters ? { entryCounters: { ...mut.entryCounters } } : {}), ...(mut.creatureCounters ? { creatureCounters: { ...mut.creatureCounters } } : {}),
+            // "at the beginning of that player's next end step" (The Eternal Wanderer): the owner's.
+            ...(mut.ownersEnd && mut.owner ? { endOf: mut.owner } : {}),
             // EDHREC cluster 312 — Gift of Immortality's Aura, attached to its creature.
             ...(mut.attachedTo ? { attachedTo: mut.attachedTo } : {}),
             // EDHREC cluster 367 — Marchesa's "under your control".
@@ -3762,7 +3955,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             ...(mut.transformed ? { transformed: true } : {}),
             // EDHREC cluster 400 — Phelia's counter when the card comes back under its controller.
             ...(mut.sourceCounters ? { sourceCounters: { ...mut.sourceCounters } } : {}) }];
-          logs.push(`${mut.sourceName ? `"${mut.sourceName}"` : 'It'} returns at the beginning of the next end step.`);
+          logs.push(`${mut.sourceName ? `"${mut.sourceName}"` : 'It'} returns at the beginning of ${mut.ownersEnd ? "its owner's" : 'the'} next end step.`);
           break;
         }
         // EDHREC cluster 182 — Arcane Lighthouse: until the turn changes, the
@@ -4168,7 +4361,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         // counter on each Plant you control", Insidious Roots), emitted live.
         case 'EMIT_ATOMS_LIVE': {
           const who = mut.controller || controller;
-          const live = toMutations({ effects: mut.effects || [] }, { controller: who, sourceCard: mut.sourceCard || null, state: updated });
+          const live = toMutations({ effects: mut.effects || [] }, { controller: who, sourceCard: mut.sourceCard || null, state: updated, ...(mut.targetId ? { targetId: mut.targetId } : {}) });
           if (!live.length) break;
           const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
           updated = applyMutations(withLogs, live, who, { ...ctx, resolvingCard: null });
@@ -4223,7 +4416,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           if (mut.from === 'battlefield') logs.push(`"${name}": ${labelFor(who)} chooses ${picks.map(c => `"${c.name}"`).join(' and ')}.`);
           const then = mut.from === 'battlefield'
             ? picks.flatMap(c => toMutations({ effects: mut.effects || [] }, { controller: who, sourceCard: mut.sourceCard || null, state: updated, targetId: c.instanceId, subject: c }))
-            : picks.map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: mut.to, controller: who }));
+            : picks.map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: mut.to, controller: who, ...(mut.tapped ? { tapped: true } : {}) }));
           updated = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) }, then, who, deferred);
           logs.push(...(updated.logHistory || []));
           updated = { ...updated, logHistory: [] };
@@ -4278,13 +4471,13 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const statics = computeStatics(updated), picks = [...(mut.picks || [])];
           let asked = false;
           for (const seat of apnapOrder(updated)) {
-            if (picks.some(p => p.seat === seat)) continue;
-            const pool = sacrificePool(updated[zoneKey(seat, 'Battlefield')], mut.filter || 'creature', { staticsMap: statics });
+            if (picks.some(p => p.seat === seat) || mut.seats && !mut.seats.includes(seat)) continue;
+            const pool = sacrificePool(updated[zoneKey(seat, 'Battlefield')], mut.filter || 'creature', { staticsMap: statics, greatest: mut.greatest || null, state: updated });
             if (!pool.length) continue;
             if (pool.length > 1 && !ctx.answerByPolicy && seatIsHuman(updated, seat) && !updated.pendingCardPick && !updated.pendingResolutionChoice && !updated.pendingAsEntersChoice) {
               updated.pendingResolutionChoice = { type: 'resolutionChoice', kind: 'cards', cards: pool, min: 1, max: 1,
                 controller: seat, who: seat, audience: seat, sourceCardName: name, choiceLabel: 'sacrifice a creature',
-                prompt: `"${name}": each player sacrifices a creature of their choice — choose yours.`, resumeKey: 'modeStep', remainingSeats: [], answers: [],
+                prompt: `"${name}": ${mut.greatest ? 'you sacrifice a creature with the greatest power among those you control' : 'each player sacrifices a creature of their choice'} — choose yours.`, resumeKey: 'modeStep', remainingSeats: [], answers: [],
                 payload: { controller: seat, mutation: { ...mut, picks }, stage: generateInstanceId('modeStep'), continuations: [], previousStack: state.stack || [], sourceName: name } };
               asked = true;
               break;
@@ -4359,7 +4552,13 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             ? `${name}: nothing was ${casualtyWord(mut.xFrom)} this way${kept.length ? '.' : ' — no effect.'}`
             : `${name}: X=0${kept.length ? '.' : ' — no effect.'}`);
           if (!kept.length) break;
-          const sized = kept.map(p => ({ ...p.mutation, ...Object.fromEntries(Object.entries(p.scale || {}).map(([field, unit]) => [field, unit * Math.max(0, x) + 0])) }));
+          // A player still to be chosen ("deals damage equal to its power to
+          // target opponent", Caldera Pyremaw): the effect waits in the
+          // question and takes the count with it.
+          const count = Math.max(0, x), counted = a => (a?.xUnit
+            ? { ...a, xUnit: false, xFrom: null, ...Object.fromEntries(['amount', 'power', 'toughness'].filter(f => a[f] === 'X').map(f => [f, count])) } : a);
+          const sized = kept.map(p => ({ ...p.mutation, ...Object.fromEntries(Object.entries(p.scale || {}).map(([field, unit]) => [field, unit * count + 0])),
+            ...(p.mutation.type === 'CHOOSE_PLAYER' && p.mutation.payload?.atoms ? { payload: { ...p.mutation.payload, atom: counted(p.mutation.payload.atom), atoms: p.mutation.payload.atoms.map(counted) } } : {}) }));
           const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
           updated = applyMutations(withLogs, sized, who, { ...ctx, resolvingCard: null });
           logs.push(...(updated.logHistory || []));
@@ -4480,11 +4679,11 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             if (lock) { logs.push(`Counters can't be put on "${onField.card.name}" ("${lock.name}").`); break; } }
           const timestamp=countAmt>0&&KEYWORD_COUNTERS.has(type)?nextEffectTimestamp(updated):null;
           if(timestamp)updated.entryOrdinal=timestamp;
-          let hit = false;
+          let hit = null;
           for (const zone of [...battlefieldKeys(updated),...liveSeats(updated).map(s=>zoneKey(s,'Exile'))]) {
             updated[zone] = (updated[zone] || []).map(c => {
               if (c.instanceId === cardId) {
-                hit = true;
+                hit = c;
                 const counters = { ...normalizeCounters(c) };
                 counters[type] = (counters[type] || 0) + countAmt;
                 return { ...c, counters, ...(timestamp?{counterTimestamps:{...c.counterTimestamps,[type]:timestamp}}:{}) };
@@ -4492,7 +4691,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               return c;
             });
           }
-          if (hit) logs.push(`Placed ${countAmt} ${type} counter(s) on card ID "${cardId}".`);
+          if (hit && !mut.cost) notePlaced(`Placed ${counted(countAmt, `${type} counter`)} on`, hit);
           const permanent = countAmt > 0 && findPermanent(updated,cardId);
           // EDHREC cluster 108 — every counter kind is an event now (Midnight
           // Clock counts hour counters); the matchers decide who cares. The
@@ -4514,10 +4713,10 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         case 'GRAVEYARD_TO_LIBRARY_BOTTOM': {
           const seat = asSeat(mut.controller || controller, 'ai');
           const gyKey = zoneKey(seat, 'Graveyard'), libKey = zoneKey(seat, 'Library');
-          const cards = shuffle(updated[gyKey] || []).map(c => {
+          const cards = pastCommandZone(shuffle(updated[gyKey] || []).map(c => {
             const clean = leaveGraveyard(c); delete clean.milledTurn; delete clean.castPermission;
             return clean;
-          });
+          }), 'library', seat);
           updated[gyKey] = [];
           updated[libKey] = [...(updated[libKey] || []), ...cards];
           logs.push(`${labelFor(seat)} puts ${cards.length === 1 ? 'the one card' : `all ${cards.length} cards`} from their graveyard on the bottom of their library in a random order${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
@@ -4530,11 +4729,11 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           let moved = 0;
           for (const zone of zones) {
             const key = zoneKey(seat, zone === 'hand' ? 'Hand' : zone === 'graveyard' ? 'Graveyard' : 'Exile');
-            const cards = updated[key] || [];
+            const cards = pastCommandZone(updated[key] || [], 'library', seat);
+            updated[key] = [];
             if (!cards.length) continue;
             moved += cards.length;
             updated[libKey] = [...(updated[libKey] || []), ...cards.map(c => ({ ...(zone === 'graveyard' ? leaveGraveyard(c) : c), tapped: false }))];
-            updated[key] = [];
           }
           updated[libKey] = shuffle(updated[libKey] || []);
           logs.push(`${labelFor(seat)} shuffles their ${zones.join(' and ')} into their library (${moved} card${moved === 1 ? '' : 's'})${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
@@ -4547,12 +4746,12 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const type = counterType || '+1/+1';
           // EDHREC cluster 183 — 'all' (Replicating Ring's "remove all of them").
           const countAmt = amount === 'all' ? Infinity : amount !== undefined ? amount : 1;
-          let hit = false;
+          let hit = null;
           const suspendCasts=[];
           for (const zone of [...battlefieldKeys(updated),...liveSeats(updated).map(s=>zoneKey(s,'Exile'))]) {
             updated[zone] = (updated[zone] || []).map(c => {
               if (c.instanceId === cardId) {
-                hit = true;
+                hit = c;
                 const counters = { ...normalizeCounters(c) };
                 const before=counters[type]||0;
                 counters[type] = Math.max(0, before - countAmt);
@@ -4567,7 +4766,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               return c;
             });
           }
-          if (hit) logs.push(`Removed ${countAmt === Infinity ? 'all' : countAmt} ${type} counter(s) from card ID "${cardId}".`);
+          if (hit) logs.push(`Removed ${countAmt === Infinity ? `all ${type} counters` : counted(countAmt, `${type} counter`)} from ${inLog(hit)}.`);
           if(suspendCasts.length)updated={...updated,stack:[...updated.stack,...suspendCasts]};
           break;
         }
@@ -4584,7 +4783,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           logs.push(`"${door.name}" is unlocked.`);
           const announced = emitEvent({ ...updated, logHistory: logs.splice(0) }, { type: 'doorUnlocked', controller: hit.seat, subject: opened,
             payload: { door: mut.door, doorText: door.rulesText || '' } }, ctx).state;
-          logs.push(...(announced.logHistory || [])); updated = { ...announced, logHistory: [] };
+          const whole = lockedDoors(opened).length ? announced
+            : emitEvent(announced, { type: 'roomUnlocked', controller: hit.seat, subject: opened }, ctx).state;
+          logs.push(...(whole.logHistory || [])); updated = { ...whole, logHistory: [] };
           break;
         }
         // EDHREC cluster 279 — a prevention's payoff (engine/preventionRewards.js):
@@ -4597,7 +4798,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           if (consumed.length) next = { ...next, combatPreventionEffects: (next.combatPreventionEffects || []).filter(e => !consumed.includes(e.id)) };
           // EDHREC cluster 525 — and what it spent of a "prevent the next N" shield.
           if ((mut.rewards || []).some(r => r.reward?.kind === 'spendShield')) next = { ...next, combatPreventionEffects: spendShields(next.combatPreventionEffects, mut.rewards) };
-          const payoff = (mut.rewards || []).flatMap(r => preventionRewardMutations(next, r));
+          const payoff = oneShieldCounterEach(mut.rewards).flatMap(r => preventionRewardMutations(next, r));
           if (payoff.length) next = applyMutations(next, payoff, controller, { ...ctx, resolvingCard: null });
           for (const ev of preventedEventsOf(mut.rewards)) next = emitEvent(next, { type: 'damagePrevented', controller: ev.seat, payload: { amount: ev.amount } }, ctx).state;
           logs.push(...(next.logHistory || [])); updated = { ...next, logHistory: [] };
@@ -4660,7 +4861,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         }
         case 'FINISH_LAND_PLAY': {
           const eventCtx={...ctx,forceStackTriggers:true,deferTriggerAnnouncement:true};
-          updated=emitEvent({...updated,logHistory:logs.splice(0)},{type:'landPlayed',controller,subject:mut.card},eventCtx).state;
+          updated=emitEvent({...updated,logHistory:logs.splice(0)},{type:'landPlayed',controller,subject:mut.card,...(mut.from?{payload:{from:mut.from}}:{})},eventCtx).state;
           if(mut.fromExile)updated=emitEvent(updated,{type:'playFromExile',controller,subject:mut.card},eventCtx).state;
           logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
           break;
@@ -5245,8 +5446,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         //   · a CHOOSER that has itself left the game is not asked at all —
         //     nobody chooses and `rest` goes with it, the same answer the
         //     resumer's arm gives.
-        // A second open `pendingPlayerChoice` takes the policy (the Esix
-        // rule): at most one human request is ever open.
+        // A second question waits behind the open one (`askForPlayer`): one is
+        // open at a time, and the human answers every one of them.
         case 'CHOOSE_PLAYER': {
           const chooser = asSeat(mut.controller, asSeat(controller, 'player'));
           const live = liveSeats(updated);
@@ -5298,9 +5499,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             applyRest();
             break;
           }
-          if (seatIsHuman(updated, chooser) && among.length > 1 && !updated.pendingPlayerChoice) {
-            updated.pendingPlayerChoice = request;
-            logs.push(`"${sourceName}": ${labelFor(chooser)} chooses a player.`);
+          if (seatIsHuman(updated, chooser) && among.length > 1) {
+            nested(s => askForPlayer(s, request));
             break;
           }
           const chosen = among.length === 1 ? among[0]
@@ -5388,12 +5588,13 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         // new object or no longer a creature means no damage (CR 701.12b).
         case 'FIGHT': {
           const statics = computeStatics(updated);
-          const live = (id, at) => {
+          const live = (id, at, kinds = /\bcreature\b/i) => {
             const found = findPermanent(updated, id);
             return found && !found.card.phasedOut && (at == null || (found.card.enteredAt ?? null) === at) &&
-              /\bcreature\b/i.test(effectiveTypeLine(found.card, statics)) ? found : null;
+              kinds.test(effectiveTypeLine(found.card, statics)) ? found : null;
           };
-          const a = live(mut.firstId, mut.firstEnteredAt), b = live(mut.secondId, mut.secondEnteredAt);
+          // One creature's damage to "target creature or planeswalker" is no fight.
+          const a = live(mut.firstId, mut.firstEnteredAt), b = live(mut.secondId, mut.secondEnteredAt, mut.oneSided ? /\b(?:creature|planeswalker)\b/i : undefined);
           if (!a || !b) { logs.push(`"${mut.sourceName || 'The fight'}": a fighter is gone — no damage is dealt.`); break; }
           const snapshot = c => ({ instanceId: c.instanceId, enteredAt: c.enteredAt ?? null, name: c.name, typeLine: c.typeLine || '', manaCost: c.manaCost || '', colors: c.colors || [] });
           const hit = (from, to) => ({ type: 'DAMAGE_CREATURE', cardId: to.card.instanceId, amount: Math.max(0, effectiveStats(updated, from.card).power),
@@ -5659,7 +5860,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const origin=mut.entryOrigin||entryOverrides?.entryOrigin||entryOriginOf(updated,entering);
           if(origin&&!entryOriginStillPresent(updated,origin))break;
           const overrides={...(entryOverrides||{}),copyResolved:true,tapped:(source&&shape?.tapped)||entryOverrides?.tapped,
-            ...(source&&shape?.extraCounter?{extraCopyCounter:shape.extraCounter,...(shape.extraCounterX?{extraCopyCounterX:true}:{})}:{}),
+            ...(source?copyCounterOverrides(shape):{}),
             ...(temp?{copyUntilEndOfTurn:{source,shape}}:{})};
           const prepared=temp?applyCloneOnto(freshOnEntry(entering),source,shape):freshOnEntry(arriving);
           const prep=preflightMutationEntries(updated,[{card:entering,preparedCard:prepared,controller:who,origin,overrides}],
@@ -5687,11 +5888,10 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           if (!gyKey) break;
           const who = mut.controller || parseZoneKey(gyKey).seat;
           const found = updated[gyKey].find(c => c.instanceId === mut.cardId);
-          const ENCHANTMENT_SUBTYPES = /^(aura|glimmer|saga|shrine|curse|cartouche|class|background|role|rune|shard|case)$/i;
-          const [head, tail = ''] = String(found.typeLine || '').split(/\s*—\s*/);
-          const keptHead = head.split(/\s+/).filter(w => !/^creature$/i.test(w)).join(' ');
-          const keptTail = tail.split(/\s+/).filter(w => ENCHANTMENT_SUBTYPES.test(w)).join(' ');
-          const asEnchantment = { ...found, typeLine: keptTail ? `${keptHead} — ${keptTail}` : keptHead, originalTypeLine: undefined };
+          // "It's an enchantment": the other card types go, and with the creature
+          // type every creature subtype, Glimmer among them (CR 205.1a).
+          const printedLine = String(found.typeLine || '');
+          const asEnchantment = { ...found, typeLine: withoutCreatureType(printedLine), originalTypeLine: undefined };
           const prep=preflightMutationEntries(updated,[{card:found,preparedCard:asEnchantment,controller:who,
             origin:entryOriginOf(updated,found,gyKey)}],mut,controller,ctx);
           if(prep.pending){updated=prep.state;break;}
@@ -5700,7 +5900,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           logs.push(`"${found.name}" returns to the battlefield as an enchantment (no longer a creature).`);
           const currentLogs = logs.splice(0, logs.length);
           const entered = enterBattlefield({ ...updated, logHistory: currentLogs }, asEnchantment, who, ctx,
-            {...prep.ready[0].overrides,copyResolved: true});
+            {...prep.ready[0].overrides,copyResolved: true,typeLineSetFrom: printedLine});
           logs.push(...(entered.logHistory || []));
           updated = { ...entered, logHistory: [] };
           break;
@@ -5787,7 +5987,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const who = mut.controller || controller;
           const name = mut.sourceName || resolvingCard?.name || 'This ability';
           const live = allOf(updated, 'Battlefield').find(c => c.instanceId === mut.cardId);
-          const tally = live ? (normalizeCounters(live)[mut.counterType || '+1/+1'] || 0) : 0;
+          const tally = live ? (normalizeCounters(live)[mut.counterType || '+1/+1'] || 0) : mut.lastKnown || 0;
           const n = tally * (mut.per ?? 1);
           logs.push(n > 0
             ? `"${name}": ${tally} ${mut.counterType} counter(s) — ${labelFor(who)} draws ${n}.`
@@ -5924,18 +6124,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             break;
           }
           const marked = (victim.damageMarked || 0) + mut.amount;
-          // Read the statics layer, which now answers THREE questions at this
-          // site. 0.6.3: both halves of an attached sentence — Darksteel Plate
-          // is "Equipped creature gets +0/+2 and has indestructible", so the
-          // toughness bump has to raise the lethal threshold and the keyword
-          // has to save it, and this site was blind to each. CR 604.3: a star
-          // P/T creature's toughness is COMPUTED there too, and the bare read
-          // was 0, so any hit at all was lethal.
-          //
-          // `effectiveStats` is `getStats` through `computeStatics` — one
-          // formulation, so this site and the SBA cannot drift apart.
           const damageStatics = computeStatics(updated);
-          const tough = effectiveStats(updated, victim).toughness;
           recordDamageHit({ source: mut.sourceCard, sourceSide: mut.sourceSide || controller,
             targetKind: 'permanent', target: { ...victim,
               lifelink: hasKeywordWithStatics(victim, 'lifelink', damageStatics),
@@ -5952,48 +6141,16 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             logs.push(...placed.notes,`"${victim.name}" gets ${placed.amount} -1/-1 counter(s) from damage.`);
             break;
           }
-          if(ctx.simultaneousDamage){
-            updated[vKey]=updated[vKey].map(c=>c.instanceId===victim.instanceId?{
-              ...c,damageMarked:marked,damageDeathtouch:!!(victim.damageDeathtouch||deathtouch)
-            }:c);
-            break;
-          }
-          if (hasKeywordWithStatics(victim, 'indestructible', damageStatics)) {
-            updated[vKey] = updated[vKey].map(c =>
-              c.instanceId === victim.instanceId ? { ...c, damageMarked: marked, damageDeathtouch: !!(victim.damageDeathtouch || deathtouch) } : c);
+          // CR 704.3 — nothing dies while an effect is still being carried out:
+          // the damage is marked, and the state-based actions put everything
+          // with lethal damage into the graveyard together once it is done, so
+          // each of them sees the others die (CR 603.10a). Regeneration, umbra
+          // armor and "exile it instead" are read there too.
+          if (hasKeywordWithStatics(victim, 'indestructible', damageStatics) && (deathtouch || marked >= effectiveStats(updated, victim).toughness))
             logs.push(`"${victim.name}" is indestructible and survives.`);
-            break;
-          }
-          if ((Number.isFinite(tough) && marked >= tough) || deathtouch) {
-            if (tough > 0 && canRegenerate(victim,mut.noRegeneration)) {
-              updated[vKey]=updated[vKey].map(c=>c.instanceId===victim.instanceId?regenerateCard(c):c);
-              logs.push(`"${victim.name}" regenerates instead of dying from damage.`); break;
-            }
-            const beforeDeath = { ...updated };
-            const side = parseZoneKey(vKey).seat;
-            const destination=deathDestination(beforeDeath,victim,side);
-            if (victim.isToken) {
-              updated[vKey] = updated[vKey].filter(c => c.instanceId !== victim.instanceId);
-              logs.push(`Token "${victim.name}" dies and ceases to exist.`);
-              // EDHREC cluster 472 — exiled instead, it still owes the replacement's token (Nemata).
-              const owed = destination === 'Exile' ? deathExileCard(beforeDeath, victim, side).replacementToken : null;
-              if (owed) updated.pendingReplacementTokens = [...(updated.pendingReplacementTokens || []), owed];
-            } else {
-              const owner = ownerOf(victim, side);
-              updated[vKey] = updated[vKey].filter(c => c.instanceId !== victim.instanceId);
-              const graveKey = zoneKey(owner, destination);
-              updated[graveKey] = [...(updated[graveKey] || []), destination==='Exile'?deathExileCard(beforeDeath,victim,side):victim];
-              logs.push(destination==='Exile'?`[Replacement] "${victim.name}" is exiled instead of dying.`:`"${victim.name}" dies and moves to ${labelFor(owner)}'s Graveyard.`);
-            }
-            const currentLogs = logs.splice(0, logs.length);
-            updated = emitPermanentLeft({ ...updated, logHistory: currentLogs },
-              victim, side, { ...ctx, beforeBattlefieldState: beforeDeath },{toGraveyard:destination==='Graveyard'}).state;
-            logs.push(...updated.logHistory);
-            updated = { ...updated, logHistory: [] };
-          } else {
-            updated[vKey] = updated[vKey].map(c =>
-              c.instanceId === victim.instanceId ? { ...c, damageMarked: marked } : c);
-          }
+          updated[vKey]=updated[vKey].map(c=>c.instanceId===victim.instanceId?{
+            ...c,damageMarked:marked,damageDeathtouch:!!(victim.damageDeathtouch||deathtouch)
+          }:c);
           break;
         }
 
@@ -6045,6 +6202,15 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             {type:'milled',controller:side,payload:{milledCards:milled}},ctx).state;
           logs.push(...updated.logHistory);
           updated = {...updated,logHistory:[]};
+          // "… and that player loses life equal to the total mana value of
+          // those cards": the cards this mill took, once a scry before it is done.
+          const lost = isSeatId(mut.manaValueLost?.seat) ? milled.reduce((sum, c) => sum + (Number(c.cmc) || 0), 0) : 0;
+          if (lost > 0) {
+            updated = applyMutations(updated, [{ type: 'CHANGE_LIFE', target: mut.manaValueLost.seat, amount: -lost }], controller,
+              { ...ctx, resolvingCard: null, deferStateBasedActions: true, deferTriggerAnnouncement: true });
+            logs.push(...updated.logHistory);
+            updated = { ...updated, logHistory: [] };
+          }
           break;
         }
 
@@ -6333,7 +6499,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             // EDHREC cluster 414 — Thrasios, Triton Hero: "Otherwise, draw a card" draws the revealed card.
             logs.push(`${labelFor(side)} reveals "${top.name}" from the top of the library.`);
             const currentLogs = logs.splice(0, logs.length);
-            updated = applyMutations({ ...updated, logHistory: currentLogs }, [{ type: 'DRAW_CARDS', controller: side, amount: 1 }], side, ctx);
+            updated = applyMutations({ ...updated, logHistory: currentLogs }, [{ type: 'DRAW_CARDS', controller: side, amount: 1 }], side, { ...ctx, resolvingCard: null });
             logs.push(...updated.logHistory);
             updated.logHistory = [];
           } else if (!isMatch && mut.otherTo === 'hand') {
@@ -6743,22 +6909,23 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const seat=asSeat(mut.controller||controller,'ai'),amount=Math.max(0,Math.floor(Number(mut.amount)||0));
           const name=mut.sourceName||resolvingCard?.name||'Bolster';
           if(!amount||!liveSeats(updated).includes(seat))break;
-          const cands=bolsterCandidates(updated,seat);
-          if(!cands.length){logs.push(`[Bolster] "${name}": ${labelFor(seat)} controls no creature to bolster.`);break;}
+          const among=Array.isArray(mut.among)?mut.among.map(String):null,kind=mut.counterType||'+1/+1',said=among?.join(' ');
+          const cands=bolsterCandidates(updated,seat,among);
+          if(!cands.length){logs.push(among?`"${name}": ${labelFor(seat)} controls no ${said}.`:`[Bolster] "${name}": ${labelFor(seat)} controls no creature to bolster.`);break;}
           let pick=mut.chosenId?cands.find(c=>c.instanceId===mut.chosenId)||null:null;
-          const counters=amount===1?'a +1/+1 counter':`${amount} +1/+1 counters`;
+          const counters=amount===1?`${/^[aeiou]/i.test(kind)?'an':'a'} ${kind} counter`:`${amount} ${kind} counters`;
           if(!pick&&cands.length>1&&seatIsHuman(updated,seat)&&!updated.pendingCardPick&&!updated.pendingResolutionChoice&&!updated.pendingAsEntersChoice){
             updated.pendingResolutionChoice={type:'resolutionChoice',kind:'cards',controller:seat,who:seat,audience:seat,sourceCardName:name,
-              cards:cands,min:1,max:1,choiceLabel:'Bolster',resumeKey:'bolster',remainingSeats:[],answers:[],
-              prompt:`Bolster ${amount}: choose one of your creatures with the least toughness to put ${counters} on.`,
-              payload:{controller:seat,amount,candidateIds:cands.map(c=>c.instanceId),candidateEnteredAt:Object.fromEntries(cands.map(c=>[c.instanceId,c.enteredAt??null])),
+              cards:cands,min:1,max:1,choiceLabel:among?'Choose':'Bolster',resumeKey:'bolster',remainingSeats:[],answers:[],
+              prompt:among?`Choose a ${said} you control to put ${counters} on.`:`Bolster ${amount}: choose one of your creatures with the least toughness to put ${counters} on.`,
+              payload:{controller:seat,amount,...(among?{among,counterType:kind}:{}),candidateIds:cands.map(c=>c.instanceId),candidateEnteredAt:Object.fromEntries(cands.map(c=>[c.instanceId,c.enteredAt??null])),
                 continuations:[],previousStack:state.stack||[],sourceName:name}};
-            logs.push(`[Bolster] "${name}": ${labelFor(seat)} chooses which of their least-toughness creatures to bolster.`);
+            logs.push(among?`"${name}": ${labelFor(seat)} chooses a ${said}.`:`[Bolster] "${name}": ${labelFor(seat)} chooses which of their least-toughness creatures to bolster.`);
             break;
           }
           pick=pick||bestBolsterTarget(updated,cands);
-          logs.push(`[Bolster] "${name}": ${labelFor(seat)} bolsters ${amount} — "${pick.name}" gets ${counters}.`);
-          updated=applyMutations({...updated,logHistory:logs.splice(0)},[{type:'ADD_COUNTER',cardId:pick.instanceId,counterType:'+1/+1',amount}],seat,
+          logs.push(among?`"${name}": "${pick.name}" gets ${counters}.`:`[Bolster] "${name}": ${labelFor(seat)} bolsters ${amount} — "${pick.name}" gets ${counters}.`);
+          updated=applyMutations({...updated,logHistory:logs.splice(0)},[{type:'ADD_COUNTER',cardId:pick.instanceId,counterType:kind,amount}],seat,
             {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
           logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
           break;
@@ -6859,7 +7026,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           if(mut.ability.interveningIf&&!interveningConditionHolds(mut.ability,{state:updated,controller:seat,sourceCard:source})){
             logs.push(`[Trigger] "${source.name}": its reflexive ability does not trigger — its condition is false.`);break;}
           updated.stack=[...(updated.stack||[]),reflexiveStackItem(source,seat,mut.ability,mut.costPaid?{costPaid:mut.costPaid}:{},
-            Number.isFinite(mut.paid)?{paid:mut.paid}:null)];
+            Number.isFinite(mut.paid)?{paid:mut.paid}:null,mut.subject||source)];
           logs.push(`[Trigger] "${source.name}": its reflexive ability goes on the stack.`);
           break;
         }
@@ -6888,7 +7055,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const isCard=card&&!target.isAbility&&!target.isTrigger&&!target.isCopy&&!card.isAbility&&!card.isTrigger&&!card.isCopy;
           if(isCard){
             const owner=ownerOf(card,target.controller);
-            if(!isEliminated(updated,owner)){const hand=zoneKey(owner,'Hand');updated[hand]=[...(updated[hand]||[]),restoreCastFace(endBestow(card))];}
+            if(!isEliminated(updated,owner)){const hand=zoneKey(owner,'Hand'),back=pastCommandZone([restoreCastFace(endBestow(card))],'hand',target.controller);
+              updated[hand]=[...(updated[hand]||[]),...back];if(!back.length)break;}
             logs.push(`"${card.name}" leaves the stack and returns to its owner's hand.`);
           }else logs.push(`"${card?.name||'The copy'}" leaves the stack and ceases to exist.`);
           break;
@@ -6965,7 +7133,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         // (Zack Fair's hand-off): a human is asked which, the rest of the
         // effect parked behind the answer (engine/attachMoves.js).
         case 'ATTACH_ONE_OF': {
-          updated=attachOneOf({...updated,logHistory:logs.splice(0)},mut,asSeat(mut.controller||controller,'ai'),ctx);
+          const side=asSeat(mut.controller||controller,'ai'),before={...updated,logHistory:logs.splice(0)};
+          updated=mut.foundId?attachDugEquipment(before,{controller:side,attach:{must:true},sourceName:mut.sourceName,previousStack:before.stack},[mut.foundId],ctx):attachOneOf(before,mut,side,ctx);
           logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
           break;
         }
@@ -7415,6 +7584,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const gKey = zoneKey(seat, 'Graveyard');
           const optional = !!mut.optional;
           let ids = Array.isArray(mut.candidateIds) ? mut.candidateIds : null;
+          // Exhume: any such card of their graveyard, not only this spell's casualties.
+          const any = mut.mode === 'any';
+          if (!ids && any) ids = (updated[gKey] || []).map(c => c.instanceId);
           if (!ids) {
             const records = casualtiesFor([...(mut.priorCasualties || []), ...batchCasualties], { key: mut.casualtyKeyRead });
             if (mut.mode === 'another') {
@@ -7436,7 +7608,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const byRank = (a, b) => { const x = rank(a), y = rank(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
           const cands = (updated[gKey] || []).filter(c => ids.includes(c.instanceId) && typeRe.test(c.typeLine || '')).sort(byRank);
           const what = `${types.join(' or ')} card`;
-          if (!cands.length) { logs.push(`"${name}": ${labelFor(seat)} has no ${mut.mode === 'another' ? `other ${what}` : `${what} put into their graveyard this way`} to return.`); break; }
+          if (!cands.length) { logs.push(`"${name}": ${labelFor(seat)} has no ${mut.mode === 'another' ? `other ${what}` : any ? `${what} in their graveyard` : `${what} put into their graveyard this way`} to return.`); break; }
           if (mut.declined) { logs.push(`"${name}": ${labelFor(seat)} returns nothing.`); break; }
           let pick = mut.chosenId ? cands.find(c => c.instanceId === mut.chosenId) || null : null;
           if (!pick && (cands.length > 1 || optional) && seatIsHuman(updated, seat) &&
@@ -7447,9 +7619,10 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               resumeKey: 'casualtyReturn', remainingSeats: [], answers: [],
               prompt: mut.mode === 'another'
                 ? `You may return another ${what} from your graveyard to the battlefield.`
+                : any ? `${optional ? 'You may return' : 'Return'} a ${what} from your graveyard to the battlefield.`
                 : `Return a ${what} put into your graveyard this way to the battlefield under your control.`,
               payload: { controller: seat, index: generateInstanceId('casualtyReturn'), candidateIds: cands.map(c => c.instanceId), types,
-                optional, ...(mut.mode === 'another' ? { mode: 'another' } : {}), continuations: [], previousStack: state.stack || [], sourceName: name }
+                optional, ...(['another', 'any'].includes(mut.mode) ? { mode: mut.mode } : {}), continuations: [], previousStack: state.stack || [], sourceName: name }
             };
             logs.push(`"${name}": ${labelFor(seat)} chooses ${optional ? 'whether to return a' : 'a'} ${what}${optional ? '' : ' to return'}.`);
             break;
@@ -7502,6 +7675,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             emblems: [...(updated.emblems || []), { id: generateInstanceId('emblem'), controller: seat, kind: 'quoted', name, text, enteredAt: timestamp,
               // EDHREC cluster 462 — a delayed trigger for this turn (gameEngine clears it as the turn ends).
               ...(mut.thisTurn ? { thisTurn: true } : {}),
+              // Made in an end step for "the next end step": it stays a turn longer (CR 603.7b).
+              ...(mut.skipsEnd ? { skipsEnd: true } : {}),
               // EDHREC cluster 530 — the one player whose combat damage it watches (Great Train Heist).
               ...(isSeatId(mut.targetSeat) ? { targetSeat: mut.targetSeat } : {}),
               // EDHREC cluster 543 — a watch on chosen creatures, until its controller's
@@ -7540,18 +7715,22 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         // tapped ones are offered.
         case 'UNTAP_CHOSEN': {
           const seat = asSeat(mut.controller || controller, 'ai'), name = mut.sourceName || resolvingCard?.name || 'Untap';
-          const cands = (updated[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && c.tapped && /\bcreature\b/i.test(effectiveTypeLine(c, computeStatics(updated))));
-          if (!cands.length) { logs.push(`"${name}": ${labelFor(seat)} has no tapped creature to untap.`); break; }
+          // "Untap up to two lands" (Snap): any number of tapped lands up to that.
+          const lands = Number(mut.upToLands) || 0, statics = computeStatics(updated);
+          const cands = (updated[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && c.tapped && (lands ? /\bland\b/i : /\bcreature\b/i).test(effectiveTypeLine(c, statics)));
+          if (!cands.length) { logs.push(`"${name}": ${labelFor(seat)} has no tapped ${lands ? 'land' : 'creature'} to untap.`); break; }
           let pick = mut.chosenId ? cands.find(c => c.instanceId === mut.chosenId) || null : null;
-          if (!pick && cands.length > 1 && seatIsHuman(updated, seat) && !updated.pendingCardPick && !updated.pendingResolutionChoice && !updated.pendingAsEntersChoice) {
+          if (!pick && !mut.chosenIds && cands.length > (lands || 1) && seatIsHuman(updated, seat) && !updated.pendingCardPick && !updated.pendingResolutionChoice && !updated.pendingAsEntersChoice) {
             updated.pendingResolutionChoice = { type: 'resolutionChoice', kind: 'cards', controller: seat, who: seat, audience: seat, sourceCardName: name,
-              cards: cands, min: 1, max: 1, choiceLabel: 'Untap', resumeKey: 'untapChosen', remainingSeats: [], answers: [],
-              prompt: `"${name}": choose a creature you control to untap.`,
-              payload: { controller: seat, candidateIds: cands.map(c => c.instanceId), continuations: [], previousStack: state.stack || [], sourceName: name } };
+              cards: cands, min: lands ? 0 : 1, max: lands || 1, choiceLabel: 'Untap', resumeKey: 'untapChosen', remainingSeats: [], answers: [],
+              prompt: lands ? `"${name}": choose up to ${lands} ${lands === 1 ? 'land' : 'lands'} you control to untap.` : `"${name}": choose a creature you control to untap.`,
+              payload: { controller: seat, candidateIds: cands.map(c => c.instanceId), continuations: [], previousStack: state.stack || [], sourceName: name, ...(lands ? { upToLands: lands } : {}) } };
             break;
           }
+          const picks = lands ? (mut.chosenIds ? cands.filter(c => mut.chosenIds.includes(c.instanceId)) : cands).slice(0, lands) : null;
+          if (picks && !picks.length) { logs.push(`"${name}": ${labelFor(seat)} untaps no land.`); break; }
           pick = pick || [...cands].sort((a, b) => (Number(b.cmc) || 0) - (Number(a.cmc) || 0) || (Number(a.enteredAt) || 0) - (Number(b.enteredAt) || 0))[0];
-          updated = applyMutations({ ...updated, logHistory: logs.splice(0) }, [{ type: 'TAP_UNTAP_CARD', cardId: pick.instanceId, tapped: false }], seat,
+          updated = applyMutations({ ...updated, logHistory: logs.splice(0) }, (picks || [pick]).map(c => ({ type: 'TAP_UNTAP_CARD', cardId: c.instanceId, tapped: false })), seat,
             { ...ctx, resolvingCard: null, deferStateBasedActions: true, forceStackTriggers: true, deferTriggerAnnouncement: true });
           logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
           break;
@@ -7728,8 +7907,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               // (Westvale's untap never reaches a blinked Abbey's new object).
               if (!c.phasedOut && c.instanceId === cardId && (!Object.hasOwn(mut, 'enteredAt') || (c.enteredAt ?? null) === mut.enteredAt)) {
                 hitName = c.name;
-                const shouldTap = tapped !== undefined ? tapped : !c.tapped;
-                const next = shouldTap ? { ...c, tapped: true } : attemptUntap(c, logs);
+                const shouldTap = mut.asItIs ? c.tapped : tapped !== undefined ? tapped : !c.tapped;
+                const next = mut.asItIs || !shouldTap && c.tapped && neverUntaps(updated, c) ? c : shouldTap ? { ...c, tapped: true } : attemptUntap(c, logs);
                 nowTapped = next.tapped; replaced = !shouldTap && nowTapped;
                 return {
                   ...next,
@@ -7742,7 +7921,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               return c;
             });
           }
-          if (hitName && !replaced) logs.push(`"${hitName}" is ${nowTapped ? 'tapped' : 'untapped'}.`);
+          if (hitName && mut.asItIs) logs.push(`"${hitName}" won't untap during its controller's next untap step.`);
+          else if (hitName && !replaced) logs.push(`"${hitName}" is ${nowTapped ? 'tapped' : 'untapped'}.`);
           break;
         }
 
@@ -7831,6 +8011,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             // EDHREC cluster 547 — Conqueror's Galleon.
             : mut.record.action === 'exileReturnTransformed'
             ? `[Delayed] "${mut.record.sourceName}" will be exiled at end of combat, then return transformed.`
+            // The permanent an instruction named (In Thrall to the Pit, Dragon Mask).
+            : mut.record.targetName
+            ? `[Delayed] "${mut.record.targetName}" ${mut.record.action === 'hand' ? "returns to its owner's hand" : mut.record.action === 'exile' ? 'is exiled' : 'is sacrificed'} at the beginning of the next end step ("${mut.record.sourceName}").`
             : `[Delayed] "${mut.record.sourceName || 'The card'}" returns to its owner's hand at the beginning of the next end step.`);
           break;
         }
@@ -8016,7 +8199,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               // gains suspend if it has none (engine/suspend.js takes it on).
               const suspendedCard = Number(mut.suspendInstead) > 0 ? { ...filed, counters: { ...normalizeCounters(filed), time: Number(mut.suspendInstead) },
                 ...(hasSuspend(filed) ? {} : { keywords: [...(filed.keywords || []), 'Suspend'] }) } : filed;
-              updated[destination] = elsewhere === 'Library' ? [suspendedCard, ...(updated[destination] || [])] : [...(updated[destination] || []), suspendedCard];
+              const placed = elsewhere ? pastCommandZone([suspendedCard], elsewhere.toLowerCase(), target.controller) : [suspendedCard];
+              updated[destination] = elsewhere === 'Library' ? [...placed, ...(updated[destination] || [])] : [...(updated[destination] || []), ...placed];
             }
           }
           const counteredTo = Number(mut.suspendInstead) > 0 ? ` for exile with ${mut.suspendInstead} time counters on it` : (target.exileOnResolve || mut.exileInstead === true || castExileFor(target.card)) ? ' for exile'
@@ -8032,6 +8216,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           // EDHREC cluster 178 — "Whenever a spell or ability you control
           // counters a spell" (Baral): a spell, not an ability, was countered.
           if (!target.isAbility && !target.isTrigger && !card?.isAbility && !card?.isTrigger) {
+            // "If a creature spell you cast this turn was countered by a spell or ability an opponent controlled".
+            if (target.castBy && target.castBy !== asSeat(controller, 'ai') && /\bcreature\b/i.test(card?.typeLine || ''))
+              updated.creatureSpellCounteredThisTurn = { ...(updated.creatureSpellCounteredThisTurn || {}), [target.castBy]: true };
             const eventCtx = { ...ctx, forceStackTriggers: true, deferTriggerAnnouncement: true };
             updated = emitEvent({ ...updated, logHistory: logs.splice(0) }, { type: 'spellCountered', controller, subject: card }, eventCtx).state;
             logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
@@ -8094,8 +8281,10 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           // EDHREC cluster 163 — a copy count (Thousand-Year Storm) and Twinning
           // Staff's "that many times plus an additional time", once per copy
           // event; every copy takes the same new target, if any.
-          const staffs = twinningExtraCopies(updated, copier);
-          const times = Math.max(1, Number(mut.times) || 1) + staffs.count;
+          // `returnOnly`: the copies were already made one by one, each with its
+          // own targets (copyTriggerResolution.js); only the return is left.
+          const staffs = mut.returnOnly ? { count: 0 } : twinningExtraCopies(updated, copier);
+          const times = mut.returnOnly ? 0 : Math.max(1, Number(mut.times) || 1) + staffs.count;
           if (staffs.count) logs.push(`[Replacement] ${staffs.names.map(n => `"${n}"`).join(', ')}: ${times - staffs.count} cop${times - staffs.count === 1 ? 'y' : 'ies'} of "${src.card.name}" become${times - staffs.count === 1 ? 's' : ''} ${times}.`);
           const everywhere = allOf(updated, 'Battlefield');
           let nextStack = [...stack];
@@ -8136,6 +8325,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               targetCardId: newTarget ? newTarget.instanceId : graveyardTarget ? graveyardTarget.instanceId : (src.targetCardId ?? null),
               ...(src.spliced?.length ? { spliced: src.spliced.map(sp => ({ ...sp })) } : {}),
               ...(newTarget && Array.isArray(src.targetCardIds) ? { targetCardIds: [newTarget.instanceId] } : {}),
+              // The new target is followed through ITS visit to the battlefield, not the old one's: every such copy fizzled.
+              ...(newTarget ? Object.fromEntries(['spellTargetEnteredAt', 'targetEnteredAt'].filter(k => src[k] !== undefined).map(k => [k, newTarget.enteredAt ?? null])) : {}),
               ...(graveyardTarget ? { targetGraveyardObjectId: mut.newTargetGraveyardObjectId ?? graveyardTarget.graveyardObjectId ?? null } : {})
             };
             ['exileOnResolve', 'castFrom', 'castBy', 'evoked', 'isCommander', 'copyNewTargetId', 'observedTargets']
@@ -8165,8 +8356,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
                 updated[exKey] = [...(updated[exKey] || []), back];
                 logs.push(`"${src.card.name}" would leave the stack — it is exiled instead (its casting permission).`);
               } else {
-                updated[handKey] = [...(updated[handKey] || []), back];
-                logs.push(`"${src.card.name}" is returned to ${labelFor(owner)}'s hand.`);
+                const kept = pastCommandZone([back], 'hand', src.controller);
+                updated[handKey] = [...(updated[handKey] || []), ...kept];
+                if (kept.length) logs.push(`"${src.card.name}" is returned to ${labelFor(owner)}'s hand.`);
               }
             }
           }
@@ -8374,12 +8566,12 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             updated[zone] = (updated[zone] || []).map(c => {
               if (c.instanceId !== mut.cardId || c.phasedOut || !/\bland\b/i.test(c.typeLine || '')) return c;
               named = c.name;
-              const awakened = applyEarthbend(c, timestamp, { returns: 0, subtypes: ['Elemental'], awaken: true });
+              const awakened = applyEarthbend(c, timestamp, { returns: 0, subtypes: mut.subtypes || ['Elemental'], awaken: true, size: mut.size || null, colors: mut.colors || null });
               // EDHREC cluster 435 — "with vigilance and haste" (Nissa, Who Shakes the World).
               return mut.extraKeywords?.length ? { ...awakened, permanentKeywords: [...new Set([...(awakened.permanentKeywords || []), ...mut.extraKeywords])] } : awakened;
             });
           }
-          if (named) logs.push(`[Awaken] "${named}" becomes a 0/0 Elemental creature with haste that's still a land` +
+          if (named) logs.push(`[Awaken] "${named}" becomes a ${(mut.size || [0, 0]).join('/')} ${(mut.subtypes || ['Elemental']).join(' ')} creature with haste that's still a land` +
             `${Number(mut.amount) > 0 ? ` and gets ${mut.amount} +1/+1 counter${Number(mut.amount) === 1 ? '' : 's'}` : ''}.`);
           break;
         }
@@ -8606,6 +8798,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const typeWords = (Array.isArray(mut.cardType) ? mut.cardType : [mut.cardType || 'artifact']).flatMap(t => t === 'permanent' ? PERMANENT_WORDS : [t]);
           const wanted = c => typeWords.some(t => new RegExp(`\\b${t}\\b`).test(String(c.typeLine || '').toLowerCase()))
             && (!mut.legendary || /\blegendary\b/i.test(c.typeLine || ''))
+            && (!mut.subtype || isOfCreatureType(c, mut.subtype))
             && (!mut.cardIds || mut.cardIds.includes(c.instanceId))
             && (!mut.colors || mut.colors.some(letter => cardColors(c).has(COLOR_LETTERS[letter] || letter)))
             && (mut.maxManaValue === undefined || spellManaValue({ ...c, xValue: 0 }) <= mut.maxManaValue)
@@ -8624,7 +8817,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           }
           const keys = piles.map(owner => zoneKey(owner, 'Graveyard'));
           const entries = piles.flatMap(owner => (updated[zoneKey(owner, 'Graveyard')] || []).filter(wanted)
-            .map(card => ({ card, controller: mut.each ? owner : side, origin: entryOriginOf(updated, card), overrides: { tapped: !!mut.tapped } })));
+            .map(card => ({ card, controller: mut.each ? owner : side, origin: entryOriginOf(updated, card), overrides: { tapped: !!mut.tapped, ...(mut.entryCounters ? { entryCounters: mut.entryCounters } : {}) } })));
           const prep=preflightMutationEntries(updated,entries,mut,controller,ctx);
           if(prep.pending){updated=prep.state;break;}
           const ids = new Set(prep.ready.map(entry => entry.card.instanceId));
@@ -8896,9 +9089,10 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             break;
           }
           const handedOver = (c, from, to) => {
-            const next = { ...(c.controlEffects?addControlEffect(updated,c,from,ownerOf(c,from),{controller:to}):c), controlledSinceUpkeep:updated.upkeepsBegun?.[to]||0, summoningSickness: true, attacking: false, blocking: null, blockedBy: [] };
+            const next = { ...(joinsControlOrder(updated,c,from,false)?addControlEffect(updated,c,from,ownerOf(c,from),{controller:to}):c), controlledSinceUpkeep:updated.upkeepsBegun?.[to]||0, summoningSickness: true, attacking: false, blocking: null, blockedBy: [] };
             delete next.controlUntilEndOfTurn;
             delete next.controlSourceId;
+            delete next.controlUntilOrdinal;
             delete next.attackingWalkerId;
             delete next.suspendHaste;
             delete next.ringBearer;
@@ -8932,14 +9126,14 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               break;
             }
           }
-          if (found.seat === taker && !found.card.controlEffects && !mut.whileSourcePresent && !mut.whileSourceTapped) {
+          if (found.seat === taker && !underControlEffect(found.card) && !mut.whileSourcePresent && !mut.whileSourceTapped) {
             // EDHREC cluster 152 — no control changes hands, but the riders
             // still happen: Zealous Conscripts on its controller's own
             // permanent untaps it and gives it haste; Alexios at its
             // controller's upkeep untaps.
             if (untap || haste) {
               const key = zoneKey(found.seat, 'Battlefield');
-              updated[key] = updated[key].map(c => c.instanceId !== cardId ? c : { ...(untap ? attemptUntap(c, logs) : c), ...(haste ? { haste: true } : {}) });
+              updated[key] = updated[key].map(c => c.instanceId !== cardId ? c : { ...(untap && !(c.tapped && neverUntaps(updated, c)) ? attemptUntap(c, logs) : c), ...(haste ? { haste: true } : {}) });
             }
             break;
           }
@@ -8965,17 +9159,18 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           if (haste) taken.haste = true;
           // A permanent that changes control has summoning sickness under its
           // new controller unless it was granted haste (CR 302.6).
-          taken.summoningSickness = haste ? false : true;
+          taken.summoningSickness = haste ? false : found.seat !== taker || !!card.summoningSickness;
           if (duration === 'endOfTurn') taken.controlUntilEndOfTurn = true;
           // EDHREC cluster 433 — until the end of the taker's next turn (Treasure Nabber).
           if (duration === 'endOfYourNextTurn' && Number.isFinite(mut.untilOrdinal)) taken.controlUntilOrdinal = mut.untilOrdinal;
           if (sourceId) taken.controlSourceId = sourceId;
-          if(card.controlEffects||mut.whileSourcePresent||mut.whileSourceTapped){
+          if(mut.whileSourcePresent||mut.whileSourceTapped||joinsControlOrder(updated,card,found.seat,!!(duration||sourceId))){
             const source=findPermanent(updated,sourceId)?.card;
             const timestamp=mut.lockAbilitiesAndCombat?nextEffectTimestamp(updated):null;
             if(timestamp!==null)updated.entryOrdinal=timestamp;
             taken=addControlEffect(updated,card,found.seat,ownerOf(card,found.seat),{controller:taker,
               ...(duration==='endOfTurn'?{endOfTurn:true}:{}),
+              ...(duration==='endOfYourNextTurn'&&Number.isFinite(mut.untilOrdinal)?{untilOrdinal:mut.untilOrdinal}:{}),
               ...(sourceId?{sourceId,sourceEnteredAt:mut.sourceEnteredAt??source?.enteredAt,requiresSourceControl:mut.whileSourceTapped?!!mut.requiresSourceControl:!mut.whileSourcePresent}:{}),
               ...(mut.whileSourceTapped?{requiresSourceTapped:true}:{}),
               ...(mut.lockAbilitiesAndCombat?{lockAbilitiesAndCombat:true,id:generateInstanceId('control'),timestamp}:{})});
@@ -8983,16 +9178,15 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             if(haste)taken=withPostControlGrants(taken,['haste']);
             taken.summoningSickness=found.seat!==taker?(haste?false:true):card.summoningSickness;
           }
-          if (untap) taken = attemptUntap(taken, logs);
+          if (untap && !(taken.tapped && neverUntaps(updated, taken))) taken = attemptUntap(taken, logs);
           // Combat flags do not survive a change of controller.
-          if(found.seat!==taker)delete taken.suspendHaste;
-          // EDHREC cluster 131 — another player gaining control of a Ring-bearer ends it.
-          if(found.seat!==taker)delete taken.ringBearer;
-          if(found.seat!==taker)taken.controlledSinceUpkeep=updated.upkeepsBegun?.[taker]||0;
-          taken.attacking = false;
-          taken.blocking = null;
-          taken.blockedBy = [];
-          delete taken.attackingWalkerId;delete taken.attackingPlayer;
+          if(found.seat!==taker){
+            // EDHREC cluster 131 — another player gaining control of a Ring-bearer ends it.
+            delete taken.suspendHaste;delete taken.ringBearer;
+            taken.controlledSinceUpkeep=updated.upkeepsBegun?.[taker]||0;
+            Object.assign(taken,{attacking:false,blocking:null,blockedBy:[]});
+            delete taken.attackingWalkerId;delete taken.attackingPlayer;
+          }
 
           updated[fromKey] = updated[fromKey].filter((_, i) => i !== idx);
           updated[toKey] = [...(updated[toKey] || []), taken];
@@ -9116,19 +9310,21 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               const clean = { ...c };
               ['tapped', 'attacking', 'attackingWalkerId', 'blocking', 'blockedBy',
                 'counters', 'attachedTo', 'summoningSickness', 'controller',
-                'controlUntilEndOfTurn', 'controlSourceId', 'floatingFrom']
+                'controlUntilEndOfTurn', 'controlSourceId', 'controlUntilOrdinal', 'controlEffects', 'floatingFrom']
                 .forEach(k => delete clean[k]);
-              updated[destKey] = [...(updated[destKey] || []), clean];
-              logs.push(exiling?`"${c.name}" is exiled instead of returning to hand.`:`"${c.name}" is returned to ${labelFor(owner)}'s hand.`);
+              const placed = exiling ? [clean] : pastCommandZone([clean], 'hand', side);
+              if (!placed.length) { departures.at(-1).home = true; return; }
+              updated[destKey] = [...(updated[destKey] || []), ...placed];
+              placed.forEach(p => logs.push(exiling?`"${p.name}" is exiled instead of returning to hand.`:`"${p.name}" is returned to ${labelFor(owner)}'s hand.`));
             });
             updated[fKey] = keep;
           });
           if (moved === 0) logs.push('No permanents matched — nothing is returned.');
           // As with a wipe, observers see all departures together and use
           // the battlefield before the move, including leaving observers.
-          for(const {card,side} of departures){
+          for(const {card,side,home} of departures){
             updated=emitPermanentLeft({...updated,logHistory:logs.splice(0)},card,side,
-              {...ctx,beforeBattlefieldState:beforeBounce},{toGraveyard:false,destination:card.unearthed?.id||card.leavesToExile?'exile':'hand'}).state;
+              {...ctx,beforeBattlefieldState:beforeBounce},{toGraveyard:false,destination:card.unearthed?.id||card.leavesToExile?'exile':home?'commandZone':'hand'}).state;
             logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
           }
           updated=orderSimultaneousTriggers(updated,beforeBounce.stack);
@@ -9159,6 +9355,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               if (!matchesFilter(c) || survivors(c)) { keep.push(c); return; }
               if (!sacrificing && !mut.exile && canRegenerate(c,mut.noRegeneration)) {
                 keep.push(regenerateCard(c));logs.push(`"${c.name}" regenerates instead of being destroyed.`);return;
+              }
+              if (!sacrificing && !mut.exile && shieldCountersOn(c) > 0) {
+                keep.push(spendShieldCounter(c));logs.push(`A shield counter is removed from "${c.name}" instead of it being destroyed.`);return;
               }
               // EDHREC cluster 171 — umbra armor: the creature stays, its Aura goes.
               const umbra = !sacrificing && !mut.exile ? umbraArmorFor(beforeWipe, c) : null;
@@ -9445,6 +9644,12 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
       updated = fireCardsExiled({ ...updated, logHistory: [] }, owner, ctx);
       logs.push(...(updated.logHistory || []));
       updated = { ...updated, logHistory: [] };
+    } else if (isOmenSpell(resolvingCard) && !ctx.fizzled) {
+      // CR 720 — an Omen that resolves is shuffled into its owner's library
+      // instead of going to a graveyard; countered, it goes to the graveyard.
+      const libKey = zoneKey(owner, 'Library');
+      updated[libKey] = shuffle([...(updated[libKey] || []), restoreCastFace(resolvingCard)]);
+      logs.push(`"${resolvingCard.name}" resolves — ${JSON.stringify(restoreCastFace(resolvingCard).cardFaces?.[0]?.name || restoreCastFace(resolvingCard).name)} is shuffled into ${labelFor(owner)}'s library.`);
     } else if (hasParadigm(resolvingCard) && !ctx.fizzled) {
       // EDHREC cluster 553 — paradigm (engine/paradigm.js): "Then exile this
       // spell", and the first spell of its name its controller resolves is
@@ -9548,16 +9753,28 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
   // triggers its batch caused.
   const reflexive=mutations.some(m=>m.type==='STACK_REFLEXIVE');
   const final=ctx.simultaneousDamage||sacrificed||copied||reflexive?orderSimultaneousTriggers(tapped,state.stack):tapped;
-  return (copied||sacrificed||reflexive||hauntTriggered||mutations?.some(m=>['ADD_COUNTER','PROLIFERATE_PICKED'].includes(m.type)))&&!ctx.deferTriggerAnnouncement?orderNewControllerTriggers(final,state.stack):final;
+  return (copied||sacrificed||reflexive||hauntTriggered||mutations?.some(m=>['ADD_COUNTER','PROLIFERATE_PICKED','TRANSFORM'].includes(m.type)))&&!ctx.deferTriggerAnnouncement?orderNewControllerTriggers(final,state.stack):final;
 };
 
 // EDHREC cluster 267 — the returns of "until ~ leaves the battlefield".
-const returnUntilLeaves = (state, controller, ctx) => {
+export const returnUntilLeaves = (state, controller, ctx) => {
   const due = untilLeavesDue(state);
   const lines = due.map(({ card }) => `"${card.name}" returns to the battlefield — "${card.exiledBy.name}" left the battlefield.`);
   return applyMutations({ ...state, logHistory: [...(state.logHistory || []), ...lines] },
     due.map(({ card, owner }) => ({ type: 'MOVE_CARD', cardId: card.instanceId, to: 'battlefield', controller: owner, summoningSickness: true })),
-    controller, { ...ctx, resolvingCard: null });
+    controller, { ...ctx, resolvingCard: null, beforeBattlefieldState: undefined });
+};
+
+/**
+ * What a mana ability does besides its mana (CR 605.3b: all of it as it
+ * resolves, at once): the riders of the tapped source's line, or a line in
+ * the log that says what is left to do by hand.
+ */
+export const manaLineAfterMutations = (state, { instanceId, name, after }, side) => {
+  const source = after && findPermanent(state, instanceId)?.card;
+  if (!source) return [];
+  return manaLineRiderServed(after) ? manaLineRiderMutations(after, source, side, state)
+    : [{ type: 'LOG_MESSAGE', message: `[Rules] "${name || source.name}": the game can't read the rest of this mana ability: "${manaRiderText(after.slice(after.indexOf(':') + 1).trim())}". Do it by hand.` }];
 };
 
 /**
@@ -9579,6 +9796,8 @@ export const applyTapPlanSacrifices = (state, tapPlan, side, ctx = {}) => {
   // source as it resolves ("{T}: Add {U}. Remove a time counter from this
   // land.", Temple of Cyclical Time): one per tapped source whose option carries it.
   const sheds = (tapPlan || []).filter(t => t.shed);
+  // And whatever else the ability does (The Great Henge's 2 life).
+  const afters = (tapPlan || []).filter(t => t.after).flatMap(t => manaLineAfterMutations(state, t, side));
   // Resume legacy serialized opponent-token riders. Newly produced mana
   // plans use the targeted tap trigger queued above.
   const opponents = opponentsOf(state, side);
@@ -9602,7 +9821,7 @@ export const applyTapPlanSacrifices = (state, tapPlan, side, ctx = {}) => {
   // 0.8.2 S14 — life paid for Phyrexian mana rides the payment, not the tap
   // plan; the caller hands it over on the context. Life PAID, not damage.
   const lifePaid = Number(ctx.lifePaid) || 0;
-  if (sacs.length === 0 && pains.length === 0 && sheds.length === 0 && riderMuts.length === 0 && lifePaid === 0) return stackPendingTappedTriggers(state,ctx);
+  if (sacs.length === 0 && pains.length === 0 && sheds.length === 0 && afters.length === 0 && riderMuts.length === 0 && lifePaid === 0) return stackPendingTappedTriggers(state,ctx);
   const logs = [...(state.logHistory || [])];
   if (lifePaid > 0) logs.push(`[Mana] ${labelFor(side)} pays ${lifePaid} life for Phyrexian mana.`);
   if (sacs.length > 0) logs.push(`[Mana] ${labelFor(side)} sacrifices ${sacs.map(t => `"${t.name}"`).join(', ')} for mana.`);
@@ -9635,6 +9854,7 @@ export const applyTapPlanSacrifices = (state, tapPlan, side, ctx = {}) => {
     ...pains.map(t => ({ type: 'CHANGE_LIFE', target: side, amount: -t.pain, isDamage: true,
       sourceCard: { name: t.name, typeLine: '', instanceId: t.instanceId }, sourceSide: side })),
     ...sheds.map(t => ({ type: 'REMOVE_COUNTER', cardId: t.instanceId, counterType: t.shed, amount: 1 })),
+    ...afters,
     ...riderMuts,
     ...(lifePaid > 0 ? [{ type: 'CHANGE_LIFE', target: side, amount: -lifePaid }] : [])
   ], side, ctx);
@@ -10051,12 +10271,13 @@ registerResumer('bolster', (request, ctx) => ({decide:()=>[], settle:(state, ans
   const ids = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
   if (!Array.isArray(ids) || ids.length !== 1 || !data.candidateIds.includes(ids[0])) return {...state,pendingResolutionChoice:request};
   const live = (state[zoneKey(seat,'Battlefield')]||[]).find(c => c.instanceId === ids[0] && !c.phasedOut);
-  const cands = bolsterCandidates(state, seat);
+  const among = Array.isArray(data.among) ? { among: data.among.map(String), counterType: String(data.counterType || '+1/+1') } : {};
+  const cands = bolsterCandidates(state, seat, among.among || null);
   const stale = !live || (live.enteredAt ?? null) !== (data.candidateEnteredAt?.[ids[0]] ?? null) || !cands.some(c => c.instanceId === ids[0]);
   if (stale && cands.length > 1) return {...state,pendingResolutionChoice:{...request, cards:cands, answers:[],
     payload:{...data, candidateIds:cands.map(c=>c.instanceId), candidateEnteredAt:Object.fromEntries(cands.map(c=>[c.instanceId,c.enteredAt??null]))}}};
   const deferred = {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true};
-  const next = applyMutations(state,[{type:'BOLSTER',controller:seat,amount:data.amount,chosenId:stale?null:ids[0],sourceName:data.sourceName}],seat,deferred);
+  const next = applyMutations(state,[{type:'BOLSTER',controller:seat,amount:data.amount,chosenId:stale?null:ids[0],sourceName:data.sourceName,...among}],seat,deferred);
   return finishProliferateChoice(next, request, data, ctx);
 }}));
 // EDHREC cluster 553 — the human's Jace token for an empower: still one of
@@ -10075,8 +10296,9 @@ registerResumer('empower', (request, ctx) => ({decide:()=>[], settle:(state, ans
 // EDHREC cluster 555 — the human's creature to untap: one of those offered, still tapped; else asked again.
 registerResumer('untapChosen', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
   const ids = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
-  if (!Array.isArray(ids) || ids.length !== 1 || !data.candidateIds.includes(ids[0])) return {...state,pendingResolutionChoice:request};
-  const next = applyMutations({...state,pendingResolutionChoice:null},[{type:'UNTAP_CHOSEN',controller:seat,chosenId:ids[0],sourceName:data.sourceName}],seat,
+  const lands = data.upToLands;
+  if (!Array.isArray(ids) || (lands ? ids.length > lands || new Set(ids).size !== ids.length : ids.length !== 1) || !ids.every(id => data.candidateIds.includes(id))) return {...state,pendingResolutionChoice:request};
+  const next = applyMutations({...state,pendingResolutionChoice:null},[{type:'UNTAP_CHOSEN',controller:seat,...(lands ? {upToLands:lands,chosenIds:ids} : {chosenId:ids[0]}),sourceName:data.sourceName}],seat,
     {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
   return finishProliferateChoice(next, request, data, ctx);
 }}));
@@ -10097,7 +10319,7 @@ registerResumer('casualtyReturn', (request, ctx) => ({decide:()=>[], settle:(sta
   if (!declined && (!Array.isArray(ids) || ids.length !== 1 || !data.candidateIds.includes(ids[0]))) return {...state,pendingResolutionChoice:request};
   const deferred = {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true};
   const next = applyMutations(state,[{type:'RETURN_CASUALTY',controller:seat,candidateIds:data.candidateIds,chosenId:declined?null:ids[0],declined,
-    optional:!!data.optional,...(data.mode==='another'?{mode:'another'}:{}),types:data.types,sourceName:data.sourceName}],seat,deferred);
+    optional:!!data.optional,...(['another','any'].includes(data.mode)?{mode:data.mode}:{}),types:data.types,sourceName:data.sourceName}],seat,deferred);
   return finishProliferateChoice(next, request, data, ctx);
 }}));
 registerResumer('proliferate', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{

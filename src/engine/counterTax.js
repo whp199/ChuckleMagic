@@ -29,7 +29,9 @@ const finish = ({ state, card, controller, ctx, popStack, line, mutations = [] }
     { ...popped, logHistory: [...popped.logHistory, line] }, mutations, controller, { ...ctx, resolvingCard: card, ...(/^\[Fizzle\]/.test(line) ? { fizzled: true } : {}) }) };
 };
 
-export const resolveCounterUnlessPay = ({ state, item, card, controller, ctx, popStack, tax }) => {
+/** `before`: what the spell's earlier chosen modes do (Phantom Interference's Spirit), carried out before anybody pays. */
+export const resolveCounterUnlessPay = ({ state, item, card, controller, ctx, popStack, tax, before = [] }) => {
+  if (before.length) state = applyMutations(state, before, controller, { ...ctx, resolvingCard: null, forceStackTriggers: true, deferTriggerAnnouncement: true, deferStateBasedActions: true });
   const target = (state.stack || []).find(s => s.instanceId === item.targetCardId);
   if (!target || target.countered) {
     return finish({ state, card, controller, ctx, popStack, line: `[Fizzle] "${card.name}" — its target is no longer on the stack.` });
@@ -42,7 +44,9 @@ export const resolveCounterUnlessPay = ({ state, item, card, controller, ctx, po
     return finish({ state, card, controller, ctx, popStack, line: `"${target.card?.name}" can't be countered${shield.source ? ` ("${shield.source}")` : ''} — "${card.name}" asks nothing.` });
   }
   const payer = target.controller;
-  const counter = [{ type: 'COUNTER_STACK_ITEM', stackItemId: target.instanceId, sourceName: card.name }];
+  // "If that spell is countered this way, exile it instead …" (No More Lies): the rider goes with the counter (CR 614.1a).
+  const counter = [{ type: 'COUNTER_STACK_ITEM', stackItemId: target.instanceId, sourceName: card.name, ...(tax.exileInstead ? { exileInstead: true } : {}),
+    ...(tax.handInstead ? { handInstead: true } : {}), ...(tax.libraryTopInstead ? { libraryTopInstead: true } : {}) }];
   // EDHREC cluster 181 — Stubborn Denial's Ferocious: no tax is asked.
   // EDHREC cluster 558 — and Bring the Ending's corrupted: the payer's poison.
   const outright = tax.insteadIf?.kind === 'payerPoisonAtLeast'
@@ -54,7 +58,10 @@ export const resolveCounterUnlessPay = ({ state, item, card, controller, ctx, po
   // Spell Stutter's "{2} plus an additional {1} for each Faerie you control".
   const typed = subtype => (state[zoneKey(controller, 'Battlefield')] || []).filter(c => !c.phasedOut &&
     (new RegExp(`\\b${subtype}\\b`, 'i').test(c.typeLine || '') || /(?:^|\n)changeling\b/i.test(c.rulesText || ''))).length;
-  const base = tax.altTax && (tax.altTax.beheld ? !!card?.beheld : typed(tax.altTax.subtype) > 0) ? tax.altTax.manaCost : tax.manaCost;
+  // {X} is the X announced for the spell or the ability (CR 107.3a, 107.3i; Syncopate, Clash of Wills).
+  const announced = Math.max(0, Number(card?.isAbility ? item.xValue : card?.xValue ?? item.xValue) || 0);
+  const base = (tax.altTax && (tax.altTax.beheld ? !!card?.beheld : typed(tax.altTax.subtype) > 0) ? tax.altTax.manaCost : tax.manaCost)
+    .replace(/\{X\}/gi, `{${announced}}`);
   const extra = tax.perSubtype ? typed(tax.perSubtype) : 0;
   const manaCost = extra ? formatManaCost(addCosts(parseManaCost(base), parseManaCost(`{${extra}}`))) : base;
   tax = { ...tax, manaCost };
@@ -65,7 +72,7 @@ export const resolveCounterUnlessPay = ({ state, item, card, controller, ctx, po
     // the counter. The counterspell is filed as the gate is taken up.
     return { handled: true, requests: [{
       type: 'payGate', sourceCardName: card.name, sourceCard: card, manaCost: tax.manaCost, discard: null, costLabel,
-      preMutations: [], thenEffects: [], subject: null,
+      preMutations: before, thenEffects: [], subject: null,
       declineMutations: counter, declineLabel: `Let "${target.card?.name}" be countered`,
       prompt: `"${card.name}" counters "${target.card?.name}" unless you ${costLabel}.`
     }] };

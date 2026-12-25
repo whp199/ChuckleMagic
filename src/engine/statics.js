@@ -21,7 +21,7 @@ import {attackTaxShape,blockTaxShape} from './attackTaxShape';
 import {libraryCastingOf} from './libraryCastingShape';
 import {devotionTypeOf,ownTurnKeywordsOf} from './selfStaticShape';
 import {lifeWardGrantOf} from './wardShape';
-import {commanderEntries, commanderIdentity} from './commandZone';
+import {commanderEntries, commanderIdentity, commandersInZone} from './commandZone';
 import {extraVillainousChoice} from './villainousReplacementShape';
 import {grantsImprovise} from './improvise';
 import {grantsConvoke} from './convoke';
@@ -41,6 +41,7 @@ import {borrowedActivationsOf,borrowableLinesOf,anyColorCreatureActivationLine} 
 import {cardsExiledBy} from './linkedExile';
 import {craftedWith} from './craft';
 import {pairGrantSentence} from './soulbondGrant';
+import {manaAmountDefinition,manaInstead,manaPalette} from './manaLine';
 import { quotedEmblemsOf, quotedEmblemCard } from './quotedEmblem';
 // Continuous-effects statics layer (0.2.2 Q2). computeStatics scans every
 // seat's battlefield and derives per-card { powerDelta, toughnessDelta,
@@ -51,7 +52,7 @@ import { quotedEmblemsOf, quotedEmblemCard } from './quotedEmblem';
 // silently ignored — continuous effects can never be delegated to the
 // enactor, so a card we can't parse simply grants nothing.
 
-import { toNumber, normalizeCounters, getStats,parseManaCost,addCosts, hasKeywordWithStatics, hasKeyword } from '../services/rules';
+import { toNumber, normalizeCounters, getStats,parseManaCost,addCosts, choosesGeneric, hasKeywordWithStatics, hasKeyword } from '../services/rules';
 import {counterAnthemOf,powerBlockRestrictionOf,sharedCreatureTypeAnthemOf,typedCountAnthemOf,typedWardTriggerOf} from './powerStaticShape';
 import {hostLockOf} from './hostLocks';
 import { holdSource, optionalUntapLine } from './tappedHolds';
@@ -65,7 +66,7 @@ import { stashPlayLine } from './stash';
 import { EXTRA_VOTE_RE } from './pollShape';
 import { uncounterableSpellsOf } from './uncounterableShape';
 import { creatureTypeNames } from './creatureTypeEffects';
-import { cardTypeProtectionsIn, CHOSEN_CARD_TYPE_PROTECTION, chosenCardTypeQuality, YOU_AND_CREATURES_PROTECTION } from './protectionTypes';
+import { cardTypeProtectionsIn, protectionWordsIn, CHOSEN_CARD_TYPE_PROTECTION, chosenCardTypeQuality, YOU_AND_CREATURES_PROTECTION } from './protectionTypes';
 import {imprintCharacteristics,lastImprintedCreature} from './imprint';
 import {hasControlLock} from './linkedControl';
 import {abilityLossKey,hasHauntedOneGrant} from './grantedTriggers';
@@ -73,19 +74,24 @@ import {effectTimestamp} from './effectTimestamps';
 import {turnOrdinal, normalizeStep, isMainPhase, COMBAT_STEPS} from './phases';
 import { spellManaValue } from './delayedMana';
 import { targetDiscountOf, targetDiscountFor } from './targetDiscount';
+import { perEachDiscountOf } from './perEachDiscounts';
+import { spellPriceOf, spellPriceReaches, spellPriceDelta } from './spellPrices';
+import { isModified } from './modified';
 import { distinctCardTypes, cardTypeLinesOf } from './cardTypes';
 import { castCountLimitOf, sorceryOnlyCastOf, evenManaValueCastLockOf, evenManaValueBlockLockOf, landCountCastLockOf, castLimitClause, isPhyrexianSpell } from './castLimitShape';
 import { keywordAttackRestrictionOf, combatLimitClause } from './combatLimitShape';
-import { extraLandsPerTurnOf, eachPlayerExtraLandServed, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, storyStaysTappedServed, untapsOnOthersServed, untapsAllOnOthersServed, untapLockServed, mustAttackServed } from '../services/triggers';
+import { extraLandsPerTurnOf, eachPlayerExtraLandServed, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, storyStaysTappedServed, untapsOnOthersServed, untapsAllOnOthersServed, untapLockServed, mustAttackServed, HOST_MUST_ATTACK_RE } from '../services/triggers';
 import { cloneShapeOf, impendingOf, hostQuotesServed, activatedQuoteServed, loyaltyQuoteServed, commanderTriggerQuoteServed, compiledSpellTargetSpec, soleModalClause } from './abilities';
 import { isAura, enchantScope } from './auras';
 import { commanderGrantQuotes, isTriggerQuote, commanderGrantView } from './commanderGrants';
+import { rememberBoards, rememberReads, rememberRules, rememberText, withFields } from './rememberedReads';
 import { entersPreparedLine, isPrepareCard } from './prepare';
 import {classLevelOf,isClass} from './classLevels';
-import {hasStationBands,liveStationText,liveStationKeywords,stationIsCreature,levelBasePT} from './station';
+import { saying } from './fieldTexts';
+import {hasStationBands,liveStationText,liveStationKeywords,stationIsCreature,stationCreatureThreshold,levelBasePT} from './station';
 import { lifeGainProhibitionOf } from './lifeGainShape';
 import {combatAssignmentShape} from './combatAssignmentShape';
-import {namedActivationProhibitionServed, namedActivationScopeOf, activationProhibitionOf} from './namedActivations';
+import {namedActivationProhibitionServed, namedActivationScopeOf, activationProhibitionOf, isManaAbility} from './namedActivations';
 import {cardHasName, selfNamesOf, normalizeCardName} from './cardNames';
 import { zoneKey, asSeat, seatsOf, allOf, opponentsOf, isEliminated, seatOfPermanent } from './seats';
 import { activeDetains } from './detain';
@@ -107,7 +113,7 @@ const escapeRe = (s) => (s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const COUNTER_ARTIFACT_TYPE = /^creatures you control with \+1\/\+1 counters on them are artifacts in addition to their other types\.?$/i;
 const NONARTIFACT_PUMP = /^nonartifact creatures get ([+-]\d+)\/([+-]\d+)\.?$/i;
-export const grantsArtifactTypeWithCounters = card => String(card?.rulesText || '').split('\n').some(line => COUNTER_ARTIFACT_TYPE.test(line.trim()));
+export const grantsArtifactTypeWithCounters = rememberRules(text => text.split('\n').some(line => COUNTER_ARTIFACT_TYPE.test(line.trim())));
 
 // The anthem/lord shape. Three real phrasings, all in the preset decks:
 //   "Creatures you control get +X/+Y"            (plain anthem)
@@ -269,9 +275,11 @@ const KEYWORD_WORDS = [
   'reach', 'shroud', 'ward', 'infect', 'wither', ...LANDWALK_KEYWORDS,
   // EDHREC cluster 178 — Mikaeus, the Unhallowed's lord grant; undying.js
   // reads a static grant of it off the map.
-  'undying', 'myriad',
+  'undying', 'persist', 'myriad',
   // EDHREC cluster 180 — Cover of Darkness; combat.js enforces fear.
   'fear',
+  // "Has defender, and loses all other abilities" (Stasis Field, Deep Freeze).
+  'defender',
   // EDHREC cluster 354 — combat.js enforces intimidate; a granted prowess is
   // stacked by engine/grantedKeywordTriggers.js (Wizard's Staff, Nim Deathmantle).
   'intimidate', 'prowess',
@@ -287,11 +295,11 @@ const KEYWORD_WORDS = [
 // Combat reads these grants against the actual defending battlefield, including
 // current land types, nonbasic status and phasing.
 
-const parseKeywords = (clause) => {
+const parseKeywords = rememberText((clause) => {
   if (!clause) return [];
   const lower = clause.toLowerCase();
   return KEYWORD_WORDS.filter(kw => new RegExp(`\\b${escapeRe(kw)}\\b`).test(lower));
-};
+});
 
 // Expand a matched subtype string into test words: "Elf" → ['elf'],
 // "Goblin" → ['goblin']. Multiword ("Elf Warrior") → both words.
@@ -310,6 +318,9 @@ export const singularCandidates = (word) => {
   if (word.endsWith('ves')) out.push(word.slice(0, -3) + 'f');
   if (word.endsWith('ies')) out.push(word.slice(0, -3) + 'y');
   if (word.endsWith('s')) out.push(word.slice(0, -1));
+  // "Heroes", "Octopuses", "Mice".
+  if (/[a-z]es$/.test(word)) out.push(word.slice(0, -2));
+  if (word === 'mice') out.push('mouse');
   return out;
 };
 
@@ -327,8 +338,24 @@ const SUBJECT_QUALIFIERS = new Set([
   'attacking', 'blocking', 'tapped', 'untapped', 'token',
   // EDHREC cluster 209 — "Face-down creatures you control get +0/+1" (Secret
   // Plans), "… have menace" (Roshan): a face-down permanent (engine/faceDown.js).
-  'face-down'
+  'face-down',
+  // CR 700.6: an artifact, a legendary permanent or a Saga.
+  'historic'
 ]);
+// …and what only the board around it can answer: an Aura or an Equipment
+// attached to it ("Enchanted creatures you control get +2/+2", "Equipped
+// creatures"), or modified (CR 700.9), asked for the player who controls it.
+const BOARD_QUALIFIERS = {
+  // CR 509.1h: an attacker is unblocked once blockers have been declared and none was declared for it.
+  unblocked: (state, card) => !!card.attacking && !(card.blockedBy || []).length &&
+    (normalizeStep(state?.currentPhase) === 'declareBlockers' ? !!state.blocksDeclared : ['combatDamage', 'endCombat'].includes(normalizeStep(state?.currentPhase))),
+  enchanted: (state, card) => wornBy(state, card, /\baura\b/i),
+  equipped: (state, card) => wornBy(state, card, /\bequipment\b/i),
+  modified: (state, card) => isModified(state, card, seatOfPermanent(state, card.instanceId))
+};
+const wornBy = (state, card, kind) => allOf(state, 'Battlefield').some(a => a.attachedTo === card.instanceId && !a.phasedOut && kind.test(a.typeLine || ''));
+const boardWordsHold = (state, card, words) => words.every(w => !Object.hasOwn(BOARD_QUALIFIERS, w) || BOARD_QUALIFIERS[w](state, card));
+const typeWords = words => words.filter(w => !Object.hasOwn(BOARD_QUALIFIERS, w));
 const qualifierMatches = (card, w) => {
   const colors = cardColors(card);
   switch (w) {
@@ -341,6 +368,7 @@ const qualifierMatches = (card, w) => {
     case 'untapped': return !card?.tapped;
     case 'token': return !!card?.isToken;
     case 'face-down': return !!card?.faceDown && !!card?.faceDownFront;
+    case 'historic': return /\b(?:artifact|legendary|saga)\b/i.test(effectiveTypeLine(card));
     default: return colors.has(w);
   }
 };
@@ -399,6 +427,15 @@ const matchesSubtype = (card, words, statics = null) => {
 };
 
 const isCreature = (card) => effectiveTypeLine(card).toLowerCase().includes('creature');
+
+// "Orcs and Goblins", "Creatures and lands", "Skeletons and Zombies": a
+// permanent of either kind, once. "You and Humans" leaves the Humans; the
+// player's own half is engine/playerProtection.js's.
+const eitherKind = (subject) => {
+  const parts = subject.split(/\s+and\s+/i);
+  return parts.map(part => ({ words: subtypeWords(part), creature: /\bcreatures?$/i.test(part) })).filter(kind => parts.length === 1 || kind.creature || kind.words.length > 0);
+};
+const ofEitherKind = (card, kinds, statics = null) => kinds.some(kind => (!kind.creature || isCreature(card)) && matchesSubtype(card, typeWords(kind.words), statics));
 
 // Every card type that can BE on a battlefield. Mirrors mutations.isPermanentCard,
 // plus battle, and is deliberately a positive test — see staticClauses.
@@ -539,9 +576,11 @@ export const wideLordOf = (sentence) => {
   let m = s.match(/^(Other )?([A-Z][a-z]+) and ([A-Z][a-z]+) creatures you control get ([+-]\d+)\/([+-]\d+)(?: and have ([^.]+))?$/);
   if (m && [m[2], m[3]].every(t => creatureTypeCatalog.types.includes(t)))
     return { other: !!m[1], scope: 'own', types: [m[2], m[3]], p: toNumber(m[4]), t: toNumber(m[5]), tail: tailOf(m[6]) };
-  m = s.match(/^(other )?creatures you control with ([a-z]+(?: [a-z]+)?) get ([+-]\d+)\/([+-]\d+)(?: and have ([^.]+))?$/i);
-  if (m && KEYWORD_WORDS.includes(m[2].toLowerCase()))
-    return { other: !!m[1], scope: 'own', keyword: m[2].toLowerCase(), p: toNumber(m[3]), t: toNumber(m[4]), tail: tailOf(m[5]) };
+  // And whose they are behind the keyword ("Creatures with flying your
+  // opponents control get -1/-1", Smog Elemental), or everybody's.
+  m = s.match(/^(other )?creatures(?: (you|your opponents) control)? (with|without) ([a-z]+(?: strike)?)(?: (you|your opponents) control)? get ([+-]\d+)\/([+-]\d+)(?: and have ([^.]+))?$/i);
+  if (m && !(m[2] && m[5]) && ['defender', ...KEYWORD_WORDS].includes(m[4].toLowerCase()))
+    return { other: !!m[1], scope: { you: 'own', 'your opponents': 'opponents' }[(m[2] || m[5] || '').toLowerCase()] || 'all', keyword: m[4].toLowerCase(), ...(/out$/i.test(m[3]) ? { lacks: true } : {}), p: toNumber(m[6]), t: toNumber(m[7]), tail: tailOf(m[8]) };
   m = s.match(/^[Cc]reatures you control that are ([A-Z][a-z]+?)s? and\/or tokens get ([+-]\d+)\/([+-]\d+)(?: and have ([^.]+))?$/);
   if (m && creatureTypeCatalog.types.includes(m[1]))
     return { other: false, scope: 'own', types: [m[1]], tokens: true, p: toNumber(m[2]), t: toNumber(m[3]), tail: tailOf(m[4]) };
@@ -576,7 +615,8 @@ export const qualifiedGrantOf = (sentence) => {
   if ((m = s.match(/^during your turn, equipped creatures you control have (.+?)\.?$/i))) return { qualifier: 'equipped', ownTurn: true, tail: m[1] };
   // EDHREC cluster 180 — "Creatures of the chosen type have fear" (Cover of
   // Darkness): every player's, read against the type the source chose.
-  if ((m = s.match(/^creatures of the chosen type have (.+?)\.?$/i))) return { everyone: true, chosenType: true, tail: m[1] };
+  // And "creatures you control of the chosen type have …": the controller's only.
+  if ((m = s.match(/^creatures (you control )?of the chosen type have (.+?)\.?$/i))) return { everyone: !m[1], chosenType: true, tail: m[2] };
   return null;
 };
 const qualifiedTargetOk = (q, target, permanents = [], statics = null) => {
@@ -724,6 +764,9 @@ const keywordParamsFrom = (tail) => {
   // EDHREC cluster 357 — a granted afflict (Cyberman Patrol, Lost Monarch of Ifnir).
   const afflict = [...readable.matchAll(/\bafflict (\d+)\b/gi)].map(m => Number(m[1]));
   if (afflict.length) out.afflict = afflict;
+  // … and a granted renown (Aragorn, Hornburg Hero).
+  const renown = [...readable.matchAll(/\brenown (\d+)\b/gi)].map(m => Number(m[1]));
+  if (renown.length) out.renown = renown;
   // EDHREC cluster 558 — a granted toxic (Necrogen Communion's "Enchanted
   // creature has toxic 2", Prosthetic Injector): each instance adds to the
   // total (CR 702.180b), read by engine/toxic.js.
@@ -748,7 +791,12 @@ const keywordParamsFrom = (tail) => {
   // EDHREC cluster 271 — a card type ("protection from creatures", "from
   // instants and from sorceries"), and Serra's Emissary's chosen one, read
   // with its source's answer where the grant is made (`grantParams`).
-  const typed = cardTypeProtectionsIn(readable);
+  const ofChosenType = /\bprotection from creatures of the chosen type\b/i;
+  const typed = cardTypeProtectionsIn(readable.replace(ofChosenType, ''));
+  // "Protection from Dogs" (Feline Sovereign), and from creatures of the type
+  // its source chose (Riders of Gavony), not from every creature.
+  if (ofChosenType.test(readable)) out.protectionChosenCreatureType = true;
+  else typed.push(...protectionWordsIn(readable).map(creatureTypeWord).filter(Boolean).map(type => `creature type:${type}`));
   if (typed.length) out.protection = [...new Set([...(out.protection || []), ...typed])];
   if (CHOSEN_CARD_TYPE_PROTECTION.test(readable)) out.protectionChosenCardType = true;
   if (/\bprotection from everything\b/i.test(readable)) out.protection = ['everything'];
@@ -789,6 +837,7 @@ const mergeKeywordParams = (rec, params) => {
     if (kw === 'annihilator') rec.annihilatorValues = [...(rec.annihilatorValues || []), ...n];
     if (kw === 'mobilize') { rec.mobilizeValues = [...(rec.mobilizeValues || []), ...n]; return; }
     if (kw === 'afflict') { rec.afflictValues = [...(rec.afflictValues || []), ...n]; return; }
+    if (kw === 'renown') { rec.renownValues = [...(rec.renownValues || []), ...n]; return; }
     if (kw === 'toxic') { rec.toxicValues = [...(rec.toxicValues || []), ...n]; return; }
     if (kw === 'rampage') { rec.rampageValues = [...(rec.rampageValues || []), ...n]; return; }
     if (kw === 'poisonous') { rec.poisonousValues = [...(rec.poisonousValues || []), ...n]; return; }
@@ -862,7 +911,7 @@ export const landTypeGrantOf = (sentence) => {
  * Nexus, CR 205.3i's list) and "All permanents are artifacts in addition to
  * their other types." (Mycosynth Lattice).
  */
-export const NONBASIC_LAND_TYPES = ['Cave', 'Cloud', 'Desert', 'Gate', 'Lair', 'Locus', 'Mine', 'Power-Plant', 'Sphere', 'Tower', 'Town', "Urza's"];
+export const NONBASIC_LAND_TYPES = ['Cave', 'Desert', 'Gate', 'Lair', 'Locus', 'Mine', 'Omenpath', 'Planet', 'Power-Plant', 'Sphere', 'Tower', 'Town', "Urza's"];
 export const everyNonbasicTypeOf = (sentence) => /^this land is every nonbasic land type$/i.test(String(sentence || '').trim().replace(/\.$/, ''));
 export const allPermanentsArtifactsOf = (sentence) => /^all permanents are artifacts in addition to their other types$/i.test(String(sentence || '').trim().replace(/\.$/, ''));
 export const ownLandsEveryTypeOf = (sentence) =>
@@ -895,7 +944,16 @@ export const nonTypeCreaturesEnterTappedOf = (sentence) => {
 // The printed lines of a card, reminder text dropped — for readers whose
 // sentence `staticClauses` would refuse ("during your turn" reads as a
 // condition, "enter tapped" as a trigger opener).
-const printedLines = (card) => String(card?.rulesText || '').replace(/\([^)]*\)/g, '').split('\n').map(s => s.trim()).filter(Boolean);
+const printedLinesIn = rememberText(text => text.replace(/\([^)]*\)/g, '').split('\n').map(s => s.trim()).filter(Boolean));
+const printedLines = card => printedLinesIn(String(card?.rulesText || ''));
+
+// The scan asks every permanent of the table for some thirty different
+// sentences. `saying` (fieldTexts.js) asks each different text instead, so that
+// the hundreds of tokens that print the same, or nothing, are passed over at
+// once: a text with a line, as `printedLines` or as the bare text has it, that
+// `reader` hears.
+const inLines = reader => rememberText(text => printedLinesIn(text).some(line => reader(line)));
+const inText = reader => rememberText(text => text.split('\n').some(line => reader(line)));
 
 // EDHREC cluster 170 — "Lands you control enter untapped." (Spelunking,
 // Horizon Explorer): it wins over every enters-tapped instruction, a land's
@@ -1091,7 +1149,7 @@ export const cantCastOutsideHandOf = (sentence) => {
 
 /**
  * Where `seat` would be casting `card` from, by the card's zone: 'hand' |
- * 'command' | 'graveyard' | 'exile', or null when the card is found nowhere.
+ * 'command' | 'graveyard' | 'exile' | 'library', or null when the card is found nowhere.
  * Every cast path that knows its zone passes it instead; this is for the
  * callers that only hold the card (canCastNow, the practice AI's candidate
  * walk, the AI validator's timing check).
@@ -1104,6 +1162,7 @@ export const castZoneOf = (state, seat, card) => {
   if (commanderEntries(state[zoneKey(seat, 'CommandZone')]).some(e => e.inZone && e.commander?.instanceId === id)) return 'command';
   for (const s of seatsOf(state)) if (inZone(zoneKey(s, 'Graveyard'))) return 'graveyard';
   for (const s of seatsOf(state)) if (inZone(zoneKey(s, 'Exile'))) return 'exile';
+  for (const s of seatsOf(state)) if (inZone(zoneKey(s, 'Library'))) return 'library';
   return null;
 };
 
@@ -1155,7 +1214,7 @@ export const castForbiddenBySource = (state, seat, card = null, castFrom = null)
   if (from === 'graveyard' || from === 'library') {
     for (const other of seatsOf(state)) for (const source of state[zoneKey(other, 'Battlefield')] || []) {
       if (!printedLines(source).some(l => cantCastFromZonesOf(l)?.includes(from)) || !live(source)) continue;
-      return { name: source.name, controller: other, why: 'zone' };
+      return { name: source.name, controller: other, why: 'zone', scope: from };
     }
   }
   if (from && from !== 'hand') {
@@ -1167,7 +1226,7 @@ export const castForbiddenBySource = (state, seat, card = null, castFrom = null)
       }
     }
     // EDHREC cluster 557 — the same restriction until another seat's next turn (Avatar's Wrath).
-    const lock = (state.handOnlyCastLocks || []).find(l => l?.seat && l.seat !== seat && !isEliminated(state, l.seat));
+    const lock = (state.handOnlyCastLocks || []).find(l => l?.seat && l.seat !== seat);
     if (lock) return { name: lock.source, controller: lock.seat, why: 'zone' };
   }
   const creature = /\bcreature\b/i.test(String(card.typeLine || ''));
@@ -1249,10 +1308,11 @@ const landsControlledBy = (state, seat, statics) =>
 /**
  * EDHREC cluster 155 — "until the end of your next turn": a lock ends as its
  * seat's first turn begun after it was written ends (`since` is the turn
- * ordinal it was written on).
+ * ordinal it was written on). Of a seat that left the game it ends as that
+ * turn would have begun (CR 800.4k): `departed` (phases.js `nextTurnOf`).
  */
-export const expireCastLocks = (locks, endingSeat, endingOrdinal) =>
-  (locks || []).filter(l => !(l?.seat === endingSeat && endingOrdinal > (l.since ?? -1)));
+export const expireCastLocks = (locks, endingSeat, endingOrdinal, departed = []) =>
+  (locks || []).filter(l => !(l?.seat === endingSeat && endingOrdinal > (l.since ?? -1)) && !departed.includes(l?.seat));
 
 /** EDHREC cluster 132 — the live cast restrictions on `seat` (the model's prompt, the held-instant advice). */
 export const castRestrictionsFor = (state, seat) => {
@@ -1295,7 +1355,8 @@ export const activationForbiddenBySource = (state, seat, source) => {
 // A mode's bullet: "• Name — text" (a Siege's chosen mode, CR 700.2).
 const MODE_BULLET = /^[•·*]\s*([A-Za-z][A-Za-z'’ -]*?)\s+[—–]\s+(.+)$/;
 
-export const staticClauses = (card) => {
+export const staticClauses = (card) => card ? staticClausesOf(card) : [];
+const staticClausesOf = rememberReads((card) => {
   // A one-shot is never ON the battlefield, so it can never be the source of a
   // continuous effect from there. computeStatics only ever scans battlefields,
   // which is why Heroic Intervention and Boros Charm were harmless in play and
@@ -1369,11 +1430,13 @@ export const staticClauses = (card) => {
       if (FOR_EACH_ANY.test(sentence) && !FOR_EACH_OWN_COUNTER.test(sentence) && !selfCountBoostOf(sentence, card) && !PER_ATTACK_ANTHEM_RE.test(sentence) && !perSubjectCountOf(sentence) &&
         // EDHREC cluster 540 — and Kellan's count of what is attached to it.
         !sourceAttachedAnthemOf(sentence, card)) return;
-      out.push(sentence);
+      // Nobody has a team here: "Warriors your team controls" are your own.
+      // "Each other Human you control gets +1/+0 and has ward {1}" is "Other Humans … have".
+      out.push(sentence.replace(/\byour team controls\b/gi, 'you control').replace(/^(each other [\w ]+ you control gets [+-]\d+\/[+-]\d+) and has /i, '$1 and have '));
     });
   });
   return out;
-};
+});
 
 // Conditional continuous grants reuse the ordinary anthem/keyword readers
 // only while their printed condition holds, including abilities in a graveyard.
@@ -1439,8 +1502,12 @@ const readConditionalGrants = (liveText) => {
     // attachment rather than the creature.
     // EDHREC cluster 358 — sentence by sentence: Elenda, Saint of Dusk prints
     // two conditions on one line.
+    // "Creatures you control of the chosen type get +1/+1. As long as …, they
+    // also have vigilance.": "they" are the creatures of the sentence before.
+    let they = null;
     if (!count && !lead) for (const one of text.split(/\.\s+(?=[A-Z])/)) {
-      const conditional = staticConditionOf(one);
+      const conditional = staticConditionOf(they ? one.replace(/, they (?:also )?(have|get) /i, (_, verb) => `, ${they} ${verb} `) : one);
+      they = one.match(/^((?:[a-z]+ )*creatures you control(?: of the chosen type)?) (?:get|have) /i)?.[1] || null;
       if (conditional && !/^(?:enchanted|equipped|fortified)\b/i.test(conditional.sentence))
         (splitSelfAndOthers(conditional.sentence) || [conditional.sentence])
           .forEach(sentence => out.push({ zone: 'Battlefield', text: sentence, condition: conditional.condition }));
@@ -1449,9 +1516,14 @@ const readConditionalGrants = (liveText) => {
   return out;
 };
 
+// A text that is triggers from end to end, or empty, has none of these sentences on any card.
+const mayGrant = rememberText(text => hasStationBands({ rulesText: text }) || readConditionalGrants(text).length > 0 || text.split('\n').some(raw => {
+  const line = raw.trim().replace(FRONT_MARKER, '');
+  return !!line && (!!anthemWithQuoteOf(line) || !TRIGGER_OPENER.test(line.replace(ABILITY_WORD_PREFIX, '')));
+}));
 const activeGrantSentences = (source, state, side, zone = 'Battlefield') => {
   if(zone==='Battlefield'&&source.phasedOut)return [];
-  const clauses = zone === 'Battlefield' ? staticClauses(source) : [];
+  const clauses = zone === 'Battlefield' ? [...staticClauses(source)] : [];
   const field = state[zoneKey(side, 'Battlefield')] || [];
   for (const grant of conditionalGrants(source)) {
     if (grant.zone !== zone) continue;
@@ -1528,7 +1600,9 @@ const attachClauses = (card) => {
       const sentence = raw.trim().replace(/^\(+/, '');
       if (!sentence) return;
       if (TRIGGER_OPENER.test(sentence)) return;
-      if (/until end of turn|until your next turn/i.test(sentence)) return;
+      // A duration inside the ability it grants ("gets +2/+1 and has "{R}: This
+      // creature gains trample until end of turn."", Deviant Glee) is that ability's.
+      if (/until end of turn|until your next turn/i.test(sentence.replace(/"[^"]*(?:"|$)/g, '""'))) return;
       if (FOR_EACH_ANY.test(sentence) && !FOR_EACH_ATTACHED.test(sentence) && !attachForEachOf(sentence)?.count) return;
       out.push(sentence);
     });
@@ -1579,10 +1653,8 @@ const HOST_CONDITIONS = [
   },
   {
     re: /^is (white|blue|black|red|green)$/i,
-    // Colour comes from mana-cost pips plus colour words in the type line,
-    // which is `targeting.js`'s answer for the same question — good enough for
-    // a two-player game and consistent with how protection is already read.
-    holds: (host, _state, m) => cardColorWords(host).includes(m[1].toLowerCase())
+    // A token's colour and one an effect gave it count too (CR 105.2, 202.2).
+    holds: (host, _state, m, statics) => cardColors(host, statics).has(m[1].toLowerCase())
   },
   // EDHREC cluster 333 — "As long as equipped creature is attacking" (The Masamune).
   { re: /^is attacking$/i, holds: (host) => !!host.attacking },
@@ -1595,21 +1667,7 @@ const HOST_CONDITIONS = [
   }
 ];
 
-const COLOR_LETTER_WORDS = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
 const COLOR_WORDS = ['white', 'blue', 'black', 'red', 'green'];
-
-/** The colour words a card is, from its pips and its type line. */
-const cardColorWords = (card) => {
-  const out = new Set();
-  (String(card?.manaCost || '').match(/\{[^}]+\}/g) || []).forEach(pip => {
-    pip.slice(1, -1).toUpperCase().split('/').forEach(sym => {
-      if (COLOR_LETTER_WORDS[sym]) out.add(COLOR_LETTER_WORDS[sym]);
-    });
-  });
-  const tl = String(card?.typeLine || '').toLowerCase();
-  COLOR_WORDS.forEach(w => { if (tl.includes(w)) out.add(w); });
-  return [...out];
-};
 
 // "As long as equipped creature is legendary, it has hexproof."
 // "As long as enchanted creature is green, it gets +1/+1 and has vigilance."
@@ -1698,17 +1756,72 @@ const combatTypeConditionHolds = (host, state, types, statics = null) => {
 // as long as you've completed a dungeon." (Precipitous Drop): the second
 // sentence replaces the first's P/T while its controller's condition holds;
 // either way it is no sentence of its own.
-const withInsteadPT = (source, state, sentences) => sentences.reduce((out, sentence) => {
-  const instead = sentence.match(/^it gets ([+-]\d+)\/([+-]\d+) instead as long as (.+)$/i);
-  const base = instead && out.length ? out[out.length - 1].match(/^(equipped|enchanted) creature gets ([+-]\d+)\/([+-]\d+)$/i) : null;
-  const condition = base ? readStaticCondition(instead[3]) : null;
-  if (!condition) return [...out, sentence];
-  if (!staticConditionHolds(condition, state, seatOfPermanent(state, source.instanceId), source)) return out;
-  return [...out.slice(0, -1), `${base[1]} creature gets ${instead[1]}/${instead[2]}`];
+const withInsteadPT = (source, host, state, statics, sentences) => sentences.reduce((out, sentence) => {
+  const said = furtherAttachOf(sentence);
+  const base = said && out.length ? out[out.length - 1].match(said.instead ? /^(equipped|enchanted) creature gets ([+-]\d+)\/([+-]\d+)$/i : /^(equipped|enchanted) creature\b/i) : null;
+  if (!base) return [...out, sentence];
+  if (!said.holds(host, state, source, statics)) return out;
+  return [...(said.instead ? out.slice(0, -1) : out), `${base[1]} creature ${said.rest}`];
 }, []);
+// What a sentence behind the first says of the same host: "It gets -6/-0 instead as long as its controller has
+// seven or more cards in their graveyard." (So Tiny), "If it's a Warrior, it gets +2/+1 instead." (Relic Axe), "As
+// long as it's red, it has trample." (Tenza, Godo's Maul), "It gets an additional +0/+2 and has deathtouch as long
+// as …" (Groom's Finery): {instead, rest, holds}, or null. Read once per sentence.
+const FURTHER = new Map();
+const furtherAttachOf = (sentence) => {
+  if (!FURTHER.has(sentence)) { if (FURTHER.size > 5000) FURTHER.clear(); FURTHER.set(sentence, readFurtherAttach(sentence)); }
+  return FURTHER.get(sentence);
+};
+const readFurtherAttach = (sentence) => {
+  const s = String(sentence || '').trim().replace(/[‘’]/g, "'");
+  const of = (instead, rest, holds) => (holds ? { instead, rest: rest.replace(/^gets an additional /i, 'gets '), holds } : null);
+  let m = s.match(/^it (gets [+-]\d+\/[+-]\d+) instead as long as (.+)$/i);
+  if (m) return of(true, m[1], attachmentConditionOf(m[2]));
+  m = s.match(/^if it's (?:an? )?([a-z]+), it (gets [+-]\d+\/[+-]\d+) instead$/i);
+  if (m) return of(true, m[2], hostIsOf(m[1]));
+  m = s.match(/^as long as it's (?:an? )?([a-z]+), it ((?:gets an additional|has) .+)$/i);
+  if (m) return of(false, m[2], hostIsOf(m[1]));
+  m = s.match(/^it (gets an additional [+-]\d+\/[+-]\d+(?: and has [^,.]+?)?) as long as (.+)$/i);
+  return m ? of(false, m[1], attachmentConditionOf(m[2])) : null;
+};
+const attachmentConditionOf = (text) => {
+  const COUNT = { five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+  const grave = text.match(/^(its controller|an opponent) has (five|six|seven|eight|nine|ten) or more cards in their graveyard$/i);
+  if (grave) return (host, state, source) => (/^its/i.test(grave[1]) ? [seatOfPermanent(state, host.instanceId)] : opponentsOf(state, seatOfPermanent(state, source.instanceId)))
+    .some(seat => (state[zoneKey(seat, 'Graveyard')] || []).length >= COUNT[grave[2].toLowerCase()]);
+  const named = text.match(/^an Equipment named (.+) is attached to a creature you control$/i)?.[1];
+  if (named) return (host, state, source) => {
+    const mine = (state[zoneKey(seatOfPermanent(state, source.instanceId), 'Battlefield')] || []).filter(c => !c.phasedOut);
+    return allOf(state, 'Battlefield').some(e => !e.phasedOut && e.name === named && mine.some(c => c.instanceId === e.attachedTo));
+  };
+  const condition = readStaticCondition(text);
+  return condition && !/^self/.test(condition.kind) ? (host, state, source) => staticConditionHolds(condition, state, seatOfPermanent(state, source.instanceId), source) : null;
+};
+// "Enchanted creature gets +2/+2 as long as it's a Vampire. Otherwise, it gets
+// -2/-2." (Gift of Fangs, Serra's Boon, Tahngarth's Rage): what it says about
+// the host is asked of the host as it is now. {subject, rest, is} or null.
+export const hostIsGrantOf = (sentence) => {
+  const m = String(sentence || '').trim().replace(/[‘’]/g, "'").match(/^(equipped|enchanted) creature (gets [+-]\d+\/[+-]\d+) as long as it's (?:an? )?([a-z]+)$/i);
+  const is = m && hostIsOf(m[3]);
+  return is && { subject: m[1], rest: m[2], is };
+};
+export const hostIsOf = (said) => {
+  const word = said.toLowerCase(), type = creatureTypeCatalog.types.find(t => t.toLowerCase() === word);
+  return type ? (host, statics) => creatureTypeNames(host, statics).includes(type)
+    : COLOR_WORDS.includes(word) ? (host, statics) => cardColors(host, statics).has(word)
+      : word === 'attacking' ? host => !!host.attacking
+        : ['legendary', 'enchantment', 'artifact'].includes(word) ? (host, statics) => new RegExp(`\\b${word}\\b`, 'i').test(effectiveTypeLine(host, statics)) : null;
+};
+const OTHERWISE_PT = /^otherwise, it (gets [+-]\d+\/[+-]\d+)$/i;
+const withHostIs = (host, statics, sentences) => sentences.flatMap((sentence, i) => {
+  const before = /^otherwise, /i.test(sentence) ? hostIsGrantOf(sentences[i - 1]) : null, grant = before || hostIsGrantOf(sentence);
+  if (!grant) return /^otherwise, /i.test(sentence) ? [] : [sentence];
+  const rest = before ? sentence.match(OTHERWISE_PT)?.[1] : grant.rest;
+  return rest && grant.is(host, statics) === !before ? [`${grant.subject} creature ${rest}`] : [];
+});
 const attachGrantSentences = (source, host, state, statics = null) => {
   const out = [];
-  withInsteadPT(source, state, attachClauses(source)).forEach(sentence => {
+  withHostIs(host, statics, withInsteadPT(source, host, state, statics, attachClauses(source))).forEach(sentence => {
     const combatTyped = combatTypeGrantOf(sentence);
     if (combatTyped) { if (combatTypeConditionHolds(host, state, combatTyped.types, statics)) out.push(`${combatTyped.subject} creature ${combatTyped.rest}`); return; }
     // EDHREC cluster 305 — "During your turn, equipped creature has hexproof and
@@ -1718,6 +1831,14 @@ const attachGrantSentences = (source, host, state, statics = null) => {
     // EDHREC cluster 305 — a trailing condition: "Equipped creature gets +3/+0 as long as it's legendary." (Toralf's Hammer).
     const trailing = sentence.match(/^(equipped|enchanted) creature (.+?) as long as it['’]s (legendary)$/i);
     if (trailing) { if (/\blegendary\b/i.test(effectiveTypeLine(host))) out.push(`${trailing[1]} creature ${trailing[2]}`); return; }
+    // "… gets +2/+2 as long as an opponent controls a black permanent": asked
+    // for the controller, and what is not read grants nothing.
+    const lastly = !/"/.test(sentence) && sentence.match(/^((?:equipped|enchanted) creature .+?) as long as (.+)$/i);
+    if (lastly) {
+      const condition = /^(?:it|its|he|she|they)\b/i.test(lastly[2]) ? null : readStaticCondition(lastly[2]);
+      if (condition && !/^self/.test(condition.kind) && staticConditionHolds(condition, state, seatOfPermanent(state, source.instanceId), source)) out.push(lastly[1]);
+      return;
+    }
     const controlled = /^as long as /i.test(sentence) && !COND_ATTACH.test(sentence) ? attachControllerConditionOf(sentence) : null;
     if (controlled) { if (staticConditionHolds(controlled.condition, state, seatOfPermanent(state, source.instanceId), source)) out.push(controlled.sentence); return; }
     const cond = sentence.match(COND_ATTACH);
@@ -1726,7 +1847,7 @@ const attachGrantSentences = (source, host, state, statics = null) => {
       .map(c => ({ c, m: cond[2].trim().match(c.re) }))
       .find(x => x.m);
     if (!entry) return;                         // unreadable condition: grant nothing
-    if (!entry.c.holds(host, state, entry.m)) return;
+    if (!entry.c.holds(host, state, entry.m, statics)) return;
     // EDHREC cluster 333 — The Masamune's "… and must be blocked if able" is
     // the block requirement engine/blockRequirements.js reads off the Equipment.
     const rest = /^equipped$/i.test(cond[1]) && /^is attacking$/i.test(cond[2].trim()) ? cond[3].replace(/\s+and must be blocked if able(?=\.?$)/i, '') : cond[3];
@@ -1798,6 +1919,7 @@ const TYPED_MANA_GRANT_RE = /^(?:[Aa]ll ([A-Z][a-z]+)s|([A-Z][a-z]+) creatures y
 // Brightcap Badger); each word must name a creature type.
 const PLURAL_MANA_GRANT_RE = /^([A-Z][a-z]+) you control have\s+"(\{T\}: [Aa]dd [^"]+?)\.?"?$/;
 const PAIR_MANA_GRANT_RE = /^Each ([A-Z][a-z]+) and ([A-Z][a-z]+) you control has\s+"(\{T\}: [Aa]dd [^"]+?)\.?"?$/;
+const NARROW_MANA_GRANT_RE = /^(other )?(legendary )?creatures you control have (?:[a-z][a-z ,]* and )?"(\{T\}: [Aa]dd [^"]+?)\.?"?$/i;
 const creatureTypeWord = word => singularCandidates(String(word || '').toLowerCase()).find(c => CREATURE_TYPES_LOWER.has(c)) || null;
 export const manaGrantOf = (sentence) => {
   const typed = String(sentence || '').trim().match(TYPED_MANA_GRANT_RE);
@@ -1806,10 +1928,26 @@ export const manaGrantOf = (sentence) => {
   if (pluralType) return { subject: 'typeOwn', type: pluralType, line: `${plural[2].replace(/\s+/g, ' ')}.` };
   const pair = String(sentence || '').trim().match(PAIR_MANA_GRANT_RE), pairTypes = pair && [creatureTypeWord(pair[1]), creatureTypeWord(pair[2])];
   if (pairTypes && pairTypes.every(Boolean)) return { subject: 'typeOwn', types: pairTypes, line: `${pair[3].replace(/\s+/g, ' ')}.` };
+  // "Other legendary creatures you control have vigilance and "{T}: Add …""
+  // (Esika): the keywords are the anthem path's.
+  const narrow = String(sentence || '').trim().match(NARROW_MANA_GRANT_RE);
+  if (narrow) return { subject: 'creatures', ...(narrow[1] ? { other: true } : {}), ...(narrow[2] ? { legendary: true } : {}), line: `${narrow[3].replace(/\s+/g, ' ')}.` };
   const m = String(sentence || '').trim().match(MANA_GRANT_RE);
   if (!m) return null;
   return { subject: (m[1] || m[2]) ? (m[1] || m[2]).toLowerCase() : 'creatureWithCounter', line: `${m[3].replace(/\s+/g, ' ')}.` };
 };
+// The whole quoted ability that `line` begins: what follows its first sentence ("Spend this mana only to cast a
+// creature spell.", Clement) is part of what is lent (CR 106.6). Read once for each text.
+const wholeQuotes = new Map();
+const wholeManaLine = (source, line) => {
+  const text = String(source?.rulesText || ''), key = `${line}\n${text}`;
+  if (!wholeQuotes.has(key)) {
+    if (wholeQuotes.size > 5000) wholeQuotes.clear();
+    wholeQuotes.set(key, [...text.replace(/[“”]/g, '"').matchAll(/"([^"]+)"/g)].map(m => m[1].replace(/\s+/g, ' ').trim()).find(q => q.startsWith(`${line} `)) || line);
+  }
+  return wholeQuotes.get(key);
+};
+const CARD_TYPE_WORD = /^(?:artifact|enchantment|land|legendary)$/;
 const manaGrantSubjectMatches = (subject, target, statics = null) => {
   if (!target || target.phasedOut) return false;
   const tl = effectiveTypeLine(target, statics).toLowerCase();
@@ -1891,6 +2029,27 @@ const BASIC_LAND_MANA = { forest: 'G', island: 'U', swamp: 'B', mountain: 'R', p
 const LOSES_ABILITIES_RE =
   /\bloses all (?:other )?(?:card types(?:,| and) (?:creature types(?:,| and) )?)?abilities\b|\bloses all (?:other )?abilities\b/i;
 
+// A new card type or subtype leaves the supertypes alone (CR 205.4b): a basic
+// Forest under Song of the Dryads is still basic, a legendary creature turned
+// into an Elk still legendary.
+const withPrintedSupertypes = (host, line) => [...(String(host?.typeLine || '').split(/[—–]/)[0].match(/\b(?:basic|legendary|snow|world)\b/gi) || []), line].join(' ');
+// "Nonbasic lands are Mountains": the land types are replaced, while the card
+// types, the supertypes and every other subtype stay (CR 305.7).
+const withLandType = (land, subtype) => {
+  const [head, tail = ''] = String(land.typeLine || '').split(/\s*[—–]\s*/);
+  const others = tail.split(/\s+/).filter(t => t && ![...NONBASIC_LAND_TYPES, ...Object.keys(BASIC_LAND_MANA)].some(l => l.toLowerCase() === t.toLowerCase()));
+  return `${head.trim()} — ${[subtype, ...others].join(' ')}`;
+};
+
+// A land that becomes "a colorless land" keeps the subtypes that belong to a
+// land (CR 205.1a): a Forest under Imprisoned in the Moon is still a Forest,
+// Dryad Arbor no longer a Dryad.
+const withOwnLandTypes = (host, line) => {
+  const kept = String(host?.typeLine || '').split(/\s*[—–]\s*/)[1]?.split(/\s+/)
+    .filter(t => [...NONBASIC_LAND_TYPES, ...Object.keys(BASIC_LAND_MANA)].some(l => l.toLowerCase() === t.toLowerCase())) || [];
+  return kept.length && /\bland\b/i.test(host.typeLine) && !/[—–]/.test(line) ? `${line} — ${kept.join(' ')}` : line;
+};
+
 export const attachedTransformOf = (sentence) => {
   const s = String(sentence || '').trim().replace(/\.$/, '');
   if (!/^enchanted (?:creature|permanent|land)\b/i.test(s)) return null;
@@ -1908,9 +2067,12 @@ export const attachedTransformOf = (sentence) => {
   } else {
     // Lignify: "is a Treefolk with base power and toughness 0/4" — a subtype
     // set with the card types kept.
-    const sub = s.match(/\bis an? ((?:[A-Z][\w-]* ?)+?) with base power/);
+    // "… is a colorless Noggle with base power …" (Noggle the Mind): and its colours.
+    const sub = s.match(/\bis an? ((?:(?:colorless|white|blue|black|red|green|and) )*(?:[A-Z][\w-]* ?)+?) with base power/);
     if (sub) descriptor = sub[1];
   }
+  // "… and is a blue Wall in addition to its other colors and types" (Deep Freeze): added, not set.
+  const beside = s.match(/\bis an? ((?:(?:white|blue|black|red|green) )?)([A-Z][a-z]+) in addition to its other (?:colors and )?types$/);
   if (!descriptor && !loses) return null;
   const words = String(descriptor || '').trim().split(/\s+/).filter(Boolean);
   const subtypes = words.filter(w => !TRANSFORM_COLOR_WORD.test(w) && /^[A-Z]/.test(w));
@@ -1922,11 +2084,10 @@ export const attachedTransformOf = (sentence) => {
   if (typeWords === 'land') typeLine = subtypes.length ? `Land — ${subtypes.join(' ')}` : 'Land';
   else if (typeWords === 'artifact creature') typeLine = subtypes.length ? `Artifact Creature — ${subtypes.join(' ')}` : 'Artifact Creature';
   else if (typeWords === 'creature') typeLine = subtypes.length ? `Creature — ${subtypes.join(' ')}` : 'Creature';
-  else if (typeWords === 'artifact') typeLine = 'Artifact';
+  else if (typeWords === 'artifact') typeLine = subtypes.length ? `Artifact — ${subtypes.join(' ')}` : 'Artifact';
   else if (subtypes.length) setSubtypes = subtypes;
   const base = s.match(/base power and toughness (\d+)\/(\d+)/i);
-  const hasM = s.match(/\bhas ([a-z][a-z ,]*?)(?:,? and (?:it )?loses\b|$)/i);
-  const keywords = hasM ? parseKeywords(hasM[1]) : [];
+  const keywords = [...s.matchAll(/\bhas (?!base power)([a-z][a-z ,]*?)(?=,? (?:and )?(?:it )?loses\b|$)/gi)].flatMap(m => parseKeywords(m[1]));
   const printedMana = /\{T\}: Add \{([WUBRGC])\}/i.exec(s);
   const mana = printedMana
     ? printedMana[1].toUpperCase()
@@ -1939,12 +2100,32 @@ export const attachedTransformOf = (sentence) => {
     typeLine, setSubtypes,
     basePower: base ? parseInt(base[1], 10) : null,
     baseToughness: base ? parseInt(base[2], 10) : null,
-    keywords, mana
+    keywords, mana, ...(beside ? { addedType: beside[2], addedColor: beside[1].trim() || null } : {})
   };
 };
 
 /** The shared answer to "can the statics scan read this transform sentence?" (rule 9). */
 export const attachTransformServed = (sentence) => !!attachedTransformOf(sentence);
+
+/**
+ * The name a permanent has now: "Enchanted creature … is a green and white
+ * Citizen creature with base power and toughness 1/1 named Legitimate
+ * Businessperson" (Witness Protection) gives its host another one.
+ */
+export const currentNames = (state) => {
+  let given = null;
+  const read = () => new Map(seatsOf(state).flatMap(s => state?.[zoneKey(s, 'Battlefield')] || [])
+    .filter(aura => aura.attachedTo && !aura.phasedOut && / named [A-Z]/.test(aura.rulesText || ''))
+    .flatMap(aura => attachClauses(aura).map(s => [aura.attachedTo, attachedTransformOf(s) && / named ([A-Z][\w'’ -]*)$/.exec(s.replace(/\.$/, ''))?.[1]?.trim()]))
+    .filter(([, name]) => name));
+  return card => (given ||= read()).get(card?.instanceId) || card?.name;
+};
+
+/** The permanent as whatever asks for a name sees it: under the name it has now (CR 201.2, 613.1c). */
+export const underItsName = (state) => {
+  const names = currentNames(state);
+  return card => { const name = names(card); return !card || name === card.name ? card : { ...card, name }; };
+};
 
 // Counter markers have no rules of their own. This permanent's static ability
 // supplies the type exclusion, ability loss, and layer-7b base setting.
@@ -1993,7 +2174,7 @@ const SELF_TYPE_OLD = /as long as (?:%SELF%) has an? ([\w+/-]+) counter on it, i
 const SELF_TYPE_NEW = /(?:%SELF%) isn't an? (\w+) as long as it has an? ([\w+/-]+) counter on it/i;
 const NOT_A = /\(\s*it's not an? (\w+)\.?\s*\)/i;
 
-const selfTypeChange = (card) => {
+const selfTypeChange = rememberReads((card) => {
   const text = String(card?.rulesText || '');
   const self = [
     escapeRe(card?.name || ''),
@@ -2014,7 +2195,56 @@ const selfTypeChange = (card) => {
   const newer = text.match(new RegExp(SELF_TYPE_NEW.source.replace('%SELF%', self), 'i'));
   if (newer) return { counter: newer[2].toLowerCase(), adds: null, removes: newer[1] };
   return null;
-};
+});
+
+// What the scan asks of every permanent, read once from its lines.
+const powerBlockRestrictions = rememberReads(card => printedLines(card).map(line => powerBlockRestrictionOf(line, card)).filter(Boolean));
+const defenderAttackRestrictions = rememberReads(card => printedLines(card).map(line => defenderAttackRestriction(line, card.name)).filter(Boolean));
+const ownTurnKeywords = rememberReads(card => String(card.rulesText || '').split('\n').map(line => ownTurnKeywordsOf(card, line)).filter(Boolean));
+
+// …and the texts that have a sentence for one of its readers at all.
+const printsBands = rememberText(text => hasStationBands({ rulesText: text }));
+const printsCreatureAt = rememberText(text => stationCreatureThreshold({ rulesText: text }) !== null);
+const printsLivingMetal = rememberText(text => hasLivingMetal({ rulesText: text }));
+const printsImpending = rememberText(text => !!impendingOf({ rulesText: text }));
+const printsUnleash = rememberText(text => printedUnleash({ rulesText: text }));
+// A counter, or a devotion, that takes a type from the permanent itself (selfTypeChange).
+const mayLoseType = rememberText(text => /\bcounter on it\b|\bdevotion\b/i.test(text));
+const nonbasicLandsAre = inLines(line => nonbasicLandsAreOf(line));
+const equippedIsCreature = inText(line => EQUIPPED_PERMANENT_CREATURE.test(line.trim()));
+const counterTransforms = inText(line => counterTransformOf(line));
+const wardsForLife = inText(line => lifeWardGrantOf(line));
+const mayOwnTurn = rememberText(text => /\byour turn\b/i.test(text));
+const gatedMana = rememberText(text => /\bactivate only if\b/i.test(text));
+const manaFact = rememberText(text => MANA_FACT_RE.test(text));
+const echoesMana = inLines(line => manaEchoServed(line));
+const assignsCombat = inText(line => combatAssignmentShape(line));
+const activatesWithHaste = inText(line => activationHasteServed(line));
+const pumpsNonartifacts = inText(line => NONARTIFACT_PUMP.test(line.trim()));
+const countersMakeArtifacts = rememberText(text => grantsArtifactTypeWithCounters({ rulesText: text }));
+const boardManaBonus = inLines(line => manaBoardBonusOf(line));
+const typedManaEcho = inLines(line => manaTypedEchoOf(line));
+const manaTrigger = inLines(line => [MANA_BONUS_ANY_ATTACHED_RE, MANA_BONUS_ANY_MONARCH_RE, MANA_ECHO_SUBJECT_RE, MANA_ECHO_EVERY_PLAYER_RE,
+  MANA_ECHO_BASIC_CHOSEN_RE, MANA_MULTIPLIER_BASIC_RE].some(re => re.test(line)));
+const grantsEquip = inLines(line => instantEquipOf(line) || equipGrantOf(line));
+const quotes = rememberText(text => /["“”]/.test(text));
+const mayStopBlocks = rememberText(text => /\bblock/i.test(text));
+const borrowsActivations = rememberText(text => /\bactivated abilities of\b/i.test(text));
+const typedCountAnthem = inLines(line => typedCountAnthemOf(line));
+const sharedTypeAnthem = inLines(line => sharedCreatureTypeAnthemOf(line));
+const typedWard = inLines(line => typedWardTriggerOf(line));
+const locksActivations = inLines(line => activationProhibitionOf(line) || cantCastDuringMyTurnOf(line));
+const restrictsAttacks = inLines(line => keywordAttackRestrictionOf(line));
+const ownCantAttack = inLines(line => OWN_CANT_ATTACK_RE.test(line.trim()));
+const ownAllColors = inLines(line => ALL_COLORS_STATIC_RE.test(line.trim()));
+const mayCantUnless = rememberText(text => /\bcan['’]t\b[^\n]*\b(?:unless|if)\b/i.test(text));
+const locksBlockPower = inLines(line => opponentsBlockPowerLock(line));
+const goadedCantBlock = inLines(line => GOADED_CANT_BLOCK_RE.test(line));
+const evenBlockLock = inLines(line => evenManaValueBlockLockOf(line));
+
+// The board as the scan goes on with it: each permanent as `change` gives it back.
+const withBattlefields = (state, change) => withFields(state, Object.fromEntries(seatsOf(state).map(side =>
+  [zoneKey(side, 'Battlefield'), (state[zoneKey(side, 'Battlefield')] || []).map(change)])));
 
 /**
  * computeStatics(state) → Map<instanceId, { powerDelta, toughnessDelta,
@@ -2053,6 +2283,11 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       delete rest.protectionChosenCardType;
       params=quality?{...rest,protection:[...new Set([...(rest.protection||[]),quality])]}:rest;
     }
+    if(params.protectionChosenCreatureType){
+      const rest={...params};
+      delete rest.protectionChosenCreatureType;
+      params=source?.chosenType?{...rest,protection:[...new Set([...(rest.protection||[]),`creature type:${source.chosenType}`])]}:rest;
+    }
     keywordGrants.push({rec,keywords:[],params,timestamp:effectTimestamp(source)});
     mergeKeywordParams(rec,params);
   };
@@ -2065,8 +2300,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   // the permanent retains its actual characteristics for when the effect ends.
   const layerFourState=state;
   if(allOf(state,'Battlefield').some(hasControlLock)){
-    state={...state};
-    for(const side of seatsOf(state))state[zoneKey(side,'Battlefield')]=(state[zoneKey(side,'Battlefield')]||[]).map(card=>{
+    state=withBattlefields(state,card=>{
       if(!hasControlLock(card))return card;
       const rec=ensure(card.instanceId);rec.losesAbilities=true;rec.controlLock=true;rec.cantAttack=true;rec.cantBlock=true;
       rec.abilityLossSources=card.controlEffects.filter(e=>e.lockAbilitiesAndCombat).map(e=>e.id);
@@ -2079,10 +2313,9 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   // counters have reached: the scan reads that text, and the band keywords
   // join its keyword list (engine/station.js). The card itself is unchanged.
   // EDHREC cluster 226 — a leveler's band P/T, read before the live text drops its band lines.
-  const levelPTs=new Map(allOf(state,'Battlefield').map(card=>[card.instanceId,levelBasePT(card)]).filter(([,pt])=>pt));
-  if(allOf(state,'Battlefield').some(hasStationBands)){
-    state={...state};
-    for(const side of seatsOf(state))state[zoneKey(side,'Battlefield')]=(state[zoneKey(side,'Battlefield')]||[]).map(card=>
+  const levelPTs=new Map(saying(allOf(state,'Battlefield'),printsBands).map(card=>[card.instanceId,levelBasePT(card)]).filter(([,pt])=>pt));
+  if(saying(allOf(state,'Battlefield'),printsBands).length){
+    state=withBattlefields(state,card=>
       hasStationBands(card)?{...card,rulesText:liveStationText(card),keywords:[...(card.keywords||[]),...liveStationKeywords(card)]}:card);
   }
 
@@ -2123,14 +2356,14 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   // EDHREC cluster 119 — a Spacecraft with its creature band's charge
   // counters is an artifact creature (CR 702.184): read derived, so a copy
   // (no counters) and the card in any other zone are what they print.
-  allPermanents.forEach(card => {
+  saying(allPermanents, printsCreatureAt).forEach(card => {
     if (!card || card.phasedOut || !stationIsCreature(card)) return;
     const rec = ensure(card.instanceId);
     if (!rec.addedTypes.includes('Creature')) rec.addedTypes.push('Creature');
   });
   // EDHREC cluster 260 — living metal (CR 702.161a): "During your turn,
   // this Vehicle is also a creature." Its controller's turn only.
-  allPermanents.forEach(card => {
+  saying(allPermanents, printsLivingMetal).forEach(card => {
     if (!card || card.phasedOut || !hasLivingMetal(card)) return;
     if (!(state[zoneKey(state.activePlayer, 'Battlefield')] || []).includes(card)) return;
     const rec = ensure(card.instanceId);
@@ -2148,7 +2381,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   // Deck D — impending (CR 702.177b): a permanent with time counters that was
   // cast for its impending cost is not a creature. The counters are the marker
   // (a normally cast Overlord has none), so a Proliferate keeps it waiting.
-  allPermanents.forEach(card => {
+  saying(allPermanents, printsImpending).forEach(card => {
     if (!card || !impendingOf(card) || (normalizeCounters(card).time || 0) <= 0) return;
     const rec = ensure(card.instanceId);
     if (!rec.removedTypes.includes('Creature')) rec.removedTypes.push('Creature');
@@ -2156,7 +2389,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   // 0.7.12 Z7 — the counter-gated self type change, before anything else reads
   // a type line. Side-agnostic: it is a fact about the permanent, not about who
   // controls it, so it runs over every permanent once rather than per side.
-  allPermanents.forEach(card => {
+  saying(allPermanents, mayLoseType).forEach(card => {
     const change = selfTypeChange(card);
     if (!change||card.phasedOut) return;
     if(change.colors){
@@ -2206,6 +2439,8 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         if (!t) return;
         const rec = ensure(host.instanceId);
         rec.losesAbilities = true;
+        const called = / named ([A-Z][\w'’ -]*)$/.exec(sentence.replace(/\.$/, ''));
+        if (called) rec.givenName = called[1].trim();
         // Setting a basic land type removes printed abilities in layer four
         // (305.7); ordinary "loses abilities" applies in layer six instead.
         if(t.typeLine&&/^Land — (?:Forest|Island|Swamp|Mountain|Plains)\b/.test(t.typeLine))rec.losesAbilitiesInLayerFour=true;
@@ -2213,13 +2448,16 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         if(t.printedAbilitiesOnly)rec.printedAbilityLossSources=[...(rec.printedAbilityLossSources||[]),abilityLossKey(source)];
         if(t.colorOverride)rec.colorOverride=t.colorOverride;
         rec.abilityLossAt=Math.max(rec.abilityLossAt??-1,effectTimestamp(source));
-        if (t.typeLine && effectTimestamp(source)>=(rec.typeSetAt??-1)) {rec.typeLineOverride = t.typeLine;rec.typeSetAt=effectTimestamp(source);rec.cardTypeSetAt=effectTimestamp(source);}
+        if (t.typeLine && effectTimestamp(source)>=(rec.typeSetAt??-1)) {rec.typeLineOverride = withPrintedSupertypes(host,t.typeLine);rec.typeSetAt=effectTimestamp(source);rec.cardTypeSetAt=effectTimestamp(source);}
         else if (t.setSubtypes) {
           // The card types stay; the subtypes are replaced (Lignify).
           const [types, tail=''] = effectiveTypeLine(host,out).split(/\s*[—–]\s*/);
           const noncreatureSubtypes=creatureTypeNames(host,out).reduce((line,type)=>line.replace(new RegExp(`\\b${escapeRe(type)}\\b`,'gi'),' '),tail).trim().split(/\s+/).filter(Boolean);
           if(effectTimestamp(source)>=(rec.typeSetAt??-1)){rec.typeLineOverride = `${types.trim()} — ${[...t.setSubtypes,...noncreatureSubtypes].join(' ')}`;rec.typeSetAt=effectTimestamp(source);}
         }
+        if (t.addedType && !rec.addedTypes.includes(t.addedType)) rec.addedTypes = [...rec.addedTypes, t.addedType];
+        if (t.addedColor) rec.addedColors = [...(rec.addedColors || []), t.addedColor];
+        if (t.typeLine === 'Land' && rec.typeSetAt === effectTimestamp(source)) rec.typeLineOverride = withOwnLandTypes(host, rec.typeLineOverride);
         if (t.basePower !== null && effectTimestamp(source)>=(rec.baseSetAt??-1)) {
           rec.baseSetAt=effectTimestamp(source);
           rec.basePower = t.basePower;
@@ -2233,7 +2471,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
 
   // EDHREC cluster 170 — Blood Moon and Magus of the Moon: each nonbasic
   // land becomes a basic-typed land with only that type's mana ability.
-  allPermanents.forEach(source => {
+  saying(allPermanents, nonbasicLandsAre).forEach(source => {
     if (source.phasedOut || out.get(source.instanceId)?.losesAbilities) return;
     const moon = printedLines(source).map(nonbasicLandsAreOf).find(Boolean);
     if (!moon) return;
@@ -2244,15 +2482,15 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       rec.losesAbilitiesInLayerFour = true;
       rec.abilityLossSources = [...(rec.abilityLossSources || []), abilityLossKey(source)];
       rec.abilityLossAt = Math.max(rec.abilityLossAt ?? -1, effectTimestamp(source));
-      if (effectTimestamp(source) >= (rec.typeSetAt ?? -1)) { rec.typeLineOverride = `Land — ${moon.subtype}`; rec.typeSetAt = effectTimestamp(source); rec.cardTypeSetAt = effectTimestamp(source); }
+      if (effectTimestamp(source) >= (rec.typeSetAt ?? -1)) { rec.typeLineOverride = withLandType(land, moon.subtype); rec.typeSetAt = effectTimestamp(source); rec.cardTypeSetAt = effectTimestamp(source); }
       rec.manaGrant = BASIC_LAND_MANA[moon.subtype.toLowerCase()];
     });
   });
 
   // EDHREC cluster 359 — Luxior, Giada's Gift: "Equipped permanent isn't a
   // planeswalker and is a creature in addition to its other types."
-  for(const source of allOf(layerFourState,'Battlefield')){
-    if(!source.attachedTo||source.phasedOut||!String(source.rulesText||'').split('\n').some(line=>EQUIPPED_PERMANENT_CREATURE.test(line.trim())))continue;
+  for(const source of saying(allOf(layerFourState,'Battlefield'),equippedIsCreature)){
+    if(!source.attachedTo||source.phasedOut)continue;
     const host=allPermanents.find(card=>card.instanceId===source.attachedTo);
     if(!host||host.phasedOut)continue;
     const rec=ensure(host.instanceId);
@@ -2307,7 +2545,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     }
   }
 
-  const counterSources=allPermanents.flatMap(source=>String(source.rulesText||'').split('\n')
+  const counterSources=saying(allPermanents,counterTransforms).flatMap(source=>String(source.rulesText||'').split('\n')
     .map(counterTransformOf).filter(Boolean).map(shape=>({source,shape})));
   // An unaffected source removes abilities from an affected source first.
   // If an effect removes its own ability, its already-started effect continues.
@@ -2330,23 +2568,19 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     }
   }
   if([...out.values()].some(rec=>rec.losesAbilities)){
-    state={...state};
-    for(const side of seatsOf(state))state[zoneKey(side,'Battlefield')]=(state[zoneKey(side,'Battlefield')]||[]).map(card=>
+    state=withBattlefields(state,card=>
       out.get(card.instanceId)?.losesAbilities?{...card,rulesText:'',keywords:[]}:card);
   }
 
   seatsOf(state).forEach(side => {
     const field = state?.[zoneKey(side, 'Battlefield')] || [];
 
-    if(state?.activePlayer===side)for(const source of field){
+    if(state?.activePlayer===side)for(const source of saying(field,mayOwnTurn)){
       if(source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
-      for(const line of String(source.rulesText||'').split('\n')){
-        const keywords=ownTurnKeywordsOf(source,line);
-        if(keywords)grantKeywords(ensure(source.instanceId),keywords,source);
-      }
+      for(const keywords of ownTurnKeywords(source))grantKeywords(ensure(source.instanceId),keywords,source);
     }
 
-    for(const source of field){
+    for(const source of saying(field,wardsForLife)){
       if(source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
       for(const line of String(source.rulesText||'').split('\n')){
         const grant=lifeWardGrantOf(line);if(!grant)continue;
@@ -2383,8 +2617,8 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     // source (quotedEmblem.js): Nissa's "Lands you control have
     // indestructible." is the same sentence on a permanent.
     const grantSources = [
-      ...field.map(source => ({ source, zone: 'Battlefield' })),
-      ...(state?.[zoneKey(side, 'Graveyard')] || []).map(source => ({ source, zone: 'Graveyard' })),
+      ...saying(field, mayGrant).map(source => ({ source, zone: 'Battlefield' })),
+      ...saying(state?.[zoneKey(side, 'Graveyard')] || [], mayGrant).map(source => ({ source, zone: 'Graveyard' })),
       ...quotedEmblemsOf(state, side).map(emblem => ({ source: quotedEmblemCard(emblem), zone: 'Battlefield' }))
     ];
     grantSources.forEach(({ source, zone }) => {
@@ -2472,7 +2706,12 @@ const computeStaticsUncached = (state, typeBasis = state) => {
           const targets = massBase.scope === 'own' ? field
             : seatsOf(state).filter(s => s !== side).flatMap(s => state?.[zoneKey(s, 'Battlefield')] || []);
           targets.forEach(target => {
-            if (target.phasedOut || !isCreature(target)) return;
+            if (target.phasedOut || !isCreature(target) || massBase.withCounter && !(normalizeCounters(target)[massBase.withCounter] > 0)) return;
+            if (massBase.addType) {
+              const rec = ensure(target.instanceId);
+              if (!rec.addedTypes.includes(massBase.addType)) rec.addedTypes.push(massBase.addType);
+              grantKeywords(rec, massBase.keywords, source);
+            }
             baseSets.push(massBase.count ? { hostId: target.instanceId, ts: effectTimestamp(source), power: n, toughness: n }
               : { hostId: target.instanceId, ts: effectTimestamp(source), ...(massBase.power !== undefined ? { power: massBase.power } : {}), toughness: massBase.toughness });
           });
@@ -2485,7 +2724,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
           targets.forEach(target => {
             if (target.phasedOut || !isCreature(target)) return;
             if (perSubject.other && target.instanceId === source.instanceId) return;
-            if (!matchesSubtype(target, perSubject.words, out)) return;
+            if (!(perSubject.either || [perSubject.words]).some(words => matchesSubtype(target, words, out))) return;
             const n = evaluateStaticCount(perSubject.count, state, side, { statics: out, selfId: target.instanceId, host: target, source });
             if (!n) return;
             const rec = ensure(target.instanceId);
@@ -2528,14 +2767,14 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         const wide = zone === 'Battlefield' && !conditionalTail(sentence) ? wideLordOf(sentence) : null;
         if (wide) {
           const kws = expressibleKeywords(wide.tail, parseKeywords(wide.tail)), params = keywordParamsFrom(wide.tail);
-          const targets = wide.scope === 'own' ? field : seatsOf(state).flatMap(s => state?.[zoneKey(s, 'Battlefield')] || []);
+          const targets = wide.scope === 'own' ? field : seatsOf(state).filter(s => wide.scope !== 'opponents' || s !== side).flatMap(s => state?.[zoneKey(s, 'Battlefield')] || []);
           targets.forEach(target => {
             if (target.phasedOut || !isCreature(target)) return;
             if (wide.other && target.instanceId === source.instanceId) return;
             // A changeling is every creature type (creatureTypeNames).
             const typed = wide.types && creatureTypeNames(target, out).some(type => wide.types.includes(type));
             if (wide.types && !typed && !(wide.tokens && target.isToken)) return;
-            if (wide.keyword && !hasKeywordWithStatics(target, wide.keyword, out)) return;
+            if (wide.keyword && hasKeywordWithStatics(target, wide.keyword, out) === !!wide.lacks) return;
             const rec = ensure(target.instanceId);
             rec.powerDelta += wide.p;
             rec.toughnessDelta += wide.t;
@@ -2577,6 +2816,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
           const params = keywordParamsFrom(m[7]);
           const words = subtypeWords(sub);
           if (!expressibleSubject(words)) return;
+          const kinds = eitherKind(sub);
           const chosen = chosenSubjectOf(m[4], source);
           if (chosen === false) return;
           // Scale by the named counter on this source (Warcaller, Banner of Kinship).
@@ -2590,8 +2830,8 @@ const computeStaticsUncached = (state, typeBasis = state) => {
             : seatsOf(state).filter(s => s !== side).flatMap(s => state?.[zoneKey(s, 'Battlefield')] || []);
           targets.forEach(target => {
             if (!isCreature(target)) return;
-            if (otherOnly && target.instanceId === source.instanceId) return;
-            if (!matchesSubtype(target, words, out)) return;
+            if (otherOnly && (target.instanceId === source.instanceId || target.instanceId === source.attachedTo && /\bAura\b/.test(source.typeLine || ''))) return; // an Aura's "other" (Vampirism): than the one it enchants
+            if (!ofEitherKind(target, kinds, out) || !boardWordsHold(state, target, words)) return;
             if (chosen && !chosen(target)) return;
             const rec = ensure(target.instanceId);
             rec.powerDelta += p;
@@ -2748,13 +2988,14 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         }
         // EDHREC cluster 553 — two card types, each permanent once: "artifacts
         // and creatures you control have ward {1}" (Thorin Oakenshield's story).
-        const both = sentence.match(/^(other )?(artifacts|creatures) and (artifacts|creatures) you control have ([^\n.]+)/i);
+        const both = sentence.match(/^(other )?(artifacts|creatures|enchantments|lands) and (artifacts|creatures|enchantments|lands) you control have ([^\n.]+)/i);
         if (both && both[2].toLowerCase() !== both[3].toLowerCase()) {
           if (conditionalTail(both[4])) return;
           const kws = expressibleKeywords(both[4], parseKeywords(both[4])), params = keywordParamsFrom(both[4]);
           if (kws.length === 0 && Object.keys(params).length === 0) return;
+          const named = [both[2], both[3]].map(noun => noun.toLowerCase());
           field.forEach(target => {
-            if ((both[1] && target.instanceId === source.instanceId) || (!isCreature(target) && !matchesSubtype(target, ['artifacts']))) return;
+            if ((both[1] && target.instanceId === source.instanceId) || !named.some(noun => matchesSubtype(target, [noun]))) return;
             const rec = ensure(target.instanceId);
             grantParams(rec, params, source);
             grantKeywords(rec, kws, source);
@@ -2788,10 +3029,11 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         const sub = ((g[2] || '') + (broad ? '' : ` ${headNoun}`)).trim();
         const words = subtypeWords(sub);
         if (!expressibleSubject(words)) return;
+        const kinds = eitherKind(sub);
         field.forEach(target => {
-          if (otherOnly && target.instanceId === source.instanceId) return;
+          if (otherOnly && (target.instanceId === source.instanceId || target.instanceId === source.attachedTo && /\bAura\b/.test(source.typeLine || ''))) return; // an Aura's "other" (Vampirism): than the one it enchants
           if (headNoun.startsWith('creature') && !isCreature(target)) return;
-          if (!matchesSubtype(target, words)) return;
+          if (!ofEitherKind(target, kinds) || !boardWordsHold(state, target, words)) return;
           const rec = ensure(target.instanceId);
           grantParams(rec,params,source);
           grantKeywords(rec,kws,source);
@@ -2800,7 +3042,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     });
 
     // ---- 0.7.21 ZL — a board-wide mana grant to this side's lands ----
-    if (field.some(card => staticClauses(card).some(landsManaGrantServed))) {
+    if (saying(field, mayGrant).some(card => staticClauses(card).some(landsManaGrantServed))) {
       field.forEach(land => {
         if (/\bland\b/i.test(String(land.typeLine || ''))) ensure(land.instanceId).manaGrantAny = true;
       });
@@ -2815,7 +3057,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       if (!source.attachedTo) return;
       const host = allPermanents.find(c => c.instanceId === source.attachedTo);
       if (!host) return;
-      const bonus = manaBonusOf(source);
+      const bonus = manaBonusOf(source, count => evaluateCount(count, state, side, { statics: out, selfId: source.instanceId }));
       if (!bonus) return;
       const rec = ensure(host.instanceId);
       rec.manaBonus = { ...(rec.manaBonus || {}) };
@@ -2841,8 +3083,8 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     // the board: Mirrex's "Activate only if this land entered this turn" and
     // Glistening Sphere's "… if an opponent has three or more poison
     // counters". Stamped open here for getManaProduction, as max speed is.
-    field.forEach(c => {
-      if (c.phasedOut || !/\bactivate only if\b/i.test(c.rulesText || '')) return;
+    saying(field, gatedMana).forEach(c => {
+      if (c.phasedOut) return;
       const text = String(c.rulesText || '');
       if (/activate only if this (?:land|artifact|creature|permanent) entered this turn/i.test(text) && c.enteredTurn === turnOrdinal(state))
         (ensure(c.instanceId).manaGates ||= []).push('sourceEnteredThisTurn');
@@ -2855,6 +3097,16 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         (ensure(c.instanceId).manaGates ||= []).push(`graveyardSubtypeAtLeast:${gySub[1]}`);
     });
 
+    // A mana line sized by something no battlefield shows: a graveyard, the
+    // cards drawn or the life gained this turn, a land played ("{B} for each
+    // black creature card in your graveyard", Crypt of Agadeem). Stamped here
+    // for getManaProduction, as the gates above are.
+    saying(field, manaFact).forEach(c => {
+      if (c.phasedOut) return;
+      const facts = manaFactsOf(c, state, side);
+      if (facts) ensure(c.instanceId).manaFacts = facts;
+    });
+
     // ---- 0.8.5 S19 — mana multipliers and land echoes on this side ----
     // The factor is the PRODUCT over every multiplier this seat controls
     // (CR 616.1) and lands on every permanent of the seat — "you tap a
@@ -2862,12 +3114,12 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     // getManaProduction, and only stamped when there is one, so a board
     // without them serialises exactly as before (see manaMultiplierOf).
     {
-      const manaSources=field.filter(source=>!source.phasedOut);
-      const factor = manaSources.reduce((f, source) =>
+      const live = source => !source.phasedOut;
+      const factor = saying(field, mayGrant).filter(live).reduce((f, source) =>
         staticClauses(source).reduce((g, s) => g * (manaMultiplierOf(s) || 1), f), 1);
       let echoAny = 0;
       const echoColors = {};
-      manaSources.forEach(source => {
+      saying(field, echoesMana).filter(live).forEach(source => {
         const echo = manaEchoOf(source);
         if (!echo) return;
         echoAny += echo.any;
@@ -2899,6 +3151,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       // permanent the Aura enchants: attacking, blocking, its activated
       // abilities, its untap. A counter condition is read now.
       if (host && !host.phasedOut) for (const sentence of attachClauses(source)) {
+        if (HOST_MUST_ATTACK_RE.test(sentence.trim())) ensure(host.instanceId).mustAttack = true;
         const lock = hostLockOf(sentence);
         if (!lock || (lock.counter && !((normalizeCounters(lock.counterOn === 'source' ? source : host)[lock.counter] || 0) > 0))) continue;
         if (lock.unlessMonarch && state?.monarch && (state[zoneKey(state.monarch, 'Battlefield')] || []).some(c => c.instanceId === host.instanceId)) continue;
@@ -2965,7 +3218,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
           scale = allPermanents.filter(c => c.attachedTo === host.instanceId).length;
         } else if (forEach) {
           if (!forEach.count) return;
-          const n = evaluateStaticCount(forEach.count, state, side, { statics:out,selfId: source.instanceId, host, source });
+          const n = evaluateStaticCount(forEach.count, state, side, { statics:out,selfId: forEach.ofHost ? host.instanceId : source.instanceId, host, source });
           if (n === null) return;
           scale = n;
         }
@@ -3027,7 +3280,9 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       grantSentences.forEach(rawSentence => {
         // A base set's keywords follow it ("… 9/9 and has flying, …").
         const base = attachBaseOf(rawSentence);
-        const sentence = base ? (base.tail && /^(?:has|have|gains?)\b/i.test(base.tail) ? `Equipped creature ${base.tail}` : '') : rawSentence;
+        const sentence = base ? (base.tail && /^(?:has|have|gains?)\b/i.test(base.tail) ? `Equipped creature ${base.tail}` : '')
+          // "Equipped creature can't be blocked and has shroud." (Whispersilk Cloak)
+          : rawSentence.replace(/^((?:equipped|enchanted) creature) can['’]t be blocked,? and has\b/i, '$1 has');
         const hit = sentence.match(ATTACH_GRANT_SENTENCE);
         if (!hit) return;
         // 0.7.0 P5 — INEXPRESSIBLE_GRANT keeps its conditional and type-grant
@@ -3038,12 +3293,15 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         // unclaimedStaticRestriction names both so the report keeps refusing
         // the CARD.
         if (INEXPRESSIBLE_GRANT_CLAUSE.test(hit[1])) return;
-        const kws = expressibleKeywords(hit[1], parseKeywords(hit[1]));
+        const lost = lostKeywordsOf(hit[1]);
+        const kws = expressibleKeywords(hit[1], parseKeywords(hit[1])).filter(kw => !lost.includes(kw));
         const params = attachParams(hit[1], state, side);
         if (kws.length === 0 && Object.keys(params).length === 0) return;
         const rec = ensure(host.instanceId);
         grantParams(rec,params,source);
         grantKeywords(rec,kws,source);
+        // "has defender and loses flying" (Sky Tether)
+        if (lost.length) rec.lostKeywords = [...new Set([...(rec.lostKeywords || []), ...lost])];
       });
       // EDHREC cluster 354 — the quoted prevention (Caduceus): a damage
       // replacement on the host, collected by replacements.js.
@@ -3061,7 +3319,10 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         // read from the same attach sentences as everything above.
         const rec = ensure(host.instanceId);
         const para = paraphrasedKeyword(sentence);
-        if (para && !rec.grantedKeywords.includes(para)) rec.grantedKeywords.push(para);
+        // "Your opponents" are the Aura's controller's (CR 109.5): on another
+        // player's creature that is no hexproof, and canTarget reads whose it is.
+        if (para === 'hexproof' && !(state[zoneKey(side, 'Battlefield')] || []).some(c => c.instanceId === host.instanceId)) rec.shieldedBy = [...(rec.shieldedBy || []), side];
+        else if (para && !rec.grantedKeywords.includes(para)) rec.grantedKeywords.push(para);
         const except = blockExceptFrom(sentence);
         if (except) rec.blockExcept = except;
         if (!/can't be blocked/i.test(sentence)) return;
@@ -3097,6 +3358,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       const rec = ensure(cardOnField.instanceId);
       if (!cda.toughnessOnly) rec.basePower = n;
       if (!cda.powerOnly) rec.baseToughness = n + (cda.toughnessPlus || 0);
+      if (cda.toughnessCount) rec.baseToughness = evaluateCount(cda.toughnessCount, state, side, { statics: out, selfId: cardOnField.instanceId }) ?? 0;
     });
   });
 
@@ -3159,18 +3421,18 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       }));
     }
   }
-  for(const source of liveSources)for(const line of String(source.rulesText||'').split('\n')){
+  for(const source of saying(liveSources,assignsCombat))for(const line of String(source.rulesText||'').split('\n')){
     const shape=combatAssignmentShape(line);if(!shape)continue;
     const host=shape==='self'?source:allPermanents.find(c=>c.instanceId===source.attachedTo);
     if(host&&!host.phasedOut&&/\bcreature\b/i.test(effectiveTypeLine(host,out)))ensure(host.instanceId).assignAsUnblocked=true;
   }
-  for (const source of liveSources.filter(c => String(c.rulesText || '').split('\n').some(activationHasteServed))) {
+  for (const source of saying(liveSources, activatesWithHaste)) {
     const side = seatsOf(state).find(s => (state[zoneKey(s, 'Battlefield')] || []).includes(source));
     for (const c of state[zoneKey(side, 'Battlefield')] || []) {
       if (!c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, out))) ensure(c.instanceId).activateAsThoughHaste = true;
     }
   }
-  for (const source of liveSources.filter(grantsArtifactTypeWithCounters)) {
+  for (const source of saying(liveSources, countersMakeArtifacts)) {
     const side = seatsOf(state).find(s => (state[zoneKey(s, 'Battlefield')] || []).includes(source));
     for (const c of state[zoneKey(side, 'Battlefield')] || []) {
       if (c.phasedOut || !(normalizeCounters(c)['+1/+1'] > 0) || !/\bcreature\b/i.test(effectiveTypeLine(c, out))) continue;
@@ -3179,7 +3441,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       if (rec.typeLineOverride && !/\bartifact\b/i.test(rec.typeLineOverride)) rec.typeLineOverride = `Artifact ${rec.typeLineOverride}`;
     }
   }
-  for (const source of liveSources) {
+  for (const source of saying(liveSources, pumpsNonartifacts)) {
     for (const line of String(source.rulesText || '').split('\n')) {
       const match = line.trim().match(NONARTIFACT_PUMP);
       if (!match) continue;
@@ -3206,6 +3468,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     if (rec.annihilatorValues) rec.annihilatorValues = [];
     if (rec.mobilizeValues) rec.mobilizeValues = [];
     if (rec.afflictValues) rec.afflictValues = [];
+    if (rec.renownValues) rec.renownValues = [];
     if (rec.toxicValues) rec.toxicValues = [];
     if (rec.rampageValues) rec.rampageValues = [];
     if (rec.poisonousValues) rec.poisonousValues = [];
@@ -3227,21 +3490,30 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   // under Urborg taps for {B} too. A phased-out Urborg, or one that has
   // lost its abilities, grants nothing.
   {
-    const grants = [];
-    allPermanents.forEach(source => {
+    // Land types an effect that began at `at` adds. An effect that SET the
+    // land's types (Blood Moon) takes them away again when it is the later
+    // one, and leaves them beside its own when it is the earlier (CR 613.7).
+    const addLandTypes = (land, types, at) => {
+      const rec = ensure(land.instanceId), line = String(rec.typeLineOverride || land.typeLine || '');
+      const missing = types.filter(t => !new RegExp(`\\b${t}\\b`, 'i').test(line));
+      if (!rec.typeLineOverride) missing.forEach(t => { if (!rec.addedTypes.includes(t)) rec.addedTypes.push(t); });
+      else if (missing.length && at >= (rec.typeSetAt ?? -1)) {
+        rec.typeLineOverride = `${line}${/[—–]/.test(line) ? '' : ' —'} ${missing.join(' ')}`;
+        rec.landTypesAddedLater = true;
+      }
+    };
+    const grants = new Map();
+    saying(allPermanents, mayGrant).forEach(source => {
       if (!source || source.phasedOut || out.get(source.instanceId)?.losesAbilities) return;
-      staticClauses(source).forEach(s => { const t = landTypeGrantOf(s); if (t && !grants.includes(t)) grants.push(t); });
+      staticClauses(source).forEach(s => { const t = landTypeGrantOf(s); if (t) grants.set(t, Math.max(grants.get(t) ?? -1, effectTimestamp(source))); });
     });
-    if (grants.length > 0) allPermanents.forEach(land => {
+    if (grants.size > 0) allPermanents.forEach(land => {
       if (!land || land.phasedOut || !/\bland\b/i.test(String(land.typeLine || ''))) return;
-      const rec = ensure(land.instanceId);
-      grants.forEach(t => {
-        if (!rec.addedTypes.includes(t) && !new RegExp(`\\b${t}\\b`, 'i').test(String(land.typeLine || ''))) rec.addedTypes.push(t);
-      });
+      grants.forEach((at, t) => addLandTypes(land, [t], at));
     });
     // EDHREC cluster 406 — Planar Nexus is every nonbasic land type itself;
     // Mycosynth Lattice makes every permanent an artifact.
-    allPermanents.forEach(source => {
+    saying(allPermanents, mayGrant).forEach(source => {
       if (!source || source.phasedOut || out.get(source.instanceId)?.losesAbilities) return;
       const clauses = staticClauses(source);
       if (clauses.some(everyNonbasicTypeOf)) {
@@ -3280,15 +3552,12 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     // EDHREC — and the own-lands form: every basic type on the CONTROLLER's lands.
     for (const side of (state && typeof state === 'object' ? seatsOf(state) : [])) {
       const field = state[zoneKey(side, 'Battlefield')] || [];
-      const everyType = field.some(source => source && !source.phasedOut && !out.get(source.instanceId)?.losesAbilities &&
+      const everyType = saying(field, mayGrant).filter(source => source && !source.phasedOut && !out.get(source.instanceId)?.losesAbilities &&
         staticClauses(source).some(s => !!ownLandsEveryTypeOf(s)));
-      if (!everyType) continue;
+      if (!everyType.length) continue;
+      const at = Math.max(...everyType.map(effectTimestamp));
       field.forEach(land => {
-        if (!land || land.phasedOut || !/\bland\b/i.test(String(land.typeLine || ''))) return;
-        const rec = ensure(land.instanceId);
-        ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'].forEach(t => {
-          if (!rec.addedTypes.includes(t) && !new RegExp(`\\b${t}\\b`, 'i').test(String(land.typeLine || ''))) rec.addedTypes.push(t);
-        });
+        if (land && !land.phasedOut && /\bland\b/i.test(String(land.typeLine || ''))) addLandTypes(land, ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'], at);
       });
     }
   }
@@ -3304,18 +3573,22 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   // removes is not stamped (grantSurvivesLoss).
   for (const side of (state && typeof state === 'object' ? seatsOf(state) : [])) {
     const field = state[zoneKey(side, 'Battlefield')] || [];
-    [...field, ...quotedEmblemsOf(state, side).map(quotedEmblemCard)].forEach(source => {
+    [...saying(field, mayGrant), ...quotedEmblemsOf(state, side).map(quotedEmblemCard)].forEach(source => {
       activeGrantSentences(source, state, side).forEach(sentence => {
         const grant = manaGrantOf(sentence);
         if (!grant) return;
         // EDHREC cluster 335 — a typed grant reaches its type, every seat's for "All Slivers".
-        const typedMatch = target => !target.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(target, out)) &&
-          creatureTypeNames(target, out).some(type => (grant.types || [grant.type]).includes(String(type).toLowerCase()));
+        const line = wholeManaLine(source, grant.line);
+        // "Artifact creatures you control have …" (Ambulatory Reactor): a card type, no creature type.
+        const typedMatch = target => !target.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(target, out)) && (CARD_TYPE_WORD.test(grant.type || '')
+          ? new RegExp(`\\b${grant.type}\\b`, 'i').test(effectiveTypeLine(target, out)) :
+          creatureTypeNames(target, out).some(type => (grant.types || [grant.type]).includes(String(type).toLowerCase())));
         (grant.subject === 'typeAll' ? allPermanents : field).forEach(target => {
           if (!(grant.type || grant.types ? typedMatch(target) : manaGrantSubjectMatches(grant.subject, target, out))) return;
+          if (grant.other && target.instanceId === source.instanceId || grant.legendary && !/\blegendary\b/i.test(effectiveTypeLine(target, out))) return;
           const rec = ensure(target.instanceId);
           if (!grantSurvivesLoss(rec, source)) return;
-          if (!rec.manaGrants.includes(grant.line)) rec.manaGrants.push(grant.line);
+          if (!rec.manaGrants.includes(line)) rec.manaGrants.push(line);
         });
       });
     });
@@ -3345,10 +3618,10 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   // nothing.
   for (const side of (state && typeof state === 'object' ? seatsOf(state) : [])) {
     const field = state[zoneKey(side, 'Battlefield')] || [];
-    const live = field.filter(source => source && !source.phasedOut && !out.get(source.instanceId)?.losesAbilities);
-    const boardBonuses = [...live.flatMap(source => printedLines(source).map(manaBoardBonusOf).filter(Boolean)),
+    const live = source => source && !source.phasedOut && !out.get(source.instanceId)?.losesAbilities;
+    const boardBonuses = [...saying(field, boardManaBonus).filter(live).flatMap(source => printedLines(source).map(manaBoardBonusOf).filter(Boolean)),
       ...(state.temporaryManaBonuses||[]).filter(b=>b.untilTurn===turnOrdinal(state))];
-    const typedEchoes = live.flatMap(source => printedLines(source).map(manaTypedEchoOf).filter(Boolean));
+    const typedEchoes = saying(field, typedManaEcho).filter(live).flatMap(source => printedLines(source).map(manaTypedEchoOf).filter(Boolean));
     if (!boardBonuses.length && !typedEchoes.length) continue;
     field.forEach(target => {
       if (!target || target.phasedOut) return;
@@ -3377,8 +3650,8 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     const fieldOf = side => (state[zoneKey(side, 'Battlefield')] || []).filter(c => c && !c.phasedOut);
     const typeOf = c => effectiveTypeLine(c, out).toLowerCase();
     for (const side of seats) {
-      for (const source of fieldOf(side)) {
-        if (out.get(source.instanceId)?.losesAbilities) continue;
+      for (const source of saying(state[zoneKey(side, 'Battlefield')] || [], manaTrigger)) {
+        if (source.phasedOut || out.get(source.instanceId)?.losesAbilities) continue;
         for (const line of printedLines(source)) {
           if (MANA_BONUS_ANY_ATTACHED_RE.test(line) && source.attachedTo) {
             const host = seats.flatMap(fieldOf).find(c => c.instanceId === source.attachedTo);
@@ -3417,8 +3690,9 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   // abilities. Recompute the grant from live control, types and metalcraft.
   for(const side of seatsOf(state)){
     const field=state?.[zoneKey(side,'Battlefield')]||[];
+    const equips=saying(field,grantsEquip);if(!equips.length)continue;
     const artifacts=field.filter(c=>!c.phasedOut&&/\bartifact\b/i.test(effectiveTypeLine(c,out))).length;
-    for(const source of field){
+    for(const source of equips){
       if(source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
       for(const [index,line] of printedLines(source).entries()){
         const timing = instantEquipOf(line);
@@ -3443,14 +3717,16 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   // the permanent that has them (abilities.js compileAbilities); a grant from
   // a source that lost its abilities, or older than the host's loss, is gone.
   {
-    const everyone=seatsOf(state).flatMap(side=>(state?.[zoneKey(side,'Battlefield')]||[]).map(card=>({card,side})));
+    const seated=read=>seatsOf(state).flatMap(side=>read(state?.[zoneKey(side,'Battlefield')]||[]).map(card=>({card,side})));
+    // Every grant of this kind is a text in quotation marks.
+    const granting=seated(field=>saying(field,quotes)),everyone=granting.length?seated(field=>field):[];
     const stamp=(source,target,text,index,kind)=>{
       const rec=ensure(target.instanceId);
       if(!grantSurvivesLoss(rec,source))return;
       rec.grantedActivations=[...(rec.grantedActivations||[]),{text,index,kind,sourceId:source.instanceId,sourceName:source.name,
         sourceEnteredAt:source.enteredAt??null,hostEnteredAt:target.enteredAt??null}];
     };
-    for(const {card:source,side} of everyone){
+    for(const {card:source,side} of granting){
       if(source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
       // EDHREC cluster 223 — a soulbond pair's quoted activated grants reach
       // both creatures while they are paired.
@@ -3475,7 +3751,8 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         const grant=classActivatedGrantOf(line);
         if(!grant)continue;
         for(const {card:target,side:targetSide} of everyone)
-          if(classGrantReaches(grant,source,side,target,targetSide,effectiveTypeLine(target,out),creatureTypeNames(target,out)))
+          if(classGrantReaches(grant,source,side,target,targetSide,effectiveTypeLine(target,out),creatureTypeNames(target,out))&&
+            (!grant.color||cardColors(target,out).has(grant.color)))
             stamp(source,target,grant.quote,lineIndex*10,'class');
       }
     }
@@ -3487,8 +3764,8 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   {
     const fieldOf=side=>(state?.[zoneKey(side,'Battlefield')]||[]).filter(c=>!c.phasedOut);
     const creature=card=>/\bcreature\b/i.test(effectiveTypeLine(card,out));
-    for(const side of seatsOf(state))for(const source of fieldOf(side)){
-      if(out.get(source.instanceId)?.losesAbilities)continue;
+    for(const side of seatsOf(state))for(const source of saying(state?.[zoneKey(side,'Battlefield')]||[],borrowsActivations)){
+      if(source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
       for(const [lineIndex,line] of String(source.rulesText||'').split('\n').entries()){
         const shape=borrowedActivationsOf(line,source);
         if(!shape)continue;
@@ -3518,7 +3795,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   // the types derived above. Opposing creatures and tokens count too.
   // EDHREC cluster 335 — Sliver Legion: each creature of the type gets the
   // bonus once for every other permanent of that type on the battlefield.
-  for(const anthem of liveSources.flatMap(source=>printedLines(source).map(typedCountAnthemOf).filter(Boolean))){
+  for(const anthem of saying(liveSources,typedCountAnthem).flatMap(source=>printedLines(source).map(typedCountAnthemOf).filter(Boolean))){
     const kin=allPermanents.filter(c=>!c.phasedOut&&creatureTypeNames(c,out).includes(anthem.type));
     for(const creature of kin){
       if(!/\bcreature\b/i.test(effectiveTypeLine(creature,out)))continue;
@@ -3526,7 +3803,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       const rec=ensure(creature.instanceId);rec.powerDelta+=anthem.power*count;rec.toughnessDelta+=anthem.toughness*count;
     }
   }
-  const sharedAnthems=liveSources.flatMap(source=>printedLines(source).map(sharedCreatureTypeAnthemOf).filter(Boolean));
+  const sharedAnthems=saying(liveSources,sharedTypeAnthem).flatMap(source=>printedLines(source).map(sharedCreatureTypeAnthemOf).filter(Boolean));
   if(sharedAnthems.length){
     const creatures=allPermanents.filter(c=>!c.phasedOut&&/\bcreature\b/i.test(effectiveTypeLine(c,out)));
     const types=new Map(creatures.map(c=>[c.instanceId,new Set(creatureTypeNames(c,out))]));
@@ -3541,9 +3818,9 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   // These are restrictions on blocks, not abilities granted to the attacker.
   for(const side of seatsOf(state)){
     const field=state?.[zoneKey(side,'Battlefield')]||[];
-    for(const source of field){
+    for(const source of saying(field,mayStopBlocks)){
       if(source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
-      for(const shape of printedLines(source).map(line=>powerBlockRestrictionOf(line,source)).filter(Boolean)){
+      for(const shape of powerBlockRestrictions(source)){
         const sourcePower=getStats(source,staticsFor(out,source)).power;
         // EDHREC cluster 333 — "Slivers can't be blocked except by Slivers"
         // reaches every seat's Slivers.
@@ -3568,7 +3845,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   // EDHREC cluster 335 — Diffusion Sliver's ward on its controller's Slivers.
   for(const side of seatsOf(state)){
     const field=state?.[zoneKey(side,'Battlefield')]||[];
-    for(const source of field){
+    for(const source of saying(field,typedWard)){
       if(source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
       for(const ward of printedLines(source).map(typedWardTriggerOf).filter(Boolean))
         for(const target of field)
@@ -3588,8 +3865,8 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   }
   // EDHREC cluster 253 — unleash: "It can't block as long as it has a +1/+1
   // counter on it."
-  for(const side of seatsOf(state))for(const card of state?.[zoneKey(side,'Battlefield')]||[]){
-    if(card.phasedOut||out.get(card.instanceId)?.losesAbilities||!printedUnleash(card))continue;
+  for(const side of seatsOf(state))for(const card of saying(state?.[zoneKey(side,'Battlefield')]||[],printsUnleash)){
+    if(card.phasedOut||out.get(card.instanceId)?.losesAbilities)continue;
     if((normalizeCounters(card)['+1/+1']||0)>0)ensure(card.instanceId).cantBlock=true;
   }
   // EDHREC cluster 132 — the type locks (Cursed Totem, Null Rod, Damping
@@ -3600,7 +3877,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   // land or a crewed Vehicle is seen as the creature it is.
   {
     const locks=[];
-    for(const side of seatsOf(state))for(const source of state?.[zoneKey(side,'Battlefield')]||[]){
+    for(const side of seatsOf(state))for(const source of saying(state?.[zoneKey(side,'Battlefield')]||[],locksActivations)){
       if(source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
       for(const line of printedLines(source)){
         const shape=activationProhibitionOf(line);
@@ -3625,7 +3902,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   // flying [or islandwalk] can't attack.") and Sandwurm Convergence
   // ("Creatures with flying can't attack you or planeswalkers you control."),
   // read after every keyword grant so a granted flier may attack.
-  for(const side of seatsOf(state))for(const source of state?.[zoneKey(side,'Battlefield')]||[]){
+  for(const side of seatsOf(state))for(const source of saying(state?.[zoneKey(side,'Battlefield')]||[],restrictsAttacks)){
     if(source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
     for(const shape of printedLines(source).map(keywordAttackRestrictionOf).filter(Boolean)){
       for(const other of seatsOf(state))for(const c of state?.[zoneKey(other,'Battlefield')]||[]){
@@ -3640,7 +3917,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         // restriction's controller on it.
         const has=shape.keywords?shape.keywords.some(k=>hasKeywordWithStatics(c,k,out))
           :shape.kind==='subtype'?creatureTypeNames(c,out).some(t=>String(t).toLowerCase()===shape.subtype.toLowerCase())
-          :shape.kind==='named'?String(c.name||'').toLowerCase()===shape.name.toLowerCase()
+          :shape.kind==='named'?String(currentNames(state)(c)||'').toLowerCase()===shape.name.toLowerCase()
           :shape.kind==='enchantedByYourAura'?(state?.[zoneKey(side,'Battlefield')]||[]).some(a=>!a.phasedOut&&a.attachedTo===c.instanceId&&/\baura\b/i.test(effectiveTypeLine(a,out))):false;
         if(shape.kind==='without'&&!has){const rec=ensure(c.instanceId);rec.cantAttack=true;rec.cantAttackBy=rec.cantAttackBy||source.name;}
         if(shape.kind!=='without'&&has&&other!==side){const rec=ensure(c.instanceId);rec.cantAttackSeats=[...new Set([...(rec.cantAttackSeats||[]),side])];}
@@ -3658,8 +3935,8 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     }
   }
   // EDHREC cluster 184 — Glacial Chasm: its controller's creatures can't attack.
-  for(const side of seatsOf(state))for(const source of state?.[zoneKey(side,'Battlefield')]||[]){
-    if(source.phasedOut||out.get(source.instanceId)?.losesAbilities||!printedLines(source).some(l=>OWN_CANT_ATTACK_RE.test(l.trim())))continue;
+  for(const side of seatsOf(state))for(const source of saying(state?.[zoneKey(side,'Battlefield')]||[],ownCantAttack)){
+    if(source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
     for(const c of state?.[zoneKey(side,'Battlefield')]||[]){
       if(c.phasedOut||!/\bcreature\b/i.test(effectiveTypeLine(c,out)))continue;
       const rec=ensure(c.instanceId);rec.cantAttack=true;rec.cantAttackBy=rec.cantAttackBy||source.name;
@@ -3668,8 +3945,8 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   // EDHREC cluster 180 — Leyline of the Guildpact: "Each nonland permanent
   // you control is all colors" (layer 5, after any colour an attached
   // transform set).
-  for(const side of seatsOf(state))for(const source of state?.[zoneKey(side,'Battlefield')]||[]){
-    if(source.phasedOut||out.get(source.instanceId)?.losesAbilities||!printedLines(source).some(l=>ALL_COLORS_STATIC_RE.test(l.trim())))continue;
+  for(const side of seatsOf(state))for(const source of saying(state?.[zoneKey(side,'Battlefield')]||[],ownAllColors)){
+    if(source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
     for(const c of state?.[zoneKey(side,'Battlefield')]||[]){
       if(c.phasedOut||/\bland\b/i.test(effectiveTypeLine(c,out)))continue;
       ensure(c.instanceId).colorOverride=['white','blue','black','red','green'];
@@ -3677,7 +3954,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   }
   // EDHREC cluster 178 — "This creature can't attack or block unless …"
   // (Wayward Swordtooth, Topiary Stomper): marked while the condition fails.
-  for(const side of seatsOf(state))for(const source of state?.[zoneKey(side,'Battlefield')]||[]){
+  for(const side of seatsOf(state))for(const source of saying(state?.[zoneKey(side,'Battlefield')]||[],mayCantUnless)){
     if(source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
     for(const shape of printedLines(source).map(line=>conditionalCombatRestriction(line,source.name)).filter(Boolean)){
       if(staticConditionHolds(shape.condition,state,side,source))continue;
@@ -3692,9 +3969,9 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   // (Goblin Mutant): each opponent it can't attack, read off that opponent's
   // battlefield now (CR 508.1c) — their planeswalkers included, whose
   // controller is the defending player (CR 506.2).
-  for(const side of seatsOf(state))for(const source of state?.[zoneKey(side,'Battlefield')]||[]){
+  for(const side of seatsOf(state))for(const source of saying(state?.[zoneKey(side,'Battlefield')]||[],mayCantUnless)){
     if(source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
-    for(const shape of printedLines(source).map(line=>defenderAttackRestriction(line,source.name)).filter(Boolean)){
+    for(const shape of defenderAttackRestrictions(source)){
       for(const other of seatsOf(state)){
         if(other===side)continue;
         const theirs=(state?.[zoneKey(other,'Battlefield')]||[]).filter(c=>!c.phasedOut);
@@ -3716,7 +3993,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   // EDHREC cluster 535 — Sidar Kondo of Jamuraa: "Creatures your opponents
   // control without flying or reach can't block creatures with power 2 or
   // less." — each such creature, its keywords as they are after every grant.
-  for(const side of seatsOf(state))for(const source of state?.[zoneKey(side,'Battlefield')]||[]){
+  for(const side of seatsOf(state))for(const source of saying(state?.[zoneKey(side,'Battlefield')]||[],locksBlockPower)){
     if(source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
     for(const lock of printedLines(source).map(opponentsBlockPowerLock).filter(Boolean)){
       for(const other of opponentsOf(state,side))for(const c of state?.[zoneKey(other,'Battlefield')]||[]){
@@ -3760,8 +4037,8 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     if(c.cantBlockWhile.some(l=>(state?.[zoneKey(l.controller,'Battlefield')]||[]).some(s=>s.instanceId===l.sourceId&&!s.phasedOut)))ensure(c.instanceId).cantBlock=true;
   }
   // EDHREC cluster 302 — Bothersome Quasit: "Goaded creatures your opponents control can't block."
-  for(const side of seatsOf(state))for(const source of state?.[zoneKey(side,'Battlefield')]||[]){
-    if(source.phasedOut||out.get(source.instanceId)?.losesAbilities||!printedLines(source).some(line=>GOADED_CANT_BLOCK_RE.test(line.replace(/\([^)]*\)/g,'').trim())))continue;
+  for(const side of seatsOf(state))for(const source of saying(state?.[zoneKey(side,'Battlefield')]||[],goadedCantBlock)){
+    if(source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
     for(const other of seatsOf(state)){
       if(other===side)continue;
       for(const c of state?.[zoneKey(other,'Battlefield')]||[])
@@ -3771,8 +4048,8 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   // EDHREC cluster 132 — Void Winnower: "Your opponents can't block with
   // creatures with even mana values." A face-down creature or a token that
   // copies nothing has mana value 0, which is even.
-  for(const side of seatsOf(state))for(const source of state?.[zoneKey(side,'Battlefield')]||[]){
-    if(source.phasedOut||out.get(source.instanceId)?.losesAbilities||!printedLines(source).some(evenManaValueBlockLockOf))continue;
+  for(const side of seatsOf(state))for(const source of saying(state?.[zoneKey(side,'Battlefield')]||[],evenBlockLock)){
+    if(source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
     for(const other of seatsOf(state)){
       if(other===side)continue;
       for(const c of state?.[zoneKey(other,'Battlefield')]||[]){
@@ -3806,69 +4083,43 @@ const computeStaticsUncached = (state, typeBasis = state) => {
 };
 
 // ---------------------------------------------------------------------------
-// The four-seat series, step 1B (§10.6 item 3) — one scan per state object.
+// The four-seat series, step 1B (§10.6 item 3) — one scan per board.
 //
 // The scan is pure and is asked for at every stat read: effectiveStats,
 // canTarget, the SBA sweep, the priority loop, the attack legality checks —
 // several times per transition on a board that has not changed between them,
-// and a pod has three boards. The map is memoised per STATE OBJECT in a
-// WeakMap: a state seen before returns the SAME Map; a fresh object — a spread
-// copy, a probe board the coverage report builds, a test fixture — computes as
-// it always did, so no probe's answer can move.
+// and a pod has three boards. A state asked about again gives the SAME Map,
+// and so does one that differs only in what the scan did not look at: a log
+// line, a pass of priority, another seat's view of the same cards
+// (rememberedReads.js watches which fields the scan reads).
 //
 // The engine treats state as immutable, but a few sites replace a zone ARRAY
-// on a working copy in place (aiExecutor's `updated.aiBattlefield = …`), so a
-// hit is trusted only while every field the scan reads is still the same
-// reference or value: each seat's Battlefield / Graveyard / Hand array and
-// Life (the count vocabulary reads graveyards, hands and life totals),
-// `activePlayer`, `turnOrder` and `seats` (which opponents are live). Card
-// objects are never mutated in place once they sit in a zone — every writer
-// spreads a copy — which is what makes the array-identity check sufficient.
-// Consumers never mutate the returned Map; `staticsFor` hands out its records
-// read-only.
+// on a working copy in place (aiExecutor's `updated.aiBattlefield = …`), so
+// the fields are compared each time. Card objects are never mutated in place
+// once they sit in a zone — every writer spreads a copy — which is what makes
+// comparing the objects sufficient. Consumers never mutate the returned Map;
+// `staticsFor` hands out its records read-only.
 // ---------------------------------------------------------------------------
-const STATICS_MEMO = new WeakMap();
-
-const staticsSignature = (state) => {
-  const sig = [state.stack, state.activePlayer, state.turnOrder, state.seats, state.turnNumber, state.temporaryManaBonuses, state.emblems];
-  seatsOf(state).forEach(seat => {
-    sig.push(state[zoneKey(seat,'Library')],state[zoneKey(seat,'CommandZone')],state[zoneKey(seat, 'Battlefield')], state[zoneKey(seat, 'Graveyard')],
-      state[zoneKey(seat,'Exile')],
-      state[zoneKey(seat, 'Hand')], state[zoneKey(seat, 'Life')]);
-  });
-  return sig;
-};
-
-const sameSignature = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
-
-export const computeStatics = (state) => {
-  if (state === null || typeof state !== 'object') return computeStaticsUncached(state);
-  const sig = staticsSignature(state);
-  const hit = STATICS_MEMO.get(state);
-  if (hit && sameSignature(hit.sig, sig)) return hit.map;
-  const memoKey = state;
+const scanBoards = rememberBoards((state) => {
   // EDHREC cluster 365 — the Backgrounds' granted lines, read as each commander's own.
   state = commanderGrantView(state);
   let map = computeStaticsUncached(state);
   if ([...map.values()].some(rec=>rec.typeGrants?.length)||allOf(state, 'Battlefield').some(c=>stationIsCreature(c)||grantsArtifactTypeWithCounters(c)||imprintCharacteristics(c)||everyCreatureTypeSource(c)||creatureLandGrants(c).length||c.tempCharacteristics?.some(e=>e.addTypes?.length||e.addCreatureSubtypes?.length||e.allCreatureTypes))) {
-    const typed = { ...state };
     let changed = false;
-    for (const side of seatsOf(state)) {
-      const key = zoneKey(side, 'Battlefield');
-      typed[key] = (state[key] || []).map(c => {
+    const typed = withBattlefields(state, c => {
         const typeLine = effectiveTypeLine(c, map);
         if((map.get(c.instanceId)?.typeGrants?.length||stationIsCreature(c)||imprintCharacteristics(c)||c.tempCharacteristics?.some(e=>e.addTypes?.length||e.addCreatureSubtypes?.length||e.allCreatureTypes)) && typeLine!==c.typeLine){changed=true;return {...c,typeLine};}
         if (!(normalizeCounters(c)['+1/+1'] > 0) || /\bartifact\b/i.test(c.typeLine || '') || !/\bartifact\b/i.test(typeLine)) return c;
         changed = true; return { ...c, typeLine };
-      });
-    }
+    });
     // Count-based stats and artifact lords must see the layer-four type grant.
     // The projection is local to this read; printed card data never changes.
     if (changed) map = computeStaticsUncached(typed,state);
   }
-  STATICS_MEMO.set(memoKey, { sig, map });
   return map;
-};
+});
+
+export const computeStatics = (state) => state === null || typeof state !== 'object' ? computeStaticsUncached(state) : scanBoards(state);
 
 /**
  * getStats through the statics scan — for engine sites that read a stat
@@ -4004,6 +4255,10 @@ export const parseCountPhrase = (phrase) => {
   // be written with the plain one (architecture rule 12's sibling).
   let p = String(phrase || '').trim().replace(/\.$/, '').replace(/[‘’]/g, "'");
   if (!p) return null;
+  // "differently named lands you control" (All-Fates Scroll, Captain Pike): the names among them, each once (CR 201.2).
+  const differently = /^(?:the number of )?differently named (.+)$/i.exec(p);
+  if (differently) { const base = parseCountPhrase(differently[1]);
+    return base && !base.metric ? { ...base, distinctNames: true } : null; }
   if (TRIBAL_MAX_RE.test(p)) return { kind: 'count', metric: 'tribalMax' };
   if (/^your life total$/i.test(p)) return { kind: 'count', metric: 'lifeTotal' };
   // EDHREC cluster 232 — "your speed" (Samut, the Driving Force; engine/speed.js).
@@ -4082,6 +4337,10 @@ export const parseCountPhrase = (phrase) => {
   { const namedAfter = p.match(/^(other )?([\w']+) you control named (.+)$/i);
     if (namedAfter) { const base = parseCountPhrase(`${namedAfter[1] || ''}${namedAfter[2]} you control`);
       return base && !base.metric ? { ...base, name: namedAfter[3].trim() } : null; } }
+  // "differently named lands you control" (All-Fates Scroll): each name once.
+  { const names = p.match(/^differently named (.+)$/i);
+    if (names) { const base = parseCountPhrase(names[1]);
+      return base && base.kind === 'count' && !base.metric ? { ...base, distinctNames: true } : null; } }
   // 0.8.4 S18 — "creatures named Biovisionary you control" (Biovisionary's
   // "if you control four or more creatures named Biovisionary"): a NAME
   // qualifier on an ordinary battlefield count. Peeled off here, so the
@@ -4242,7 +4501,11 @@ const RELATIVE_METRICS = new Set(['attachedToSubject', 'subjectCounters', 'sourc
 export const attachSentenceRest = (sentence) => {
   const whole = String(sentence || '').trim().replace(/\.$/, '').replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
   if (!/^(?:equipped|enchanted) creature\b/i.test(whole)) return '';
-  if (/\b(?:as long as|if|unless|while|except)\b/i.test(whole) || attachedTransformOf(whole) || paraphrasedKeyword(whole)) return '';
+  // "Gets +3/+3 unless it shares a color with …" (Heroic Defiance) is asked nowhere.
+  if (/^(?:equipped|enchanted) creature gets [^"]*\bunless\b/i.test(whole)) return whole;
+  if (/\b(?:as long as|if(?! able\b)|unless|while|except)\b/i.test(whole) || attachedTransformOf(whole) || paraphrasedKeyword(whole)) return '';
+  // "gets +4/+2 and doesn't untap …" — the second half is a host lock (hostLocks.js).
+  if (hostLockOf(whole)?.untap) return '';
   let s = whole.replace(/^(?:equipped|enchanted) creature\s+/i, '');
   // Only the grant family is read here: "gets +N/+N", a base set, "has |
   // gains …". Other verbs (can't attack, can attack as though it had haste,
@@ -4266,6 +4529,7 @@ export const attachSentenceRest = (sentence) => {
     .replace(/\b(?:rampage|poisonous|absorb) \d+\b/gi, ' ')
     .replace(attachSetOf(whole) ? /\bis an? (?:(?:white|blue|black|red|green)(?: and (?:white|blue|black|red|green))? )?[A-Z][a-z]+$/ : /^\b$/, ' ')
     .replace(/\b(?:is )?goaded\b/gi, ' ')
+    .replace(/\b(?:attacks each combat|must be blocked) if able\b/gi, ' ')
     .replace(/\b(?:is )?an? [\w' -]+? in addition to its other types\b/gi, ' ')
     // EDHREC cluster 330 — and "by more than one creature" (Alpha Authority).
     .replace(/\bcan't be blocked(?: by creatures with power \d+ or less| except by [A-Z][a-z]+s| by more than one creature)?/gi, ' ');
@@ -4301,6 +4565,11 @@ export const attachBaseOf = (sentence) => {
 export const massBaseOf = (sentence) => {
   const m = String(sentence || '').trim().replace(/\.$/, '').replace(/[‘’]/g, "'")
     .match(/^creatures (you control|your opponents control) have base (?:power and toughness each equal to (.+)|toughness (\d+)|power and toughness (\d+)\/(\d+))$/i);
+  // "Creatures you control with +1/+1 counters on them have base power and toughness 4/4, have flying, and are
+  // Angels in addition to their other types." (Sigarda's Summons).
+  const made = !m && String(sentence || '').trim().replace(/\.$/, '')
+    .match(/^creatures you control with (\+1\/\+1) counters on them have base power and toughness (\d+)\/(\d+), have ([a-z ,]+), and are ([A-Z][a-z]+)s in addition to their other types$/i);
+  if (made && creatureTypeCatalog.types.includes(made[5]) && parseKeywords(made[4]).length) return { scope: 'own', withCounter: made[1], power: Number(made[2]), toughness: Number(made[3]), keywords: parseKeywords(made[4]), addType: made[5] };
   if (!m) return null;
   const scope = /^you control$/i.test(m[1]) ? 'own' : 'others';
   if (m[2]) { const count = parseCountPhrase(m[2]); return count ? { scope, count } : null; }
@@ -4319,9 +4588,10 @@ export const perSubjectCountOf = (sentence) => {
   const m = s.match(PER_SUBJECT_RE);
   if (!m) return null;
   const count = relativeCountOf(m[6]) || parseCountPhrase(m[6]);
-  const words = subtypeWords(m[2]);
-  if (!count || !expressibleSubject(words)) return null;
-  return { other: !!m[1], words, scope: /^you control$/i.test(m[3]) ? 'own' : 'others', p: toNumber(m[4]), t: toNumber(m[5]), count };
+  // "Artifact creatures and Heroes you control" (Cid, Timeless Artificer): either, not both at once.
+  const either = m[2].split(/ and /i).map(subtypeWords), words = either[0];
+  if (!count || !either.every(expressibleSubject)) return null;
+  return { other: !!m[1], words, ...(either.length > 1 ? { either } : {}), scope: /^you control$/i.test(m[3]) ? 'own' : 'others', p: toNumber(m[4]), t: toNumber(m[5]), count };
 };
 
 /** EDHREC cluster 138 — LORD_X_RE with a count that reads, or null. */
@@ -4368,11 +4638,11 @@ export const evaluateStaticCount = (count, state, side, { statics = null, selfId
       count.filter.some(w => new RegExp(`\\b${w}\\b`, 'i').test(effectiveTypeLine(c, statics)))).length;
   }
   // sameNameAsSubject: the others on the subject's side with its front-face name.
-  const key = normalizeCardName(String(host.name || '').split(' // ')[0]);
+  const names = currentNames(state), key = normalizeCardName(String(names(host) || '').split(' // ')[0]);
   if (!key || host.faceDown || host.isFaceDown) return 0;
   return (state[zoneKey(side, 'Battlefield')] || []).filter(c => c.instanceId !== host.instanceId && !c.phasedOut &&
     !c.faceDown && !c.isFaceDown && countFilterMatches(c, count.filter, statics) &&
-    normalizeCardName(String(c.name || '').split(' // ')[0]) === key).length;
+    normalizeCardName(String(names(c) || '').split(' // ')[0]) === key).length;
 };
 
 const selfCountBoostOf = (sentence, card = null) => {
@@ -4412,7 +4682,8 @@ const attachForEachOf = (sentence) => {
   if (!m) return null;
   if (FOR_EACH_ATTACHED.test(s)) return null;
   const count = parseCountPhrase(m[1]) || relativeCountOf(m[1]);
-  return count ? { count, tail: m[2] || null } : null;
+  // "Each other creature you control" is other than the creature that wears it (Bravado, Vampirism).
+  return count ? { count, tail: m[2] || null, ofHost: /^other creatures?\b/i.test(m[1]) } : null;
 };
 
 /**
@@ -4478,8 +4749,11 @@ const matchesCount = (card, count, statics = null) => {
  * already hold the exact list to count over (resolution.js picks the
  * controller's battlefield before it asks).
  */
-export const countMatching = (cards, count, statics = null) =>
-  count ? (cards || []).filter(c => matchesCount(c, count, statics)).length : null;
+export const countMatching = (cards, count, statics = null) => {
+  if (!count) return null;
+  const counted = (cards || []).filter(c => matchesCount(c, count, statics));
+  return count.distinctNames ? new Set(counted.map(c => (c.faceDown ? '' : c.name)).filter(Boolean)).size : counted.length;
+};
 
 // The greatest number of creatures on ONE battlefield sharing a creature type.
 // Subtypes are deduplicated per creature, so "Elf Warrior" contributes one to
@@ -4535,7 +4809,7 @@ export const sameNameMaxFor = (state, side, filter) => {
   const byName = new Map();
   (state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || [])
     .filter(c => !filter || countFilterMatches(c, filter))
-    .forEach(c => {
+    .map(underItsName(state)).forEach(c => {
       const key = String(c?.name || '').toLowerCase().replace(/[‘’]/g, "'").trim();
       if (!key) return;
       byName.set(key, (byName.get(key) || 0) + 1);
@@ -4576,6 +4850,7 @@ export const evaluateCount = (count, state, side, { subjectSide = null, selfId =
     const v = evaluateCount(count.part, state, side, { subjectSide, selfId, statics });
     return v === null ? null : count.n + v;
   }
+  if (count.metric === 'ownTurn') return state.activePlayer === own ? evaluateCount(count.part, state, side, { subjectSide, selfId, statics }) : count.otherwise;
   if (count.metric === 'cardTypesAmong') {
     const seats = count.of === 'you' ? [own] : count.of === 'opponent' ? opponentsOf(state, own) : seatsOf(state);
     return distinctCardTypes(seats.flatMap(seat => state[zoneKey(seat, 'Graveyard')] || []).flatMap(cardTypeLinesOf)).length;
@@ -4632,7 +4907,8 @@ export const evaluateCount = (count, state, side, { subjectSide = null, selfId =
   const suffix = { battlefield: 'Battlefield', graveyard: 'Graveyard', hand: 'Hand' }[count.zone];
   if (!suffix) return null;
   const zones = ofSeats.map(seat => state[zoneKey(seat, suffix)]);
-  return countMatching(zones.flatMap(z => z || []).filter(c => !count.excludeSelf || c.instanceId !== selfId), count, statics);
+  const counted = zones.flatMap(z => z || []).filter(c => !count.excludeSelf || c.instanceId !== selfId);
+  return countMatching(suffix === 'Battlefield' && (count.name || count.distinctNames) ? counted.map(underItsName(state)) : counted, count, statics);
 };
 
 // Self-reference: the printed name, the short name legendaries use ("Kagemaro,
@@ -4671,7 +4947,10 @@ export const parseCdaStats = (card, text = null) => {
   const each = source.match(new RegExp(
     `${subject}'s power and toughness are each equal to ([^.\\n]+)`, 'i'));
   if (each) {
-    const count = parseCountPhrase(each[1]);
+    const always = parseCountPhrase(each[1]);
+    // "During your turn, … During turns other than yours, … are each 2." (Angry Mob).
+    const elsewhen = source.match(new RegExp(`during your turn, ${subject}'s power and toughness are each[^.\\n]+\\. during turns other than yours, ${subject}'s power and toughness are each (\\d+)`, 'i'));
+    const count = always && elsewhen ? { kind: 'count', metric: 'ownTurn', part: always, otherwise: Number(elsewhen[1]) } : always;
     return count ? { readable: true, count, toughnessPlus: 0, powerOnly: false, raw: each[0] }
       : { readable: false, raw: each[0] };
   }
@@ -4700,7 +4979,10 @@ export const parseCdaStats = (card, text = null) => {
     `${subject}'s power is equal to ([^.\\n]+)`, 'i'));
   if (powerOnly) {
     const count = parseCountPhrase(powerOnly[1]);
-    return count ? { readable: true, count, toughnessPlus: 0, powerOnly: true, raw: powerOnly[0] }
+    // The toughness may have a line of its own (Yavimaya Kavu).
+    const other = source.match(new RegExp(`${subject}'s toughness is equal to ([^.\\n]+)`, 'i')), toughnessCount = other && parseCountPhrase(other[1]);
+    if (other && !toughnessCount) return { readable: false, raw: other[0] };
+    return count ? { readable: true, count, toughnessPlus: 0, powerOnly: true, ...(toughnessCount ? { toughnessCount } : {}), raw: powerOnly[0] }
       : { readable: false, raw: powerOnly[0] };
   }
 
@@ -4738,17 +5020,7 @@ export const parseCdaStats = (card, text = null) => {
 // pip is not a thing in Magic, and "cost {N} less" never makes a spell free of
 // its colour requirements.
 
-//  1: the type word ("artifact", "creature", "instant"…), or absent = all
-//     spells; may carry a "non" prefix
-//  2: "you cast"  -> only its controller's spells
-//  3: "of the chosen type" (0.5.0 B4) -> also gated on the SOURCE's as-enters
-//     choice. Herald's Horn is "Creature spells you cast of the chosen type
-//     cost {1} less to cast", and that qualifier sits between "you cast" and
-//     "cost", which is why the old pattern matched none of it and the card
-//     discounted nothing at all.
-//  4: the amount
-//  5: less | more
-const COST_RE = /\b((?:non)?[a-z]+)?\s*spells?(\s+you\s+cast)?(\s+of the chosen type)?\s+cost\s+\{(\d+)\}\s+(less|more)\s+to\s+cast/gi;
+// The sentence itself is read in engine/spellPrices.js, whole or not at all.
 const POWER_COST_RE = /(?:^|\n)Creature spells you cast with power (\d+) or greater cost \{(\d+)\} less to cast\.?$/im;
 // EDHREC cluster 128 — "The first creature spell you cast each turn costs {2}
 // less to cast." (Conduit of Ruin): the cast tally (events.js) counts the
@@ -4758,8 +5030,6 @@ const FIRST_CREATURE_COST_RE = /(?:^|\n)The first creature spell you cast each t
 // costs {3} less to cast" (Kadena), read off the cast tally's face-down count.
 const FIRST_FACE_DOWN_COST_RE = /(?:^|\n)The first face-down creature spell you cast each turn costs \{(\d+)\} less to cast\.?$/im;
 const EITHER_COLOR_COST_RE = /(?:^|\n)Each spell you cast that's (white|blue|black|red|green) or (white|blue|black|red|green) costs \{(\d+)\} less to cast\.?$/im;
-
-const SPELL_TYPES = ['artifact', 'creature', 'enchantment', 'instant', 'sorcery', 'planeswalker', 'land'];
 
 // EDHREC cluster 157 — a Class's lines below a level it has not reached state
 // nothing yet (Fighter Class's "Equip abilities you activate cost {2} less").
@@ -4775,8 +5045,7 @@ const levelGatedLines = (card) => {
   return out;
 };
 
-// EDHREC cluster 157 — the spell cost clauses COST_RE does not read, each
-// matched WHOLE: "Spells your opponents cast cost {1} more to cast" (Grand
+// EDHREC cluster 157 — the spell cost clauses, each matched WHOLE: "Spells your opponents cast cost {1} more to cast" (Grand
 // Arbiter Augustin IV, God-Pharaoh's Statue), "Artifact and enchantment
 // spells your opponents cast cost {2} more" (Aura of Silence), "… cast from
 // graveyards or from exile cost {2} more" (Aven Interrupter), "Spells you
@@ -4786,7 +5055,7 @@ const levelGatedLines = (card) => {
 // Horror, or Nightmare costs {1} less" (Ancient Cellarspawn). A word this
 // cannot read refuses the clause: a discount nobody can check is refused.
 const COST_CLAUSE_WORDS = ['artifact', 'creature', 'enchantment', 'instant', 'sorcery', 'planeswalker', 'colorless', 'legendary', ...COLOR_WORDS];
-export const spellCostClauseOf = (line) => {
+export const spellCostClauseOf = rememberText((line) => {
   // EDHREC cluster 366 — "… cast during your turn cost {1} more" (Paladin
   // Class): the clause, only while it is its controller's turn.
   const turnGated = String(line || '').trim().replace(/\.$/, '').match(/^(.+? cast) during your turn( cost \{\d+\} (?:less|more) to cast)$/i);
@@ -4798,10 +5067,8 @@ export const spellCostClauseOf = (line) => {
   const m = t.match(/^(?:(.+?) )?spells (you|your opponents) cast( from (?:your graveyard|graveyards)(?: or from exile)?| from exile)?( with mana value (\d+) or (greater|less))? cost \{(\d+)\} (less|more) to cast$/i);
   if (m) {
     const types = m[1] ? m[1].toLowerCase().split(/,\s*(?:and\s+|or\s+)?|\s+and\s+|\s+or\s+/).map(w => w.trim()).filter(Boolean) : [];
-    if (types.some(w => !COST_CLAUSE_WORDS.includes(w.replace(/^non/, '')))) return null;
+    if (types.some(w => !COST_CLAUSE_WORDS.includes(w.replace(/^non/, '')))) return spellPriceOf(t);
     const zones = m[3] ? [...(/graveyard/i.test(m[3]) ? ['graveyard'] : []), ...(/exile/i.test(m[3]) ? ['exile'] : [])] : null;
-    // The unqualified one-type "you cast" form is COST_RE's.
-    if (/^you$/i.test(m[2]) && !zones && !m[4] && types.length <= 1) return null;
     return { types, who: /^you$/i.test(m[2]) ? 'you' : 'opponents', zones, ...(m[4] ? { mv: { n: Number(m[5]), dir: m[6].toLowerCase() } } : {}),
       amount: Number(m[7]), sign: /^less$/i.test(m[8]) ? -1 : 1 };
   }
@@ -4850,8 +5117,9 @@ export const spellCostClauseOf = (line) => {
   // on, among the targets the caster announced (costAdjustmentFor asks).
   const worn = t.match(/^aura spells you cast that target enchanted creature cost \{(\d+)\} less to cast$/i);
   if (worn) return { types: ['aura'], who: 'you', zones: null, targetsHost: true, amount: Number(worn[1]), sign: -1 };
-  return null;
-};
+  // A kind of spell, a turn, a count or a condition of its own (engine/spellPrices.js).
+  return spellPriceOf(t);
+});
 /**
  * EDHREC cluster 518 — the ids a spell being cast has targeted: its target, a
  * multi-target or grouped selection, the targets of its CHOSEN modes only (an
@@ -4927,10 +5195,12 @@ const spellCostClauseMatches = (clause, spell, state, side, map, selection = nul
 const ACTIVATION_DISCOUNT_RE = /^activated abilities of (creatures|artifacts|lands|planeswalkers)( you control)? cost \{(\d+)\} less to activate\.?(?:\s*this effect can['’]t reduce the mana in that cost to less than one mana\.?)?$/i;
 // EDHREC cluster 303 — Zirda, the Dawnwaker: "Abilities you activate that aren't mana abilities cost {2} less to activate. …"
 const OWN_ABILITY_DISCOUNT_RE = /^abilities you activate that aren['’]t mana abilities cost \{(\d+)\} less to activate\.?(?:\s*this effect can['’]t reduce the mana in that cost to less than one mana\.?)?$/i;
-const EQUIP_DISCOUNT_RE = /^equip abilities you activate cost \{(\d+)\} less to activate\.?$/i;
+// "During your turn, creatures you control have first strike and equip abilities you activate cost {1} less to
+// activate." (Nahiri, Storm of Stone) says both halves for that turn only.
+const EQUIP_DISCOUNT_RE = /^(during your turn, (?:.+ and )?)?equip abilities you activate cost \{(\d+)\} less to activate\.?$/i;
 // EDHREC cluster 231 — Boom Scholar: "Exhaust abilities of other permanents you control cost {2} less to activate."
 const EXHAUST_DISCOUNT_RE = /^exhaust abilities of other permanents you control cost \{(\d+)\} less to activate\.?$/i;
-export const activationDiscountClauseOf = (line) => {
+export const activationDiscountClauseOf = rememberText((line) => {
   const t = String(line || '').trim();
   if (boastDiscountClause(t)) return { boast: true, amount: 1, floorOne: false };
   const m = t.match(ACTIVATION_DISCOUNT_RE);
@@ -4941,18 +5211,22 @@ export const activationDiscountClauseOf = (line) => {
   const x = t.match(EXHAUST_DISCOUNT_RE);
   if (x) return { exhaust: true, amount: Number(x[1]), floorOne: false };
   const e = t.match(EQUIP_DISCOUNT_RE);
-  if (e) return { equip: true, amount: Number(e[1]), floorOne: false };
+  if (e) return { equip: true, amount: Number(e[2]), floorOne: false, ...(e[1] ? { ownTurn: true } : {}) };
   // EDHREC cluster 540 — Strong Back: "Equip abilities you activate that
   // target enchanted creature cost {3} less to activate."
   const worn = t.match(/^equip abilities you activate that target enchanted creature cost \{(\d+)\} less to activate\.?$/i);
   return worn ? { equip: true, targetsHost: true, amount: Number(worn[1]), floorOne: false } : null;
-};
+});
 /** EDHREC cluster 540 — does `side` control a discount on equip abilities aimed at one creature (Strong Back)? Then an equip's cost is read once its target is known. */
 export const equipCostReadsTarget = (state, side) => (state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).some(c => !c.phasedOut && c.attachedTo &&
   levelGatedLines(c).some(line => activationDiscountClauseOf(line)?.targetsHost));
-/** The generic mana `side`'s permanents take off an ability of `source` ({ amount, floorOne }); `target` is the permanent it is aimed at, once known. */
+/**
+ * The generic mana `side`'s permanents take off an ability of `source` ({ amount, floorOne }); `target` is the permanent
+ * it is aimed at, once known. No `source`: the ability of a card that is not on the battlefield (cycling, eternalize).
+ * "Creatures you control" means permanents (CR 109.2), but "abilities you activate" reaches those as well.
+ */
 export const activationDiscountFor = (state, side, ability, source, target = null) => {
-  if (!state || !side || !source) return { amount: 0, floorOne: false };
+  if (!state || !side) return { amount: 0, floorOne: false };
   const map = computeStatics(state);
   let amount = 0, floorOne = false;
   const seat = asSeat(side, 'ai');
@@ -4965,6 +5239,8 @@ export const activationDiscountFor = (state, side, ability, source, target = nul
       if (!perm.__own && !clause.everyone) continue;
       // EDHREC cluster 540 — only an equip aimed at the creature this Aura is on (Strong Back).
       if (clause.targetsHost && !(target?.instanceId && perm.attachedTo === target.instanceId)) continue;
+      if (clause.ownTurn && state.activePlayer !== seat) continue;
+      if (clause.anyAbility ? isManaAbility(ability) : !source) continue;
       if (clause.anyAbility) { amount += clause.amount; floorOne = floorOne || clause.floorOne; continue; }
       if (clause.exhaust ? !(ability?.exhaust && perm.instanceId !== source.instanceId)
         : clause.boast ? ability?.keyword !== 'boast' : clause.equip ? !(ability?.keyword === 'equip' || (ability?.effects || []).some(e => e.kind === 'equip'))
@@ -4974,17 +5250,6 @@ export const activationDiscountFor = (state, side, ability, source, target = nul
     }
   }
   return { amount, floorOne };
-};
-
-/** Does a spell match a cost-modifier's type filter? `filter` may be negated. */
-const spellMatchesFilter = (spell, filter) => {
-  if (!filter) return true; // "Spells cost {1} more"
-  if(COLOR_WORDS.includes(filter))return cardColors(spell).has(filter);
-  const negated = filter.startsWith('non');
-  const word = negated ? filter.slice(3) : filter;
-  if (!SPELL_TYPES.includes(word)) return false; // unreadable filter grants nothing
-  const isType = String(spell?.typeLine || '').toLowerCase().includes(word);
-  return negated ? !isType : isType;
 };
 
 /**
@@ -5007,19 +5272,16 @@ const spellMatchesFilter = (spell, filter) => {
 // type with the exiled card cost {2} less to cast." — the types stamped on
 // the artifact as the card was imprinted (engine/imprintHand.js).
 const IMPRINT_SHARE_COST_RE = /^spells you cast that share a card type with the exiled card cost \{(\d+)\} less to cast\.?$/im;
-export const hasCostModifier = (card) => {
-  const text = String(card?.rulesText || '');
+export const hasCostModifier = rememberRules((text) => {
   if (/^undaunted\b/im.test(text)) return true;
   if (IMPRINT_SHARE_COST_RE.test(text)) return true;
-  COST_RE.lastIndex = 0;
-  if (COST_RE.test(text)) return true;
   if (POWER_COST_RE.test(text)) return true;
   if (EITHER_COLOR_COST_RE.test(text)) return true;
   if (FIRST_CREATURE_COST_RE.test(text)) return true;
   if (FIRST_FACE_DOWN_COST_RE.test(text)) return true;
-  // EDHREC cluster 157 — the clauses COST_RE does not read, the activation
-  // discounts, and the self-reductions below.
-  if (text.split('\n').some(line => spellCostClauseOf(line) || activationDiscountClauseOf(line) || selfCostMetricOf(line) || targetDiscountOf(line))) return true;
+  // EDHREC cluster 157 — the spell cost clauses, the activation discounts,
+  // and the self-reductions below.
+  if (text.split('\n').some(line => spellCostClauseOf(line.replace(MAX_SPEED_PREFIX, '')) || activationDiscountClauseOf(line) || selfCostMetricOf(line) || targetDiscountOf(line))) return true;
   // 0.6.0 E1 — affinity and explicit self-reduction have been EXECUTED by
   // selfCostReductionFor since 0.4.4 A3, but this predicate never learned
   // them, so the coverage report kept naming "Affinity for artifacts" as a
@@ -5031,7 +5293,7 @@ export const hasCostModifier = (card) => {
   if (noun && (AFFINITY_COUNTERS[noun] || AFFINITY_COUNTERS[`${noun}s`])) return true;
   // 0.8.0 S8 — the X-metric form, claimed only for a metric the table has.
   return !!xReductionMetricOf(text);
-};
+});
 
 /**
  * 0.6.0 E1 — an attach/anthem sentence carrying a restriction this module's
@@ -5056,6 +5318,8 @@ export const unclaimedStaticRestriction = (card) => {
       // EDHREC cluster 354 — a read controller condition governs the grant
       // behind it; what is asked is the grant.
       const s = attachControllerConditionOf(raw.trim())?.sentence || raw.trim();
+      if (/\b(?:Aura|Equipment)\b/.test(card.typeLine || '') && /^(?:it|if it's|as long as it's|otherwise,) /i.test(s.replace(/’/g, "'")) && !furtherAttachOf(s) && !OTHERWISE_PT.test(s) &&
+          String(card.rulesText || '').replace(/\([^)]*\)/g, '').includes(s)) return s; // reminder text is no instruction (CR 207.2)
       if (!s || !/\b(equipped|enchanted) creature\b/i.test(s)) continue;
       // 0.7.21 ZH — a transform sentence is claimed WHOLE by the transform
       // record; its "loses all abilities" is the effect, not a dropped rider.
@@ -5109,16 +5373,28 @@ export const costAdjustmentFor = (spell, state, side, selection = null) => {
   if (!spell) return 0;
   let delta = 0;
   const temporary = state?.temporarySpellTaxes || [];
-  if (!temporary.length && !allOf(state, 'Battlefield').some(hasCostModifier)) return 0;
+  // Eminence (The Ur-Dragon) counts from the command zone as well, but not for that card itself.
+  const commanders = commandersInZone(state?.[zoneKey(side, 'CommandZone')]).map(entry => entry.commander)
+    .filter(c => c.instanceId !== spell.instanceId && hasCostModifier(c));
+  if (!temporary.length && !commanders.length && !allOf(state, 'Battlefield').some(hasCostModifier)) return 0;
   const map = computeStatics(state);
 
   spell={...spell,typeLine:creatureSpellTypeLine(spell,{battlefield:state[zoneKey(side,'Battlefield')],staticsMap:map})};
+  const apply = (clause, source, owner) => {
+    if (clause.who === 'all' ? (clause.offTurn && state?.activePlayer === side) : clause.who === 'you' ? owner !== side : owner === side) return;
+    if (clause.ownTurn && state?.activePlayer !== owner) return;
+    // EDHREC cluster 540 — "that target enchanted creature" (Strong Back): only a cast whose announced target is the creature this Aura is on.
+    if (clause.targetsHost && !(source.attachedTo && castTargetIdsOf(spell, selection || {}).has(source.attachedTo))) return;
+    if (!spellCostClauseMatches(clause, spell, state, side, map, selection)) return;
+    if (clause.kinds === undefined) { delta += clause.sign * (clause.amount === 'speed' ? speedOf(state, owner) : clause.amount); return; }
+    const view = { state, seat: owner, source, spell, statics: map, lineOf: c => effectiveTypeLine(c, map) };
+    if (spellPriceReaches(clause, view, effectiveTypeLine(spell, map))) delta += spellPriceDelta(clause, view);
+  };
   // EDHREC cluster 328 — a tax until its imposer's next turn (Elspeth
   // Conquers Death II): its clause, read as a permanent's would be.
-  temporary.forEach(({ seat, clause }) => {
-    if (clause.who === 'opponents' ? seat === side : clause.who === 'you' ? seat !== side : false) return;
-    if (spellCostClauseMatches(clause, spell, state, side, map, selection)) delta += clause.sign * clause.amount;
-  });
+  temporary.forEach(({ seat, clause }) => apply(clause, {}, seat));
+  commanders.forEach(source => levelGatedLines(source).map(spellCostClauseOf).filter(clause => clause?.fromCommandZone)
+    .forEach(clause => apply(clause, source, side)));
 
   seatsOf(state).forEach(owner => {
     (state?.[zoneKey(owner, 'Battlefield')] || []).forEach(source => {
@@ -5139,49 +5415,10 @@ export const costAdjustmentFor = (spell, state, side, selection = null) => {
       const powerCost=POWER_COST_RE.exec(text);
       if(powerCost && owner===side && /\bcreature\b/i.test(spell.typeLine||'') &&
         effectiveStats(state,{...spell,owner:side}).power >= Number(powerCost[1]))delta-=Number(powerCost[2]);
-      // EDHREC cluster 157 — the clauses COST_RE does not read, line by line.
+      // EDHREC cluster 157 — every other clause, line by line.
       for (const line of speedGatedLines(levelGatedLines(source), state, owner)) {
         const clause = spellCostClauseOf(line);
-        if (!clause) continue;
-        if (clause.who === 'all' ? (clause.offTurn && state?.activePlayer === side) : clause.who === 'you' ? owner !== side : owner === side) continue;
-        if (clause.ownTurn && state?.activePlayer !== owner) continue;
-        // EDHREC cluster 540 — "that target enchanted creature" (Strong Back): only a cast whose announced target is the creature this Aura is on.
-        if (clause.targetsHost && !(source.attachedTo && castTargetIdsOf(spell, selection || {}).has(source.attachedTo))) continue;
-        if (!spellCostClauseMatches(clause, spell, state, side, map, selection)) continue;
-        delta += clause.sign * (clause.amount === 'speed' ? speedOf(state, owner) : clause.amount);
-      }
-      COST_RE.lastIndex = 0;
-      let m;
-      while ((m = COST_RE.exec(text)) !== null) {
-        const filter = (m[1] || '').toLowerCase();
-        const ownOnly = !!m[2];
-        const chosenTypeOnly = !!m[3];
-        const amount = toNumber(m[4]);
-        const cheaper = m[5].toLowerCase() === 'less';
-        // EDHREC cluster 210 — "Face-down creature spells you cast cost {1}
-        // less" (Dream Chisel, Obscuring Aether) is a face-down spell's
-        // discount only; it discounted every creature spell before.
-        if (/face-down\s*$/i.test(text.slice(Math.max(0, m.index - 12), m.index)) && !spell?.castFaceDown) continue;
-
-        // "…you cast" only affects the source's controller
-        if (ownOnly && owner !== side) continue;
-        // A filter word we don't recognise means we misread the clause; skip it
-        if (filter && !spellMatchesFilter(spell, filter)) continue;
-        if (filter && filter !== 'non' && !SPELL_TYPES.includes(filter.replace(/^non/, ''))&&!COLOR_WORDS.includes(filter)) continue;
-
-        // 0.5.0 B4 — "of the chosen type" reads the choice made AS the source
-        // entered (CR 614.12, engine/asEnters.js). A source with no chosen
-        // type discounts NOTHING rather than everything: an unstamped Herald's
-        // Horn making every creature cheaper is the over-claim direction, and
-        // the one nobody notices.
-        if (chosenTypeOnly) {
-          const chosen = String(source.chosenType || '').toLowerCase();
-          if (!chosen) continue;
-          const printedTypes = effectiveTypeLine(spell,map).toLowerCase().split(/[\s—–-]+/);
-          if (!printedTypes.includes(chosen) && !creatureTypeNames(spell,map).some(type => type.toLowerCase() === chosen)) continue;
-        }
-
-        delta += cheaper ? -amount : amount;
+        if (clause) apply(clause, source, owner);
       }
     });
   });
@@ -5199,7 +5436,7 @@ export const adjustCost = (cost, delta) => {
   // EDHREC cluster 381 — a reduction past the printed generic still reduces
   // the X the caster chooses, which is part of the total cost (CR 601.2f):
   // Banquet Guests' affinity for Foods. The solver spends it against X.
-  return { ...cost, generic: Math.max(0, generic), ...(generic < 0 && cost.x > 0 ? { xReduction: (cost.xReduction || 0) - generic } : {}) };
+  return { ...cost, generic: Math.max(0, generic), ...(generic < 0 && choosesGeneric(cost) ? { xReduction: (cost.xReduction || 0) - generic } : {}) };
 };
 
 // 0.4.4 A3 — a reduction printed on the SPELL ITSELF, scaling with a board
@@ -5214,7 +5451,10 @@ export const adjustCost = (cost, delta) => {
 // Two spellings, because Scryfall gives the keyword AND its reminder text:
 //   "Affinity for artifacts"
 //   "This spell costs {1} less to cast for each artifact you control."
-const AFFINITY_RE = /\baffinity for ([a-z]+)\b/i;
+//
+// The ability stands on a line of its own. "Creature spells you cast have affinity for artifacts" gives it to
+// other spells (engine/spellPrices.js), and the card that says so is not cheaper itself (CR 702.41a).
+const AFFINITY_RE = /^affinity for ([a-z]+)\.?(?=[ \t]*(?:\(|$))/im;
 // 0.7.13 — the SCOPE is captured, not discarded. The old pattern made
 // " you control" optional and then never looked at it, so Blasphemous Act's
 // "for each creature ON THE BATTLEFIELD" silently read as "you control".
@@ -5224,8 +5464,10 @@ const AFFINITY_RE = /\baffinity for ([a-z]+)\b/i;
 // must keep counting one field, because over-discounting lets a spell be cast
 // that cannot legally be paid for, which is the direction AFFINITY_COUNTERS is
 // closed against.
+// The clause ends there: "for each creature card in your graveyard", "… in
+// your party" and "… that attacked this turn" count something else.
 const SELF_REDUCTION_RE =
-  /\bthis spell costs \{(\d+)\} less to cast for each ([a-z]+)\b( you control| on the battlefield)?/i;
+  /\bthis spell costs \{(\d+)\} less to cast for each ([a-z]+)\b( you control| on the battlefield)?(?=\s*(?:[.(]|$))/im;
 
 // What each affinity noun counts. A closed list on purpose: an unrecognised
 // noun must count NOTHING rather than guess, because a discount the engine
@@ -5298,7 +5540,7 @@ const xReductionMetricOf = (text) => {
 export const selfCostClauseServed = text => {
   const line=String(text||'').replace(/\([^)]*\)/g,'').trim();
   const match=/^affinity for ([a-z]+)\.?$/i.exec(line)||/^this spell costs \{\d+\} less to cast for each ([a-z]+)(?: you control| on the battlefield)\.?$/i.exec(line);
-  if(match){const noun=match[1].toLowerCase();return !!(AFFINITY_COUNTERS[noun]||AFFINITY_COUNTERS[noun+'s']);}
+  if(match){const noun=match[1].toLowerCase();if(AFFINITY_COUNTERS[noun]||AFFINITY_COUNTERS[noun+'s'])return true;}
   // EDHREC cluster 550 — and a discount for what the spell targets (engine/targetDiscount.js).
   return !!xReductionMetricOf(line) || !!selfCostMetricOf(line) || !!targetDiscountOf(line);
 };
@@ -5340,7 +5582,9 @@ const SELF_METRIC_RES = [
   }],
   [/^[Tt]his spell costs \{(\d+)\} less to cast if you control an? ([A-Z][a-z]+)\.?$/, (m, state, side) => {
     const map = computeStatics(state);
-    return (state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).some(c => !c.phasedOut && creatureTypeNames(c, map).includes(m[2])) ? 1 : 0;
+    return (state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).some(c => !c.phasedOut && (creatureTypeNames(c, map).includes(m[2]) ||
+      // Not every type named so is a creature type: "if you control a Vehicle".
+      (!creatureTypeCatalog.types.includes(m[2]) && new RegExp(`\\b${m[2]}\\b`).test(effectiveTypeLine(c, map))))) ? 1 : 0;
   }],
   [/^this spell costs \{(\d+)\} less to cast if a creature died this turn\.?$/i, (m, state) => (Number(state?.creaturesDiedThisTurn) || (state?.creatureDiedThisTurn ? 1 : 0)) > 0 ? 1 : 0],
   [/^this spell costs \{(\d+)\} less to cast if there are (ten|five|seven|\d+) or more nonland permanents on the battlefield\.?$/i, (m, state) => {
@@ -5366,7 +5610,9 @@ export const selfCostMetricOf = (line) => {
   // EDHREC cluster 303 — an ability word ("Morbid —", "Delirium —", "Domain —") is a label.
   const t = String(line || '').replace(/\([^)]*\)/g, '').trim().replace(/^[A-Z][\w' -]* [—–] /, '');
   for (const [re, count] of SELF_METRIC_RES) { const m = t.match(re); if (m) return { per: Number(m[1]) || 1, count: (state, side) => count(m, state, side) }; }
-  return null;
+  // "Affinity for Frogs", "… for each creature in your party" (engine/perEachDiscounts.js).
+  const each = perEachDiscountOf(t);
+  return each && { per: each.per, count: (state, side) => each.count(state, asSeat(side, 'ai')) };
 };
 
 export const selfCostReductionFor = (spell, state, side, selection = null) => {
@@ -5559,9 +5805,9 @@ export const ownsStaticGrant = (card) => {
   if (staticClauses(card).some(s => !!graveyardPermissionOf(s))) return true;
   // 0.8.0 S6 — the top-of-library land play and the reveal/look statics
   // beside it (Oracle of Mul Daya, Courser of Kruphix), read by the ghost
-  // hand and the land-play gates. Citadel's "play lands AND cast spells"
-  // sentence is not claimed here: its cast half is another arm's question.
-  if (staticClauses(card).some(s => libraryCastingOf(s) || (topLandPlayServed(s) && !/cast spells/i.test(s)) || topRevealedServed(s))) return true;
+  // hand and the land-play gates. A sentence that also lets spells be cast is
+  // libraryCastingOf's alone.
+  if (staticClauses(card).some(s => libraryCastingOf(s) || (topLandPlayServed(s) && !/\bcast\b/i.test(s)) || topRevealedServed(s))) return true;
   // 0.8.0 S7 — the untap-step statics, read by gameEngine's untap step.
   if (staticClauses(card).some(s => staysTappedServed(s) || storyStaysTappedServed(s, card) || untapsOnOthersServed(s) || untapsAllOnOthersServed(s) || untapLockServed(s))) return true;
   // 0.8.0 S11 — "attacks each combat if able", read by the attack declaration.
@@ -5696,10 +5942,15 @@ export const ownsStaticGrant = (card) => {
   // An attach grant only lands once the card is ATTACHED, so give it a host.
   const host = probeHost();
   const attached = { ...card, instanceId: '__probe_source__', attachedTo: host.instanceId };
-  const rec = computeStatics({ playerBattlefield: [attached, host], aiBattlefield: [] })
-    .get(host.instanceId);
-  return grantsAnything(rec);
+  if (grantsAnything(computeStatics({ playerBattlefield: [attached, host], aiBattlefield: [] }).get(host.instanceId))) return true;
+  // A grant sized by, or waiting for, what lies elsewhere (Lashwrithe's Swamps,
+  // Empyrial Plate's hand, Bonehoard's graveyards, Kamahl's Desire's threshold)
+  // gives nothing on a board without it, so it is asked again where it is there.
+  return /\b(?:equipped|enchanted) creature\b/i.test(card?.rulesText || '') &&
+    grantsAnything(computeStatics({ playerBattlefield: [attached, host, ...PROBE_LANDS], aiBattlefield: [], playerHand: PROBE_LANDS, playerGraveyard: PROBE_GRAVEYARD }).get(host.instanceId));
 };
+const PROBE_LANDS = ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'].map(name => ({ instanceId: `__probe_${name}__`, name, typeLine: `Basic Land — ${name}`, rulesText: '', counters: 0 }));
+const PROBE_GRAVEYARD = ['Creature — Bear', 'Artifact', 'Enchantment', 'Instant', 'Sorcery', 'Land', 'Creature — Elf'].map((typeLine, i) => ({ instanceId: `__probe_gone_${i}__`, name: `Probe ${i}`, typeLine, rulesText: '' }));
 
 /**
  * 0.7.19 — does computeStatics stamp a characteristic-defining base on THIS
@@ -5775,15 +6026,16 @@ const grantsAnything = (rec) => !!rec && (
   // EDHREC cluster 354 — a granted mobilize, a set colour, a host prevention.
   !!rec.mobilizeValues?.length || !!rec.colorOverride || !!rec.preventAllDamage || !!rec.afflictValues?.length ||
   // EDHREC cluster 558 — a granted toxic.
-  !!rec.toxicValues?.length ||
+  !!rec.toxicValues?.length || !!rec.renownValues?.length ||
   // EDHREC cluster 560 — granted rampage, poisonous, and absorb.
   !!rec.rampageValues?.length || !!rec.poisonousValues?.length || !!rec.absorbValues?.length
 );
 
 // 0.8.2 S13 — the mana-bonus Aura sentence. The COLOUR may be printed or
 // chosen as the Aura enters (Utopia Sprawl); a chosen colour that has not
-// been chosen yet is no bonus at all.
-const MANA_BONUS_RE = /\bwhenever enchanted (?:land|forest|island|swamp|mountain|plains) is tapped for mana, its controller adds an additional ((?:\{[WUBRGC]\})+|one mana of the chosen colou?r)/i;
+// been chosen yet is no bonus at all. The amount may be counted ("{G} for each
+// Elf on the battlefield", Elvish Guidance); words nobody reads refuse the line.
+const MANA_BONUS_RE = /\bwhenever enchanted (?:land|forest|island|swamp|mountain|plains) is tapped for mana, its controller adds an additional ((?:\{[WUBRGC]\})+|one mana of the chosen colou?r)(?: for each ([^.(\n]+))?(?=\.?\s*(?:\(|\n|$))/i;
 const COLOR_WORD_TO_LETTER = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G', w: 'W', u: 'U', b: 'B', r: 'R', g: 'G' };
 // EDHREC — the BOARD forms, stamped by the scan on the seat's own
 // permanents rather than an Aura's host: Crypt Ghast's "Whenever you tap a
@@ -5809,6 +6061,30 @@ const MANA_BONUS_BOARD_RE = /^whenever you tap an? (swamp|island|forest|mountain
 //   Virtue of Strength a multiplier on basic lands only.
 const MANA_BONUS_ANY_ATTACHED_RE = /^whenever enchanted land is tapped for mana, its controller adds an additional one mana of any colou?r\.?$/i;
 // EDHREC cluster 555 — the mana lines whose amount reads the initiative or a completed dungeon.
+// The sentences of a mana line whose answer is not on the battlefield.
+const MANA_FACT_RE = /:[^\n"“]*\badd\b[^\n]*\b(?:graveyards?|hand|this turn)\b/i;
+const manaFactsOf = (card, state, side) => {
+  const facts = {};
+  String(card.rulesText || '').split('\n').forEach(line => {
+    const effect = line.slice(line.indexOf(':') + 1).trim();
+    if (!MANA_FACT_RE.test(line)) return;
+    if (/^you played a land this turn$/i.test(manaInstead(effect)?.condition || '')) facts.playedLand = state?.activePlayer === side && (Number(state?.landsPlayedThisTurn) || 0) > 0;
+    const clause = (effect.match(/^add ([^.\n]*)/i) || [])[1] || '';
+    const amount = manaAmountDefinition(clause), among = manaPalette(clause)?.among;
+    if (/ that entered this turn$/.test(amount || '')) facts.turn = turnOrdinal(state);
+    else if (/^(?:the number of )?cards? you['’]ve drawn this turn$/.test(amount || '')) facts[amount] = Number(state?.drawsThisTurn?.[side]) || 0;
+    else if (/^the amount of life you gained this turn$/.test(amount || '')) facts[amount] = Math.max(0, Number(state?.lifeGainedThisTurn?.[side]) || 0);
+    const count = parseCountPhrase(amount || among);
+    if (!count || count.metric || !['graveyard', 'hand'].includes(count.zone) || !['you', 'all', 'opponent'].includes(count.of)) return;
+    if (amount) facts[amount] = evaluateCount(count, state, side, { selfId: card.instanceId });
+    else {
+      const seen = new Set((state?.[zoneKey(side, count.zone === 'hand' ? 'Hand' : 'Graveyard')] || [])
+        .filter(c => count.of === 'you' && countMatching([c], count) > 0).flatMap(c => [...cardColors(c)].map(color => COLOR_LETTER[color])));
+      facts[`among ${among}`] = ['W', 'U', 'B', 'R', 'G'].filter(c => seen.has(c));
+    }
+  });
+  return Object.keys(facts).length ? facts : null;
+};
 const DUNGEON_MANA_RE = /\bif you(?: have the initiative|['’]ve completed a dungeon), add\b/i;
 const MANA_BONUS_ANY_MONARCH_RE = /^whenever you tap a land for mana while you['’]re the monarch, add an additional one mana of any colou?r\.?$/i;
 // EDHREC cluster 373 — and an artifact token's (Roxanne, Starfall Savant's Meteorites).
@@ -5835,17 +6111,20 @@ export const manaTypedEchoOf = (sentence) => {
   const m = String(sentence || '').trim().match(MANA_ECHO_TYPED_RE);
   return m && m[2].toUpperCase() === m[3].toUpperCase() ? { letter: m[2].toUpperCase(), subject: m[1].toLowerCase() } : null;
 };
-export const manaBonusServed = (sentence) => MANA_BONUS_RE.test(String(sentence || '')) ||
+const manaBonusLineServed = (sentence) => { const m = String(sentence || '').match(MANA_BONUS_RE); return !!m && (!m[2] || !!parseCountPhrase(m[2])); };
+export const manaBonusServed = (sentence) => manaBonusLineServed(sentence) ||
   !!manaBoardBonusOf(sentence) || !!manaTypedEchoOf(sentence) || manaTriggerServed(sentence);
-export const manaBonusOf = (source) => {
+export const manaBonusOf = (source, counted = () => 0) => {
   const m = String(source?.rulesText || '').match(MANA_BONUS_RE);
   if (!m) return null;
+  const count = m[2] ? parseCountPhrase(m[2]) : null, times = m[2] ? (count && counted(count)) || 0 : 1;
+  if (!times) return null;
   if (/chosen colou?r/i.test(m[1])) {
     const letter = COLOR_WORD_TO_LETTER[String(source.chosenColor || '').toLowerCase()];
-    return letter ? { [letter]: 1 } : null;
+    return letter ? { [letter]: times } : null;
   }
   const out = {};
-  (m[1].match(/\{([WUBRGC])\}/gi) || []).forEach(sym => { const c = sym.slice(1, -1).toUpperCase(); out[c] = (out[c] || 0) + 1; });
+  (m[1].match(/\{([WUBRGC])\}/gi) || []).forEach(sym => { const c = sym.slice(1, -1).toUpperCase(); out[c] = (out[c] || 0) + times; });
   return out;
 };
 
@@ -5902,8 +6181,8 @@ export const manaEchoServed = (sentence) => {
 export const manaEchoOf = (source) => {
   let any = 0;
   const colors = {};
-  String(source?.rulesText || '').split(/\n/).forEach(rawLine => {
-    const line = rawLine.trim();
+  // Without the reminder text: Zendikar Resurgent explains "type" behind the sentence.
+  printedLines(source).forEach(line => {
     if (MANA_ECHO_RE.test(line)) { any += 1; return; }
     if (!MANA_ECHO_CHOSEN_RE.test(line)) return;
     const letter = COLOR_WORD_TO_LETTER[String(source.chosenColor || '').toLowerCase()];
@@ -5980,8 +6259,8 @@ export const attachClauseServed = (sentence) => {
   const probedHost = counted?.metric === 'subjectCounters' ? { ...host, counters: { [counted.counter === '*' ? '+1/+1' : counted.counter]: 1 } }
     : counted?.metric === 'sharesTypeWithSubject' ? { ...host, typeLine: 'Legendary Creature — Soldier' } : host;
   const land = xPump ? [{ instanceId: '__probe_land__', name: 'Probe Land', typeLine: 'Land — Forest', rulesText: '', counters: 0, colors: ['G'] }] : [];
-  // …and a creature the count can see: one sharing the host's type (Stoneforge Masterwork), a 1/1 (Sword of the Squeak).
-  if (['sharesTypeWithSubject', 'baseStatCreatures'].includes(counted?.metric))
+  // …and a creature the count can see: one sharing the host's type (Stoneforge Masterwork), a 1/1 (Sword of the Squeak), any other than the host (Bravado).
+  if (forEach?.ofHost || ['sharesTypeWithSubject', 'baseStatCreatures'].includes(counted?.metric))
     land.push({ ...host, instanceId: '__probe_kin__', name: 'Probe Kin', typeLine: 'Creature — Soldier', power: '1', toughness: '1', attachedTo: undefined });
   // EDHREC cluster 513 — and the host blocked by a creature of the first named type (Sting's Goblin).
   const combatTyped = combatTypeGrantOf(s);

@@ -20,6 +20,7 @@
 // Muldrotha's land is the same: one land a turn from the graveyard (the land
 // play paths record `<id>:land`). A leaf: seats.js and phases.js.
 
+import { liveStationText } from './station';
 import { zoneKey, seatsOf, isEliminated } from './seats';
 import { turnOrdinal } from './phases';
 
@@ -33,8 +34,11 @@ export const graveyardPermissionOf = line => {
     return { eachType: true, land: true, ownTurn: true };
   let m = s.match(/^once during each of your turns, you may cast a permanent spell with mana value (\d+) or less from your graveyard\.?$/i);
   if (m) return { once: true, ownTurn: true, permanent: true, mvMax: Number(m[1]) };
-  m = s.match(/^once during each of your turns, you may cast an? ([a-z]+) creature spell from your graveyard\.?$/i);
+  m = s.match(/^once during each of your turns, you may cast an? (?!artifact\b|enchantment\b)([a-z]+) creature spell from your graveyard\.?$/i);
   if (m) return { once: true, ownTurn: true, creature: true, subtype: m[1] };
+  // "… cast an artifact creature spell …", which "enters with a finality counter on it" (Overflow Submatrix).
+  m = s.match(/^once during each of your turns, you may cast an? (artifact|enchantment) creature spell from your graveyard(\. if you cast a spell this way, that \1 creature enters with a finality counter on it)?\.?$/i);
+  if (m) return { once: true, ownTurn: true, creature: true, type: m[1].toLowerCase(), ...(m[2] ? { entryCounters: { finality: 1 } } : {}) };
   if (/^once during each of your turns, you may cast a permanent spell from your graveyard by sacrificing a land in addition to paying its other costs\.?$/i.test(s))
     return { once: true, ownTurn: true, permanent: true, sacrificeLand: true };
   return null;
@@ -69,12 +73,13 @@ export const graveyardPermissionsFor = (state, card, controller, live = () => tr
   const types = typesOf(card.typeLine), out = [];
   for (const source of state[zoneKey(controller, 'Battlefield')] || []) {
     if (source.phasedOut || !live(source)) continue;
-    for (const line of String(source.rulesText || '').split('\n')) {
+    // A line of a station band is there once the band is reached (CR 702.184).
+    for (const line of liveStationText(source).split('\n')) {
       const perm = graveyardPermissionOf(line);
       if (!perm || (perm.ownTurn && state.activePlayer !== controller)) continue;
       if ((perm.permanent || perm.eachType) && !types.length) continue;
       if (perm.mvMax != null && manaValueOf(card) > perm.mvMax) continue;
-      if (perm.creature && !types.includes('creature')) continue;
+      if (perm.creature && !types.includes('creature') || perm.type && !types.includes(perm.type)) continue;
       if (perm.subtype && !subtypesOf(card.typeLine).includes(perm.subtype.toLowerCase())) continue;
       if (perm.eachType) {
         const free = types.find(t => uses[`${source.instanceId}:${t}`] !== turn);
@@ -94,6 +99,10 @@ export const graveyardPermissionsFor = (state, card, controller, live = () => tr
   if (types.length) for (const emblem of graveyardEmblemsOf(state, controller)) out.push({ useKey: emblem.id, sourceName: emblem.name });
   return out;
 };
+
+/** The counters a permanent cast through `useKey`'s permission enters with, or null. */
+export const permissionEntryCounters = (state, controller, useKey) => String((state?.[zoneKey(controller, 'Battlefield')] || []).find(c => c.instanceId === useKey)?.rulesText || '')
+  .split('\n').map(line => graveyardPermissionOf(line)?.entryCounters).find(Boolean) || null;
 
 /** Muldrotha's land: may `controller` play a land from the graveyard now, and through which use key? */
 export const graveyardLandPermission = (state, controller, live = () => true) => {

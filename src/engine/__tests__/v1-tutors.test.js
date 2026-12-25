@@ -206,11 +206,12 @@ describe('soleSearchSpec — a search alongside other effects is refused', () =>
     expect(soleSearchSpec(atoms)).toBeTruthy();
   });
 
-  it('refuses a search bundled with another effect', () => {
-    // The other effect might need the search's result to be ordered correctly,
-    // and the request/mutation split cannot express that.
-    const atoms = [{ effects: [{ kind: 'search' }, { kind: 'draw', amount: 1 }] }];
-    expect(soleSearchSpec(atoms)).toBeNull();
+  it('carries a plain follow-up past the search, and refuses one that needs an answer', () => {
+    // A draw printed after the search is done once the search is finished.
+    // A discard asks its own question, which the search request cannot hold.
+    const after = e => soleSearchSpec([{ effects: [{ kind: 'search' }, e] }]);
+    expect(after({ kind: 'draw', amount: 1 }).afterSearchEffects).toEqual([{ kind: 'draw', amount: 1 }]);
+    expect(after({ kind: 'discard', amount: 1 })).toBeNull();
   });
 
   it('refuses two searches', () => {
@@ -244,12 +245,16 @@ describe('soleSearchSpec — a search alongside other effects is refused', () =>
     expect(spec).toMatchObject({ destination: 'top', lifeCost: 2 });
   });
 
-  it('a life GAIN rider is refused rather than silently dropped', () => {
-    // It would have to be applied, not charged, and the search request has
-    // nowhere to put it. Dropping the upside is still a wrong answer.
+  it('a life GAIN rider is neither charged nor dropped: it follows the search', () => {
     const gainy = instant('Fictional Tutor',
       'Search your library for a card, then shuffle and put that card on top. You gain 2 life.');
-    expect(soleSearchSpec(compileAbilities(gainy))).toBeNull();
+    const spec = soleSearchSpec(compileAbilities(gainy));
+    expect(spec.lifeCost ?? 0).toBe(0);
+    expect(spec.afterSearchEffects).toMatchObject([{ kind: 'life', amount: 2, who: 'you' }]);
+    // Printed before the search it is gained before it (CR 608.2c).
+    const first = instant('Fictional Tutor', 'You gain 2 life. Search your library for a card, then shuffle and put that card on top.');
+    expect(soleSearchSpec(compileAbilities(first))).toMatchObject({ lifeCost: 0, riderEffects: [{ kind: 'life', amount: 2 }] });
+    expect(soleSearchSpec(compileAbilities(first)).afterSearchEffects).toBeUndefined();
   });
 
   it('a tutor with no rider still reports lifeCost 0', () => {

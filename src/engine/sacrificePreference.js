@@ -21,6 +21,7 @@
 import { computeStatics, effectiveStats } from './statics';
 import { effectiveTypeLine } from './replacements';
 import { spellManaValue } from './delayedMana';
+import { creatureTypeNames } from './creatureTypeEffects';
 import { zoneKey } from './seats';
 
 export const WORTH = 3;
@@ -60,7 +61,8 @@ export const sacrificePreference = (effects, state, seat, { activated = false } 
     const types = (search.filter.types || []).map(t => String(t).toLowerCase());
     const library = state?.[zoneKey(seat, 'Library')] || [];
     const hits = c => library.some(x => types.every(t => String(x.typeLine || '').toLowerCase().includes(t)) &&
-      mv(x) === mv(c) + search.filter.mvFromSacrifice);
+      mv(x) === mv(c) + search.filter.mvFromSacrifice &&
+      (!search.filter.sharesTypeWithSacrificed || creatureTypeNames(x).some(t => creatureTypeNames(c).includes(t))));
     return (a, b) => commanderLast(a, b) || Number(!hits(a)) - Number(!hits(b)) ||
       (hits(a) ? mv(b) - mv(a) : power(a) - power(b));
   }

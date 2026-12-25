@@ -11,6 +11,10 @@
 import { graveyardVariableSpec } from './abilities';
 import { spellManaValue } from './delayedMana';
 import { zoneKey } from './seats';
+import { zoneTargetCandidates } from './zoneTargets';
+
+/** How many cards a counted spec wants: the number it prints, or X. */
+export const graveyardTargetCount = (spec, x) => spec.count === 'X' ? Math.max(0, Number(x) || 0) : spec.count;
 
 const manaValueOf = (card) => spellManaValue({ ...card, xValue: 0 });
 
@@ -18,6 +22,7 @@ const manaValueOf = (card) => spellManaValue({ ...card, xValue: 0 });
 export const graveyardVariableCandidates = (state, card, controller, x) => {
   const spec = graveyardVariableSpec(card);
   if (!spec) return [];
+  if (spec.counted) return zoneTargetCandidates(state, spec, controller);
   const cap = Math.max(0, Number(x) || 0);
   return (state?.[zoneKey(controller, 'Graveyard')] || []).filter(c =>
     spec.types.some(t => new RegExp(`\\b${t}\\b`, 'i').test(c.typeLine || '')) && manaValueOf(c) <= cap);
@@ -35,6 +40,7 @@ export const graveyardVariableSelection = (state, card, controller, ids, x) => {
   const candidates = graveyardVariableCandidates(state, card, controller, x);
   const picked = list.map(id => candidates.find(c => c.instanceId === id));
   if (picked.some(c => !c)) return false;
+  if (spec.counted && list.length !== graveyardTargetCount(spec, x)) return false;
   if (spec.distinctManaValues && new Set(picked.map(manaValueOf)).size !== picked.length) return false;
   return true;
 };
@@ -47,6 +53,10 @@ export const graveyardVariableSelection = (state, card, controller, ids, x) => {
 export const graveyardVariablePicks = (state, card, controller, x) => {
   const spec = graveyardVariableSpec(card);
   if (!spec) return [];
+  if (spec.counted) {
+    const best = [...graveyardVariableCandidates(state, card, controller, x)].sort((a, b) => manaValueOf(b) - manaValueOf(a)), count = graveyardTargetCount(spec, x);
+    return best.length < count ? [] : best.slice(0, count).map(c => c.instanceId);
+  }
   const byValue = new Map();
   for (const c of graveyardVariableCandidates(state, card, controller, x)) {
     const mv = manaValueOf(c);

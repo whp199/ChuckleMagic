@@ -2,22 +2,27 @@ import {seatIsHuman} from './seats';
 import {registerResumer} from './resumers';
 import {announceZoneTargets} from './zoneTargets';
 import {triggerStage} from './stackCopies';
+import {LONG_RUN,kindsOfTriggers} from './sameTrigger';
 
 // Order only the new triggers controlled by this player. Their APNAP slots
 // and every pre-existing stack item stay fixed. Choices are in resolution
 // order, so the finished group is written back to the stack in reverse.
+// Six hundred of the same trigger are not six hundred questions: what is left
+// is not asked about when it is all the same, a kind is offered once, and a
+// long run of one also as a whole.
 const chooseNext=(state,controller,targetCardIds,ordered=[],remainingGroups=[])=>{
- const remaining=targetCardIds.filter(id=>!ordered.includes(id)&&state.stack.some(i=>i.instanceId===id));
- if(remaining.length<=1){
-  const byId=new Map(state.stack.map(i=>[i.instanceId,i]));
-  const sorted=[...ordered,...remaining].reverse().map(id=>byId.get(id)).filter(Boolean);
+ const byId=new Map(state.stack.map(i=>[i.instanceId,i])),done=new Set(ordered);
+ const remaining=targetCardIds.filter(id=>!done.has(id)&&byId.has(id)),kinds=kindsOfTriggers(remaining.map(id=>byId.get(id)));
+ if(kinds.length<=1){
+  const sorted=[...remaining,...[...ordered].reverse()].map(id=>byId.get(id)).filter(Boolean),group=new Set(targetCardIds);
   let index=0;
-  const next={...state,stack:state.stack.map(i=>targetCardIds.includes(i.instanceId)?sorted[index++]:i).filter(Boolean)};
-  const [group,...rest]=remainingGroups;
-  return group?chooseNext(next,group.controller,group.targetCardIds,[],rest):announceZoneTargets(next);
+  const next={...state,stack:state.stack.map(i=>group.has(i.instanceId)?sorted[index++]:i).filter(Boolean)};
+  const [following,...rest]=remainingGroups;
+  return following?chooseNext(next,following.controller,following.targetCardIds,[],rest):announceZoneTargets(next);
  }
- const cards=remaining.map(id=>{const item=state.stack.find(i=>i.instanceId===id);return {...item.card,instanceId:id,
-  rulesText:item.card.ability?.raw||item.card.rulesText};});
+ const shown=(item,which='')=>({...item.card,instanceId:item.instanceId,name:`${item.card.name}${which}`,rulesText:item.card.ability?.raw||item.card.rulesText});
+ const cards=kinds.flatMap(kind=>[shown(kind[0],kind.length>1?` (one of ${kind.length})`:''),
+  ...(kind.length>=LONG_RUN?[{...shown(kind[1],` (all ${kind.length})`),wholeRun:true}]:[])]);
  return {...state,pendingResolutionChoice:{type:'resolutionChoice',kind:'cards',cards,min:1,max:1,
   controller,who:controller,audience:controller,sourceCardName:'Simultaneous triggers',
   choiceLabel:'order your triggered abilities',prompt:`Choose the ability that should resolve ${ordered.length?'next':'first'}.`,
@@ -27,7 +32,9 @@ const chooseNext=(state,controller,targetCardIds,ordered=[],remainingGroups=[])=
 registerResumer('triggerOrder',request=>({decide:()=>null,settle:(state,answers)=>{
  const {controller,targetCardIds,ordered,remainingGroups=[]}=request.payload;
  const id=answers.at(-1)?.answer?.[0];
- return chooseNext(state,controller,targetCardIds,id?[...ordered,id]:[...ordered,...targetCardIds.filter(id=>!ordered.includes(id))],remainingGroups);
+ const picked=request.cards?.find(c=>c.instanceId===id)?.wholeRun?kindsOfTriggers(state.stack.filter(i=>targetCardIds.includes(i.instanceId)&&!ordered.includes(i.instanceId)))
+  .find(kind=>kind.some(i=>i.instanceId===id)).map(i=>i.instanceId):[id];
+ return chooseNext(state,controller,targetCardIds,id?[...ordered,...picked]:[...ordered,...targetCardIds.filter(id=>!ordered.includes(id))],remainingGroups);
 }}));
 
 export const orderCopyEntryTriggers=(state,event,previousStack=[])=>{

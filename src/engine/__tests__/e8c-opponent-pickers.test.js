@@ -101,7 +101,7 @@ describe('E8c — the compiled shapes', () => {
 
 describe('E8c — Oildeep Gearhulk (peek-and-pick)', () => {
   it('the player controller gets a cardPick request aimed at the AI hand', () => {
-    const item = etbItem('e8c_o1', 'Oildeep Gearhulk', 'Artifact Creature — Construct', OILDEEP_TEXT, 'player');
+    const item = { ...etbItem('e8c_o1', 'Oildeep Gearhulk', 'Artifact Creature — Construct', OILDEEP_TEXT, 'player'), chosenSeat: 'ai' };
     const state = baseState({
       aiHand: [spell('Swamp', { typeLine: 'Basic Land — Swamp', cmc: 0 }), spell('Doom Blade', { cmc: 2 })],
       stack: [item]
@@ -115,7 +115,7 @@ describe('E8c — Oildeep Gearhulk (peek-and-pick)', () => {
   });
 
   it('an empty opponent hand short-circuits with a log line, never silence', () => {
-    const item = etbItem('e8c_o2', 'Oildeep Gearhulk', 'Artifact Creature — Construct', OILDEEP_TEXT, 'player');
+    const item = { ...etbItem('e8c_o2', 'Oildeep Gearhulk', 'Artifact Creature — Construct', OILDEEP_TEXT, 'player'), chosenSeat: 'ai' };
     const res = resolveScriptedItem(baseState({ aiHand: [], stack: [item] }), item, {});
     expect(res.handled).toBe(true);
     expect(res.requests).toBeUndefined();

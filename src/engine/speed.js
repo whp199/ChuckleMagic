@@ -16,11 +16,14 @@
 // through speedGatedLines. A leaf over seats and phases.
 import { zoneKey, liveSeats, opponentsOf, labelFor } from './seats';
 import { turnOrdinal } from './phases';
+import { rememberRules } from './rememberedReads';
+import { saying } from './fieldTexts';
 
 export const MAX_SPEED_PREFIX = /^max speed\s*[—–]\s*/i;
 export const isMaxSpeedLine = line => MAX_SPEED_PREFIX.test(String(line || '').trim());
 const START_RE = /^start your engines!/i;
-export const startsEngines = card => String(card?.rulesText || '').split('\n').some(line => START_RE.test(line.trim()));
+export const startsEngines = rememberRules(text => text.split('\n').some(line => START_RE.test(line.trim())));
+const saysStart = text => startsEngines({ rulesText: text });
 
 export const speedOf = (state, seat) => Math.max(0, Math.min(4, Number(state?.speed?.[seat]?.level) || 0));
 export const hasMaxSpeed = (state, seat) => speedOf(state, seat) >= 4;
@@ -45,7 +48,7 @@ export const sweepSpeed = (state, isLive = () => true) => {
   for (const seat of liveSeats(state)) {
     const was = { level: 0, ...(speed[seat] || {}) };
     let now = was;
-    if (!now.level && (state[zoneKey(seat, 'Battlefield')] || []).some(c => !c.phasedOut && isLive(c) && startsEngines(c))) {
+    if (!now.level && saying(state[zoneKey(seat, 'Battlefield')], saysStart).some(c => !c.phasedOut && isLive(c))) {
       now = { ...now, level: 1, mark: { turn, lost: opponentsLost(state, seat) } };
       logs.push(`[Speed] ${labelFor(seat)} starts their engines: speed 1.`);
     }

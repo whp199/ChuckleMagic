@@ -11,6 +11,7 @@
 import { computeStatics, effectiveStats } from './statics';
 import { effectiveTypeLine } from './replacements';
 import { spellManaValue } from './delayedMana';
+import { hasKeywordWithStatics } from '../services/rules';
 
 const finite = n => (Number.isFinite(n) ? n : 0);
 
@@ -33,6 +34,8 @@ export const lastKnownRecord = (state, card, seat = null, statics = null) => {
     isToken: !!card.isToken,
     // EDHREC cluster 339 — "if the sacrificed permanent was a commander" (Tevesh Szat).
     ...(card.isCommander ? { isCommander: true } : {}),
+    // Every creature type (CR 702.73a), for "if the sacrificed creature was a Hamster".
+    ...(hasKeywordWithStatics(card, 'changeling', map) ? { lastKnownChangeling: true } : {}),
     controller: seat ?? card.owner ?? null,
     owner: card.owner ?? seat ?? null
   };

@@ -80,8 +80,11 @@ const SUPPORT = {
   unknown: { tone: 'quiet', letter: '?', word: 'Not measured', detail: 'Newer than the engine’s last measurement.' }
 };
 
-/** An engine-support level as a tone, a mark, a word and a sentence. */
-export const supportMark = (level) => SUPPORT[level] || SUPPORT.unknown;
+/** An engine-support level as a tone, a mark, a word and a sentence: its own where the card is known to play wrongly. */
+export const supportMark = (level, fault = '') => {
+  const mark = SUPPORT[level] || SUPPORT.unknown;
+  return fault ? { ...mark, detail: `Known fault: ${fault}` } : mark;
+};
 
 /** Which frame tint a card drawn as text takes: its colour, 'multi', 'land' or 'none'. */
 export const frameTint = (card) => {

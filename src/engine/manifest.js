@@ -27,7 +27,9 @@ const settleOne=(state,item,ids,chosenId,ctx)=>{
   ?{type:'MOVE_CARD',cardId,to:'battlefield',controller:item.controller,manifest:'manifest'}
   :{type:'MOVE_CARD',cardId,to:'graveyard',controller:item.controller});
  const logged={...state,logHistory:[...(state.logHistory||[]),`[Manifest dread] ${labelFor(item.controller)} manifests one of the top ${available.length} cards of their library${available.length>1?' and puts the other into their graveyard':''}.`]};
- return applyMutations(logged,mutations,item.controller,{...ctx,resolvingCard:item.card});
+ // What this wakes waits until the instruction is done (CR 603.3b): a draw in
+ // between would take the other card, or change the next two.
+ return applyMutations(logged,mutations,item.controller,{...ctx,resolvingCard:item.card,forceStackTriggers:true});
 };
 
 const step=(state,item,remaining,ctx)=>{

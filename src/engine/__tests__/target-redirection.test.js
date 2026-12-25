@@ -83,7 +83,7 @@ describe('change one target to the ability source',()=>{
  });
  it('respects an Aura’s controller restriction',()=>{
   const s=setup('player',"Dead Man's Chest");s.stack[0].controller='player';expect(resolve(activate(s)).stack[0].targetCardId).toBe('player_Steel Hellkite');
-  s.stack[0].controller='ai';expect(resolve(activate(s)).stack[0].targetCardId).toBe('player_Spellskite');
+  s.stack[0]={...s.stack[0],controller:'ai'};expect(resolve(activate(s)).stack[0].targetCardId).toBe('player_Spellskite');
  });
  it('preserves assigned damage and target identity when changing one occurrence',()=>{
   const next=resolve(activate(divided(setup()))),original=next.stack[0];
@@ -156,7 +156,7 @@ describe('change one target to the ability source',()=>{
   s.stack[0].card={instanceId:'osgir_ability',name:'Osgir Ability',isAbility:true,originalCard:source,ability};
   // Osgir requires its controller’s creature, so the opposing Spellskite is illegal.
   expect(resolve(activate(s)).stack[0].targetCardId).toBe('player_Steel Hellkite');
-  s.stack[0].controller='player';expect(resolve(activate(s)).stack[0].targetCardId).toBe('player_Spellskite');
+  s.stack[0]={...s.stack[0],controller:'player'};expect(resolve(activate(s)).stack[0].targetCardId).toBe('player_Spellskite');
  });
  it('a countered redirection does not change the spell or refund its cost',()=>{
   const s=activate(setup());s.stack.at(-1).countered=true;const next=resolve(s);
